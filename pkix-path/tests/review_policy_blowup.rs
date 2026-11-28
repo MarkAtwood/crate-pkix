@@ -35,7 +35,9 @@ fn run_with_budget(policy: ValidationPolicy) -> usize {
         .iter()
         .map(|n| load(n))
         .collect();
-    let anchors = vec![TrustAnchor::from_cert(load("root.der"))];
+    let anchors = vec![
+        TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")
+    ];
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let r = pkix_path::validate_path(&chain, &anchors, &policy, &DefaultVerifier);

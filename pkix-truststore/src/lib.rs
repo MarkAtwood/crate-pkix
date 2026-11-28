@@ -26,10 +26,18 @@
 //! # API
 //!
 //! ```no_run
-//! use pkix_truststore::{from_pem_file, TrustAnchor};
+//! use pkix_truststore::{from_pem_file, LoadedAnchors, TrustAnchor};
 //!
-//! let anchors: Vec<TrustAnchor> =
-//!     from_pem_file("/etc/ssl/certs/ca-certificates.crt")?;
+//! let loaded: LoadedAnchors = from_pem_file("/etc/ssl/certs/ca-certificates.crt")?;
+//! // A real bundle holds roots that cannot be trust anchors: at the time
+//! // of writing, three of Debian's 147 state a `BasicConstraints` that
+//! // is not marked critical. Each is named here rather than taking the
+//! // whole load down with it, so a caller that cares can say which.
+//! for refusal in &loaded.rejected {
+//!     eprintln!("certificate {} is not a usable anchor: {}", refusal.index, refusal.source);
+//! }
+//! let anchors: Vec<TrustAnchor> = loaded.into_anchors();
+//! eprintln!("{} trust anchors loaded", anchors.len());
 //! # Ok::<(), pkix_truststore::Error>(())
 //! ```
 //!
@@ -60,11 +68,13 @@
 //!
 //! # Contract guarantees
 //!
-//! - **Iteration order is preserved.** The `Vec<TrustAnchor>` returned by
-//!   [`from_pem`], [`from_pem_file`], [`from_pem_file_with_cap`],
-//!   [`from_der_iter`], and any future bulk loader is in the same order as
-//!   the input (PEM block order for `from_pem`, iterator order for
-//!   `from_der_iter`).
+//! - **Iteration order is preserved.** Both vectors of the
+//!   [`LoadedAnchors`] returned by [`from_pem`], [`from_pem_file`],
+//!   [`from_pem_file_with_cap`], [`from_der_iter`], and any future bulk
+//!   loader are in the same order as the input (PEM block order for
+//!   `from_pem`, iterator order for `from_der_iter`). A
+//!   [`RejectedAnchor`] also carries the input index it came from, so a
+//!   refusal can be traced to a block even after the order is lost.
 //! - **Duplicates are preserved, not deduplicated.** If the input contains
 //!   the same certificate N times, the output contains N [`TrustAnchor`]
 //!   values. Bundles in the wild sometimes ship a root multiple times
@@ -196,7 +206,13 @@ fn read_file_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub use pkix_path::{DerError, TrustAnchor};
+/// Re-exported so that a caller can read [`RejectedAnchor::source`]
+/// without depending on `pkix-path` directly and keeping its version in
+/// step: the field's type is `pkix_path::Error`, and matching on
+/// [`AnchorDefect`] is the whole point of reporting a refusal.
+///
+/// [`RejectedAnchor::source`]: RejectedAnchor::source
+pub use pkix_path::{AnchorDefect, DerError, Error as AnchorError, TrustAnchor};
 
 /// Boundary representation of a [`std::io::Error`] suitable for
 /// inclusion in cache-friendly result types.
@@ -360,11 +376,18 @@ pub enum Error {
     /// and covers both PEM-framing and DER-body errors. See
     /// [`DerError::new`] for the rationale.
     Pem(DerError),
-    /// DER decoding failed for a certificate body or a critical
-    /// extension (e.g., `NameConstraints`) inside an otherwise-parseable
-    /// trust-anchor certificate. The wrapped [`DerError`] is the same
-    /// opaque newtype used by [`Self::Pem`]; see that variant's doc for
-    /// the type-naming rationale.
+    /// DER decoding failed for a certificate body: the bytes inside the
+    /// PEM framing, or handed to [`from_der`], are not a `Certificate`.
+    /// The wrapped [`DerError`] is the same opaque newtype used by
+    /// [`Self::Pem`]; see that variant's doc for the type-naming
+    /// rationale.
+    ///
+    /// A certificate that decodes but cannot be a trust anchor —
+    /// including one whose critical `NameConstraints` extension has
+    /// malformed DER — is not this variant. It is
+    /// [`Self::AnchorRejected`] from [`from_der`], and a
+    /// [`RejectedAnchor`] in the [`LoadedAnchors`] returned by the bundle
+    /// loaders.
     Der(DerError),
     /// The input contained no certificates.
     ///
@@ -381,19 +404,39 @@ pub enum Error {
     /// surface as `NoCertificates`. Callers needing that distinction
     /// must inspect the input themselves before calling.
     NoCertificates,
-    /// One certificate in a multi-cert input was malformed.
+    /// One entry in a multi-cert input was not a certificate.
     ///
     /// * `index` — 0-based position of the offending entry in the iterator
     ///   passed to [`from_der_iter`].
-    /// * `source` — the underlying [`DerError`] from `x509-cert` or from
-    ///   `NameConstraints` extension decoding. Returned both for entries
-    ///   that failed to decode as `Certificate` and for entries that
-    ///   decoded but whose `NameConstraints` extension had malformed DER.
+    /// * `source` — the underlying [`DerError`] from `x509-cert`.
+    ///
+    /// This is the caller handing the loader bytes that are not a
+    /// certificate, which is why it fails the whole call rather than
+    /// being reported per-entry. A certificate that decodes but cannot be
+    /// an anchor is a [`RejectedAnchor`] instead; see [`Self::Der`].
     MalformedAnchor {
         /// 0-based position of the offending entry in the iterator.
         index: usize,
         /// Underlying DER-decode failure.
         source: DerError,
+    },
+    /// A certificate decoded, but cannot serve as a trust anchor.
+    ///
+    /// `pkix-path` checks the CA profile when an anchor is built -- the
+    /// certificate must carry a critical `BasicConstraints` with
+    /// `cA=TRUE`, must not deny `keyCertSign` if it states `KeyUsage` at
+    /// all, and must bear no critical extension the validator cannot
+    /// process. RFC 5280 §6.1 does not require any of that of an anchor,
+    /// because it never examines one; this workspace refuses such a
+    /// certificate at the door instead, so a root that cannot be a CA
+    /// never enters a trust store.
+    ///
+    /// `index` is `None` when the input held a single certificate.
+    AnchorRejected {
+        /// 0-based position in the iterator, when there was one.
+        index: Option<usize>,
+        /// Why `pkix-path` refused it.
+        source: pkix_path::Error,
     },
 }
 
@@ -410,6 +453,13 @@ impl core::fmt::Display for Error {
             Self::MalformedAnchor { index, source } => {
                 write!(f, "malformed certificate at position {index}: {source}")
             }
+            Self::AnchorRejected { index, source } => match index {
+                Some(i) => write!(
+                    f,
+                    "certificate at position {i} cannot be a trust anchor: {source}"
+                ),
+                None => write!(f, "certificate cannot be a trust anchor: {source}"),
+            },
         }
     }
 }
@@ -420,6 +470,7 @@ impl std::error::Error for Error {
             Self::Io(e) => Some(e),
             Self::Pem(e) | Self::Der(e) => Some(e),
             Self::MalformedAnchor { source, .. } => Some(source),
+            Self::AnchorRejected { source, .. } => Some(source),
             Self::NoCertificates => None,
         }
     }
@@ -445,6 +496,81 @@ fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes)
 }
 
+/// Split candidate certificates into usable anchors and refusals.
+fn partition_anchors<I: IntoIterator<Item = Certificate>>(certs: I) -> LoadedAnchors {
+    let mut anchors = Vec::new();
+    let mut rejected = Vec::new();
+    for (index, cert) in certs.into_iter().enumerate() {
+        match TrustAnchor::try_from(cert) {
+            Ok(a) => anchors.push(a),
+            Err(source) => rejected.push(RejectedAnchor { index, source }),
+        }
+    }
+    LoadedAnchors { anchors, rejected }
+}
+
+/// What loading a collection of candidate trust anchors produced.
+///
+/// A bundle is a collection, so one unusable certificate in it is not a
+/// reason to withhold the rest. `pkix-path` refuses a certificate that
+/// cannot be a CA when the anchor is built -- no critical
+/// `BasicConstraints` with `cA=TRUE`, a `KeyUsage` denying
+/// `keyCertSign`, an unprocessable critical extension -- and real
+/// bundles contain such certificates: at the time of writing, Debian's,
+/// Alpine's and Fedora's each carry at least one root whose
+/// `BasicConstraints` is not marked critical. Debian's carries three of
+/// the 147 blocks in its `ca-certificates.crt` (the Go Daddy and
+/// Starfield Class 2 roots and Chunghwa Telecom's ePKI root); Alpine's
+/// and Fedora's have dropped the Class 2 pair and carry only the ePKI
+/// root.
+///
+/// Returning the refusals rather than logging them is deliberate. A
+/// caller has to look at a return value; nobody reads a log. And
+/// failing the whole load would mean three non-conforming roots make
+/// Debian's other 144 unavailable, which is a worse answer than either
+/// accepting them or naming them.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct LoadedAnchors {
+    /// The anchors that are usable, in input order.
+    pub anchors: Vec<TrustAnchor>,
+    /// The entries that were refused, in input order.
+    ///
+    /// Empty for a bundle every entry of which is usable. A caller that
+    /// requires a clean load should check this is empty rather than
+    /// assume it.
+    pub rejected: Vec<RejectedAnchor>,
+}
+
+impl LoadedAnchors {
+    /// The usable anchors, discarding the refusals.
+    ///
+    /// For a caller that has already inspected [`rejected`], or has
+    /// decided it does not care.
+    ///
+    /// [`rejected`]: Self::rejected
+    #[must_use]
+    pub fn into_anchors(self) -> Vec<TrustAnchor> {
+        self.anchors
+    }
+
+    /// Whether every entry in the input was usable.
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.rejected.is_empty()
+    }
+}
+
+/// One candidate certificate that could not become a trust anchor.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RejectedAnchor {
+    /// 0-based position in the input sequence.
+    pub index: usize,
+    /// Why it was refused.
+    pub source: pkix_path::Error,
+}
+
 /// Parse one or more PEM-encoded certificates into trust anchors.
 ///
 /// Accepts the common real-world bundle shapes:
@@ -460,7 +586,9 @@ fn strip_bom(bytes: &[u8]) -> &[u8] {
 ///
 /// Returns [`Error::NoCertificates`] if the input parsed cleanly but contained
 /// zero PEM blocks; returns [`Error::Pem`] or [`Error::Der`] on the first
-/// malformed block.
+/// malformed block. A block that decodes as a certificate but cannot be a
+/// trust anchor is not a load failure — see "Certificates that cannot be
+/// anchors" below.
 ///
 /// # Limitations
 ///
@@ -482,22 +610,48 @@ fn strip_bom(bytes: &[u8]) -> &[u8] {
 ///
 /// * [`Error::Pem`] — PEM boundary or base64 was malformed.
 /// * [`Error::Der`] — a PEM block decoded but its DER body was not a valid
-///   `Certificate`, or one of its critical extensions (notably
-///   `NameConstraints`) had malformed DER. See "`NameConstraints` strictness"
-///   below.
+///   `Certificate`.
 /// * [`Error::NoCertificates`] — input contained zero PEM blocks.
+///
+/// A certificate that decodes but cannot serve as a trust anchor is
+/// deliberately not in that list; it is reported instead.
+///
+/// # Certificates that cannot be anchors
+///
+/// Each decoded certificate becomes an anchor via
+/// [`TrustAnchor::try_from`], which applies the CA profile: critical
+/// `BasicConstraints` with `cA=TRUE` (RFC 5280 §4.2.1.9), no `KeyUsage`
+/// denying `keyCertSign` (§4.2.1.3), and no critical extension the
+/// validator cannot process (the §6.1.4 rule, applied to the anchor).
+/// A certificate failing any of those is reported in
+/// [`LoadedAnchors::rejected`] — carrying its block index and
+/// `pkix-path`'s [`AnchorDefect`] — and left out of
+/// [`LoadedAnchors::anchors`]. The call still succeeds: a bundle is a
+/// collection, and real bundles contain such roots (at the time of
+/// writing, three of the 147 in Debian's `ca-certificates.crt` state a
+/// non-critical `BasicConstraints`), so failing the load would make the
+/// other 144 unavailable over one of them. Callers that require a clean
+/// bundle check [`LoadedAnchors::is_clean`].
+///
+/// Expiry is not among these: `notAfter` is clock-dependent and
+/// `pkix_path::validate_path` checks it against
+/// `ValidationPolicy::current_time_unix`, so a loader cannot decide it.
 ///
 /// # `NameConstraints` strictness
 ///
-/// Trust anchors are decoded via [`TrustAnchor::try_from`], which fails closed
-/// on a malformed `NameConstraints` extension (RFC 5280 §4.2: a critical
-/// extension a relying party cannot process must cause rejection — and the
-/// strongest form of "cannot process" is "cannot parse"). For a trust anchor
-/// in particular, accepting an anchor whose `NameConstraints` could not be
-/// parsed would be a fail-open: the deployment asserted "this root may only
-/// sign for these names" via that extension, and silently dropping it would
-/// remove the constraint at validation time.
-pub fn from_pem(bytes: &[u8]) -> Result<Vec<TrustAnchor>> {
+/// A `NameConstraints` extension whose DER cannot be parsed makes the
+/// certificate a refusal, reported with
+/// [`AnchorDefect::MalformedExtension`]; it is never accepted as an
+/// anchor with the constraint dropped. RFC 5280 §4.2 requires rejection
+/// when a critical extension cannot be processed, and the strongest form
+/// of "cannot process" is "cannot parse". For a trust anchor in
+/// particular, dropping it would be a fail-open: the deployment asserted
+/// "this root may only sign for these names" via that extension, and
+/// silently discarding it removes the constraint at validation time.
+///
+/// [`AnchorDefect`]: pkix_path::AnchorDefect
+/// [`AnchorDefect::MalformedExtension`]: pkix_path::AnchorDefect::MalformedExtension
+pub fn from_pem(bytes: &[u8]) -> Result<LoadedAnchors> {
     // `load_pem_chain` strips only trailing CR/LF; a trailing space or tab
     // (after the last END line, or on it) makes it report a malformed
     // post-encapsulation boundary. RFC 7468 §2 permits trailing whitespace
@@ -529,10 +683,7 @@ pub fn from_pem(bytes: &[u8]) -> Result<Vec<TrustAnchor>> {
     if certs.is_empty() {
         return Err(Error::NoCertificates);
     }
-    certs
-        .into_iter()
-        .map(|c| TrustAnchor::try_from(c).map_err(Error::Der))
-        .collect()
+    Ok(partition_anchors(certs))
 }
 
 /// Parse a single DER-encoded certificate into a trust anchor.
@@ -543,12 +694,22 @@ pub fn from_pem(bytes: &[u8]) -> Result<Vec<TrustAnchor>> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Der`] if the bytes do not decode as a single
-/// `Certificate`, or if the certificate has a malformed `NameConstraints`
-/// extension (see [`from_pem`] for rationale).
+/// * [`Error::Der`] — the bytes do not decode as a single `Certificate`.
+/// * [`Error::AnchorRejected`] — the certificate decoded but cannot be a
+///   trust anchor, `source` carrying `pkix-path`'s verdict. `index` is
+///   `None`: there is no sequence to index into.
+///
+/// Unlike the bundle loaders, a single-certificate loader has nothing to
+/// return but the refusal, so this is an `Err` rather than an entry in
+/// [`LoadedAnchors::rejected`]. See "Certificates that cannot be anchors"
+/// on [`from_pem`] for which certificates are refused and why, including
+/// the fail-closed handling of `NameConstraints`.
 pub fn from_der(bytes: &[u8]) -> Result<TrustAnchor> {
     let cert = Certificate::from_der(bytes).map_err(|e| Error::Der(DerError::new(e)))?;
-    TrustAnchor::try_from(cert).map_err(Error::Der)
+    TrustAnchor::try_from(cert).map_err(|source| Error::AnchorRejected {
+        index: None,
+        source,
+    })
 }
 
 /// Parse an iterator of DER-encoded certificates into trust anchors.
@@ -560,44 +721,55 @@ pub fn from_der(bytes: &[u8]) -> Result<TrustAnchor> {
 /// the same error reporting.
 ///
 /// The iterator is consumed eagerly (not lazy) and decoded **fail-fast**:
-/// on the first malformed entry the function returns
+/// on the first entry that is not a certificate at all the function returns
 /// `Err(Error::MalformedAnchor { index, source })` where `index` is the
 /// 0-based position of the failing item, and the rest of the iterator
 /// is not polled. Callers wrapping a stream-backed iterator that needs
 /// full draining for resource cleanup must drain it themselves.
 ///
+/// An entry that decodes as a certificate but cannot be a trust anchor is
+/// not fail-fast and not an error: it is reported in
+/// [`LoadedAnchors::rejected`] at its iterator index, and the remaining
+/// entries are still loaded. The two are different failures — bytes that
+/// are not a certificate mean the adapter handed us the wrong thing,
+/// while a certificate that cannot be an anchor is a judgement about a
+/// real certificate, which the caller may want to see alongside the ones
+/// that were usable. See "Certificates that cannot be anchors" on
+/// [`from_pem`] for the rules applied, including the fail-closed handling
+/// of `NameConstraints`.
+///
 /// # Errors
 ///
 /// * [`Error::MalformedAnchor`] — carries the 0-based `index` of the entry
-///   that failed plus a [`DerError`] `source` describing the underlying
-///   `x509-cert` or `NameConstraints` decode failure. Returned for entries
-///   that failed to decode as `Certificate` and for entries that decoded
-///   but whose `NameConstraints` extension had malformed DER.
+///   whose bytes did not decode as a `Certificate`, plus a [`DerError`]
+///   `source` describing the `x509-cert` decode failure.
 /// * [`Error::NoCertificates`] — the iterator yielded zero items.
-///
-/// See [`from_pem`] for the rationale behind fail-closed `NameConstraints`
-/// handling.
-pub fn from_der_iter<I, B>(iter: I) -> Result<Vec<TrustAnchor>>
+pub fn from_der_iter<I, B>(iter: I) -> Result<LoadedAnchors>
 where
     I: IntoIterator<Item = B>,
     B: AsRef<[u8]>,
 {
-    let anchors: Vec<TrustAnchor> = iter
-        .into_iter()
-        .enumerate()
-        .map(|(index, bytes)| {
-            let cert =
-                Certificate::from_der(bytes.as_ref()).map_err(|e| Error::MalformedAnchor {
-                    index,
-                    source: DerError::new(e),
-                })?;
-            TrustAnchor::try_from(cert).map_err(|source| Error::MalformedAnchor { index, source })
-        })
-        .collect::<core::result::Result<_, _>>()?;
-    if anchors.is_empty() {
+    let mut anchors = Vec::new();
+    let mut rejected = Vec::new();
+    let mut saw_any = false;
+    for (index, bytes) in iter.into_iter().enumerate() {
+        saw_any = true;
+        // Bytes that are not a certificate at all stay a hard error:
+        // that is the caller handing us something that is not a
+        // certificate, not a certificate that cannot be an anchor.
+        let cert = Certificate::from_der(bytes.as_ref()).map_err(|e| Error::MalformedAnchor {
+            index,
+            source: DerError::new(e),
+        })?;
+        match TrustAnchor::try_from(cert) {
+            Ok(a) => anchors.push(a),
+            Err(source) => rejected.push(RejectedAnchor { index, source }),
+        }
+    }
+    if !saw_any {
         return Err(Error::NoCertificates);
     }
-    Ok(anchors)
+    Ok(LoadedAnchors { anchors, rejected })
 }
 
 /// Load PEM-encoded trust anchors from a file.
@@ -618,7 +790,7 @@ where
 ///   file ... exceeds ...-byte cap"; MSRV 1.73 predates
 ///   `ErrorKind::FileTooLarge`).
 /// * Any error returned by [`from_pem`].
-pub fn from_pem_file(path: impl AsRef<Path>) -> Result<Vec<TrustAnchor>> {
+pub fn from_pem_file(path: impl AsRef<Path>) -> Result<LoadedAnchors> {
     from_pem_file_with_cap(path, DEFAULT_FILE_SIZE_CAP)
 }
 
@@ -632,7 +804,7 @@ pub fn from_pem_file(path: impl AsRef<Path>) -> Result<Vec<TrustAnchor>> {
 /// # Errors
 ///
 /// Same as [`from_pem_file`], substituting `cap` for the default.
-pub fn from_pem_file_with_cap(path: impl AsRef<Path>, cap: u64) -> Result<Vec<TrustAnchor>> {
+pub fn from_pem_file_with_cap(path: impl AsRef<Path>, cap: u64) -> Result<LoadedAnchors> {
     let bytes = read_file_capped(path.as_ref(), cap)?;
     from_pem(&bytes)
 }

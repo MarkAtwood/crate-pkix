@@ -36,7 +36,7 @@ fn load_fixture(name: &str) -> Certificate {
 fn verify_smime_signer_ok() {
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
 
@@ -60,7 +60,7 @@ fn verify_smime_signer_ok() {
 fn verify_smime_signer_domain_case_insensitive() {
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("alice@Example.COM").unwrap();
 
@@ -88,7 +88,7 @@ fn verify_smime_signer_domain_case_insensitive() {
 fn verify_smime_signer_mailbox_mismatch_returns_identity_error() {
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("bob@example.com").unwrap();
 
@@ -113,7 +113,7 @@ fn verify_smime_signer_mailbox_mismatch_returns_identity_error() {
 fn verify_smime_signer_missing_san_returns_identity_error() {
     let leaf = load_fixture("leaf-no-san.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
 
@@ -142,7 +142,7 @@ fn verify_smime_signer_missing_san_returns_identity_error() {
 fn verify_smime_signer_path_validation_runs_before_identity() {
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
 
@@ -173,7 +173,7 @@ fn verify_smime_signer_path_validation_runs_before_identity() {
 fn verify_smime_recipient_ok() {
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
 
@@ -195,7 +195,7 @@ fn verify_smime_recipient_ok() {
 fn verify_smime_recipient_mailbox_mismatch_returns_identity_error() {
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("eve@example.com").unwrap();
 
@@ -229,7 +229,7 @@ fn verify_smime_signer_with_basic_smime_profile() {
 
     let leaf = load_fixture("leaf-san-alice-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
 

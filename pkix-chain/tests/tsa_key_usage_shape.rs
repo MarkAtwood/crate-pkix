@@ -44,7 +44,8 @@ fn run_under<P: pkix_profiles::Profile>(
 ) -> Result<pkix_chain::ValidatedPath, Error> {
     verify_time_stamper(
         &[load(leaf)],
-        &[TrustAnchor::from_cert(load("tsa-ku-root"))],
+        &[TrustAnchor::from_cert(load("tsa-ku-root"))
+            .expect("fixture CA is a usable trust anchor")],
         profile,
         NOW,
         &DefaultVerifier,

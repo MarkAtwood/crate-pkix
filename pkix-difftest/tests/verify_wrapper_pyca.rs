@@ -227,7 +227,8 @@ fn verify_wrapper_pyca_diff() {
     }
 
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let root_pem = der_to_pem(root.to_der_bytes());
 
     // --- server mode ---

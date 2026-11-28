@@ -24,6 +24,13 @@ fn every_variant() -> Vec<(&'static str, Error)> {
             .expect_err("undecodable PEM");
     let der_err = from_der(&[0x30, 0x01, 0xff]).expect_err("undecodable DER");
     let none = from_pem(b"no markers here").expect_err("no certificates");
+    // A certificate whose critical `NameConstraints` cannot be parsed
+    // cannot be a trust anchor, and `from_der` has no bundle to report it
+    // in, so this is the entry point that produces the variant.
+    let rejected = from_der(
+        &std::fs::read("tests/fixtures/anchor-malformed-nc.der").expect("fixture missing"),
+    )
+    .expect_err("a malformed critical extension cannot be an anchor");
     vec![
         ("Io", io_err),
         ("Pem", pem_err),
@@ -39,6 +46,21 @@ fn every_variant() -> Vec<(&'static str, Error)> {
                 },
             },
         ),
+        // Both arms of `AnchorRejected`'s rendering: the indexed form a
+        // bundle loader would produce and the index-less form `from_der`
+        // does. A deployer reading "certificate cannot be a trust
+        // anchor" needs the position when there was one.
+        (
+            "AnchorRejected (indexed)",
+            match &rejected {
+                Error::AnchorRejected { source, .. } => Error::AnchorRejected {
+                    index: Some(2),
+                    source: source.clone(),
+                },
+                other => panic!("expected AnchorRejected, got {other:?}"),
+            },
+        ),
+        ("AnchorRejected (no index)", rejected),
     ]
 }
 

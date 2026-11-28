@@ -29,7 +29,10 @@ fn load_fixture(name: &str) -> Certificate {
 }
 
 fn anchors() -> [TrustAnchor; 1] {
-    [TrustAnchor::from_cert(load_fixture("root.der"))]
+    [
+        TrustAnchor::from_cert(load_fixture("root.der"))
+            .expect("fixture CA is a usable trust anchor"),
+    ]
 }
 
 /// Expected outcome of running `verify_tls_server` on a corpus case.

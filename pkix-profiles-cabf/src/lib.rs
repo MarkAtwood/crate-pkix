@@ -1905,7 +1905,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         // Use pre-SC-081 time so 365 days is within the 398-day cap.
         let pre_sc081: u64 = 1_767_225_600; // 2026-01-01
         pkix_path::validate_path(
@@ -1924,7 +1925,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         // Tighten the cap to 300 days; 365-day cert exceeds it.
         let mut policy = web_pki_policy(NOW);
         policy.max_validity_secs = Some(300 * 86_400);
@@ -1948,7 +1950,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let pre_sc081: u64 = 1_767_225_600;
         pkix_path::validate_path(
             &[cert],
@@ -1976,7 +1979,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -1990,7 +1994,8 @@ mod tests {
         let cert2 = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors2 = [TrustAnchor::from_cert(cert2.clone())];
+        let anchors2 =
+            [TrustAnchor::from_cert(cert2.clone()).expect("fixture CA is a usable trust anchor")];
         let mut strict_policy = web_pki_policy(pre_sc081);
         strict_policy.required_leaf_eku = Some(vec![ID_KP_EMAIL_PROTECTION]);
         assert!(
@@ -2009,7 +2014,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         // Use pre-SC-081 time so the 365-day cert passes the validity cap check;
         // the test exercises EKU rejection, not validity rejection.
         let pre_sc081: u64 = 1_767_225_600;
@@ -2063,7 +2069,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(&[cert], &anchors, &smime_policy(NOW), &EcdsaP256Verifier)
             .expect(
                 "self-signed 365-day cert with rfc822Name SAN and emailProtection EKU must pass smime_policy",
@@ -2085,7 +2092,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 pkix_path::validate_path(&[cert], &anchors, &smime_policy(NOW), &EcdsaP256Verifier),
@@ -2145,7 +2153,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/codesign-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2162,7 +2171,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 pkix_path::validate_path(
@@ -2256,7 +2266,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(&[cert], &anchors, &smime_policy(NOW), &EcdsaP256Verifier)
             .expect("cert with rfc822Name SAN must pass smime_policy");
     }
@@ -2277,7 +2288,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let pre_sc081: u64 = 1_767_225_600;
         let mut policy = smime_policy(pre_sc081);
         // webpki-self-signed-365d has serverAuth EKU; override required EKU to serverAuth
@@ -2363,7 +2375,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-individual-validated-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2391,7 +2404,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-individual-pseudonym-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2418,7 +2432,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2447,7 +2462,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 pkix_path::validate_path(
@@ -2536,7 +2552,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-sponsor-validated-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2559,7 +2576,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-sponsor-pseudonym-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2586,7 +2604,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2612,7 +2631,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 pkix_path::validate_path(
@@ -2698,7 +2718,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-individual-multipurpose-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2726,7 +2747,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-individual-multipurpose-pseudonym-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2754,7 +2776,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-individual-validated-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2782,7 +2805,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-individual-multipurpose-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2808,7 +2832,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2835,7 +2860,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 pkix_path::validate_path(
@@ -2922,7 +2948,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-sponsor-multipurpose-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2951,7 +2978,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-sponsor-multipurpose-pseudonym-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -2979,7 +3007,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-sponsor-validated-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -3007,7 +3036,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-sponsor-multipurpose-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -3033,7 +3063,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -3060,7 +3091,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 pkix_path::validate_path(

@@ -3127,7 +3127,8 @@ mod tests {
     fn validated_self_signed_path() -> (Vec<Certificate>, crate::ValidatedPath) {
         use pkix_path::{EcdsaP256Verifier, TrustAnchor, ValidationPolicy};
         let cert = load_cert();
-        let anchor = TrustAnchor::from_cert(cert.clone());
+        let anchor =
+            TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor");
         // 2026-01-01 is the fixture's notBefore, so it is inside validity.
         let policy = ValidationPolicy::new(1_767_225_600);
         let path = pkix_path::validate_path(

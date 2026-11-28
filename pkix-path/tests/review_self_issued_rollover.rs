@@ -28,7 +28,7 @@ fn run(chain: &[&str], anchors: &[&str]) -> pkix_path::Result<pkix_path::Validat
     let chain: Vec<_> = chain.iter().map(|n| load(n)).collect();
     let anchors: Vec<_> = anchors
         .iter()
-        .map(|n| TrustAnchor::from_cert(load(n)))
+        .map(|n| TrustAnchor::from_cert(load(n)).expect("fixture CA is a usable trust anchor"))
         .collect();
     validate_path(
         &chain,

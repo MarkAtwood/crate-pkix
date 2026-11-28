@@ -139,7 +139,8 @@ fn verify_smime_recipient_diff_against_openssl_smimeencrypt() {
 
 fn run_diff(role: Role) {
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
 
     let mut rows: Vec<Row> = Vec::new();
     for case in smime_cases() {

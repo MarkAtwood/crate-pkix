@@ -47,7 +47,8 @@ impl AsyncRevocationFetcher for Fixed {
 #[tokio::test]
 async fn async_http_crl_fetcher_checks_anchor_issued_cert() {
     let h = AsyncHttpCrlFetcher::new(Fixed(fx("base-crl.der")), DefaultVerifier, NOW);
-    let anchor = TrustAnchor::from_cert(cert("ca.der"));
+    let anchor =
+        TrustAnchor::from_cert(cert("ca.der")).expect("fixture CA is a usable trust anchor");
     let r = h
         .check_revocation_against_anchor(&cert("leaf-serial2.der"), &anchor)
         .await;
@@ -57,7 +58,8 @@ async fn async_http_crl_fetcher_checks_anchor_issued_cert() {
 #[tokio::test]
 async fn async_http_ocsp_fetcher_checks_anchor_issued_cert() {
     let h = AsyncHttpOcspFetcher::new(Fixed(fx("ocsp-serial2-revoked.der")), DefaultVerifier, NOW);
-    let anchor = TrustAnchor::from_cert(cert("ca.der"));
+    let anchor =
+        TrustAnchor::from_cert(cert("ca.der")).expect("fixture CA is a usable trust anchor");
     let r = h
         .check_revocation_against_anchor(&cert("leaf-serial2.der"), &anchor)
         .await;

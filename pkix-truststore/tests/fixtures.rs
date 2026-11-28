@@ -22,9 +22,13 @@
 //!   the file copied here is that target byte-for-byte.
 //!
 //! These three bundles are used to exercise multi-cert PEM parsing against
-//! the real encodings each distro ships, and to compare the loaded-anchor
-//! count against an independent oracle (`grep -c "BEGIN CERTIFICATE"`) at
-//! fixture-creation time.
+//! the real encodings each distro ships, and to account for every block
+//! the bundle holds against an independent oracle (`grep -c "BEGIN
+//! CERTIFICATE"`) at fixture-creation time. Accounting rather than a
+//! plain count, because a real bundle is not all usable anchors: each of
+//! these three ships at least one root that cannot be one, so the
+//! identity under test is `blocks == anchors + refusals`, with each
+//! refusal named. See `*_REJECTED` below for which roots and why.
 //!
 //! Single-cert and DER smoke-test fixtures (all derived from the Debian
 //! bundle to keep dependencies minimal):
@@ -42,7 +46,10 @@
 //! synthetic-quirk PEMs are byte-built in this test file from independently
 //! known-good PEM strings.
 
-use pkix_truststore::{from_der, from_der_file, from_der_iter, from_pem, from_pem_file, Error};
+use pkix_path::{AnchorDefect, Error as PathError};
+use pkix_truststore::{
+    from_der, from_der_file, from_der_iter, from_pem, from_pem_file, Error, LoadedAnchors,
+};
 
 const DEBIAN_BUNDLE_PATH: &str = "tests/fixtures/debian-ca-certificates.crt";
 const ALPINE_BUNDLE_PATH: &str = "tests/fixtures/alpine-ca-certificates.crt";
@@ -77,6 +84,120 @@ const ALPINE_BUNDLE_CERT_COUNT: usize = 145;
 /// count.
 const FEDORA_BUNDLE_CERT_COUNT: usize = 146;
 
+// TO REFRESH the `*_REJECTED` tables on a fixture update: split the
+// bundle into one file per block and ask OpenSSL which blocks carry a
+// `BasicConstraints` that is not marked critical — OpenSSL prints
+// `X509v3 Basic Constraints: critical` when it is, so the refused ones
+// are those whose extension line ends after the colon:
+//
+//   awk '/-----BEGIN CERTIFICATE-----/{n++} n>0 {print > sprintf("c%03d.pem", n-1)}' <bundle>
+//   for c in c*.pem; do
+//     openssl x509 -in "$c" -noout -text | grep -q 'X509v3 Basic Constraints: *$' \
+//       && echo "$c $(openssl x509 -in "$c" -noout -subject)"
+//   done
+//
+// That is the independent oracle for both the index and the defect.
+// A refresh that turns up a *different* defect needs the matching
+// OpenSSL check for that rule, not this one. Subjects below are in
+// `x509-cert`'s RFC 4514 rendering, which is the form the comparison
+// uses; OpenSSL prints the same RDNs in the opposite order.
+
+/// The Debian bundle's blocks that cannot become trust anchors, as
+/// `(index, subject, defect)` triples in bundle order.
+///
+/// Each of these roots states `BasicConstraints` without marking it
+/// critical, which RFC 5280 §4.2.1.9 requires of a CA certificate, so
+/// `pkix-path` will not build an anchor from it. The record is here
+/// rather than in a bare count because *which* real-world roots a
+/// conformance rule costs a deployment is the fact worth pinning: a
+/// refresh that silently starts refusing a fourth root should fail this
+/// test and be read, not absorbed into an updated number.
+const DEBIAN_REJECTED: &[(usize, &str, AnchorDefect)] = &[
+    (
+        72,
+        "OU=Go Daddy Class 2 Certification Authority,O=The Go Daddy Group\\, Inc.,C=US",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        113,
+        "OU=Starfield Class 2 Certification Authority,O=Starfield Technologies\\, Inc.,C=US",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        139,
+        "OU=ePKI Root Certification Authority,O=Chunghwa Telecom Co.\\, Ltd.,C=TW",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+];
+
+/// The Alpine bundle's blocks that cannot become trust anchors.
+///
+/// Alpine's list has dropped the two Class 2 roots Debian still ships,
+/// leaving the Chunghwa Telecom ePKI root as the only one of its 145
+/// blocks with a non-critical `BasicConstraints`.
+const ALPINE_REJECTED: &[(usize, &str, AnchorDefect)] = &[(
+    138,
+    "OU=ePKI Root Certification Authority,O=Chunghwa Telecom Co.\\, Ltd.,C=TW",
+    AnchorDefect::BasicConstraintsNotCritical,
+)];
+
+/// The Fedora bundle's blocks that cannot become trust anchors.
+///
+/// Same single root as Alpine, at a different index.
+const FEDORA_REJECTED: &[(usize, &str, AnchorDefect)] = &[(
+    139,
+    "OU=ePKI Root Certification Authority,O=Chunghwa Telecom Co.\\, Ltd.,C=TW",
+    AnchorDefect::BasicConstraintsNotCritical,
+)];
+
+/// Assert every block in the bundle at `path` is accounted for: it
+/// became an anchor, or it is named in `rejected` with the expected
+/// index, subject and defect.
+///
+/// `blocks` is the `grep`-derived count, so the arithmetic ties the
+/// loader's output back to the independent oracle — a block that
+/// vanished without a refusal to explain it fails here. The subject is
+/// re-read from the bundle with `x509-cert`, not taken from the anchor,
+/// so the check that an index names the root we think it does does not
+/// route through the code under test.
+fn assert_every_block_is_an_anchor_or_a_named_refusal(
+    loaded: &LoadedAnchors,
+    blocks: usize,
+    expected: &[(usize, &str, AnchorDefect)],
+    path: &str,
+) {
+    assert_eq!(
+        loaded.rejected.len(),
+        expected.len(),
+        "bundle {path} refused {:?}; expected {expected:?}",
+        loaded.rejected,
+    );
+    assert_eq!(
+        loaded.anchors.len(),
+        blocks - expected.len(),
+        "bundle {path}: {blocks} blocks minus {} refusals must leave that many anchors",
+        expected.len(),
+    );
+    let bytes = std::fs::read(path).expect("fixture missing");
+    let certs = x509_cert::Certificate::load_pem_chain(&bytes).expect("fixture must be valid PEM");
+    for (refusal, &(index, subject, defect)) in loaded.rejected.iter().zip(expected) {
+        assert_eq!(
+            refusal.index, index,
+            "bundle {path}: refusal must name the block it came from",
+        );
+        assert_eq!(
+            refusal.source,
+            PathError::TrustAnchorRejected { defect },
+            "bundle {path} block {index}: unexpected defect",
+        );
+        assert_eq!(
+            certs[index].tbs_certificate().subject().to_string(),
+            subject,
+            "bundle {path} block {index} is not the root this table names",
+        );
+    }
+}
+
 /// Re-derive the cert count from the bundle bytes by counting BEGIN
 /// boundaries. This is the in-process replay of the external `grep`
 /// oracle; it intentionally does not use `from_pem`.
@@ -87,6 +208,14 @@ fn count_begin_boundaries(bytes: &[u8]) -> usize {
         .count()
 }
 
+/// The Debian bundle loads, every one of its 147 blocks accounted for
+/// as an anchor or a named refusal.
+///
+/// Three of Debian's roots state a non-critical `BasicConstraints` and
+/// cannot be anchors, so 144 load. That the other 144 do load is the
+/// reason the loader reports refusals instead of failing: a bundle is a
+/// collection, and one non-conforming root in it must not take the rest
+/// of the trust store with it.
 #[test]
 fn debian_bundle_loads() {
     let bytes = std::fs::read(DEBIAN_BUNDLE_PATH).expect("fixture missing");
@@ -96,16 +225,30 @@ fn debian_bundle_loads() {
         DEBIAN_BUNDLE_CERT_COUNT,
         "fixture refresh changed cert count; update DEBIAN_BUNDLE_CERT_COUNT",
     );
-    let anchors = from_pem(&bytes).expect("Debian bundle should parse");
-    assert_eq!(anchors.len(), DEBIAN_BUNDLE_CERT_COUNT);
+    let loaded = from_pem(&bytes).expect("Debian bundle should parse");
+    assert_every_block_is_an_anchor_or_a_named_refusal(
+        &loaded,
+        DEBIAN_BUNDLE_CERT_COUNT,
+        DEBIAN_REJECTED,
+        DEBIAN_BUNDLE_PATH,
+    );
 }
 
+/// The file helper reaches the same verdict as [`from_pem`] on the same
+/// bundle, refusals included.
 #[test]
 fn debian_bundle_loads_via_file_helper() {
-    let anchors = from_pem_file(DEBIAN_BUNDLE_PATH).expect("Debian bundle should parse");
-    assert_eq!(anchors.len(), DEBIAN_BUNDLE_CERT_COUNT);
+    let loaded = from_pem_file(DEBIAN_BUNDLE_PATH).expect("Debian bundle should parse");
+    assert_every_block_is_an_anchor_or_a_named_refusal(
+        &loaded,
+        DEBIAN_BUNDLE_CERT_COUNT,
+        DEBIAN_REJECTED,
+        DEBIAN_BUNDLE_PATH,
+    );
 }
 
+/// The Alpine bundle loads: 144 anchors from 145 blocks, the one
+/// refusal named.
 #[test]
 fn alpine_bundle_loads() {
     let bytes = std::fs::read(ALPINE_BUNDLE_PATH).expect("fixture missing");
@@ -115,16 +258,30 @@ fn alpine_bundle_loads() {
         ALPINE_BUNDLE_CERT_COUNT,
         "fixture refresh changed cert count; update ALPINE_BUNDLE_CERT_COUNT",
     );
-    let anchors = from_pem(&bytes).expect("Alpine bundle should parse");
-    assert_eq!(anchors.len(), ALPINE_BUNDLE_CERT_COUNT);
+    let loaded = from_pem(&bytes).expect("Alpine bundle should parse");
+    assert_every_block_is_an_anchor_or_a_named_refusal(
+        &loaded,
+        ALPINE_BUNDLE_CERT_COUNT,
+        ALPINE_REJECTED,
+        ALPINE_BUNDLE_PATH,
+    );
 }
 
+/// The file helper reaches the same verdict as [`from_pem`] on the same
+/// bundle, refusals included.
 #[test]
 fn alpine_bundle_loads_via_file_helper() {
-    let anchors = from_pem_file(ALPINE_BUNDLE_PATH).expect("Alpine bundle should parse");
-    assert_eq!(anchors.len(), ALPINE_BUNDLE_CERT_COUNT);
+    let loaded = from_pem_file(ALPINE_BUNDLE_PATH).expect("Alpine bundle should parse");
+    assert_every_block_is_an_anchor_or_a_named_refusal(
+        &loaded,
+        ALPINE_BUNDLE_CERT_COUNT,
+        ALPINE_REJECTED,
+        ALPINE_BUNDLE_PATH,
+    );
 }
 
+/// The Fedora bundle loads: 145 anchors from 146 blocks, the one
+/// refusal named.
 #[test]
 fn fedora_bundle_loads() {
     let bytes = std::fs::read(FEDORA_BUNDLE_PATH).expect("fixture missing");
@@ -134,20 +291,32 @@ fn fedora_bundle_loads() {
         FEDORA_BUNDLE_CERT_COUNT,
         "fixture refresh changed cert count; update FEDORA_BUNDLE_CERT_COUNT",
     );
-    let anchors = from_pem(&bytes).expect("Fedora bundle should parse");
-    assert_eq!(anchors.len(), FEDORA_BUNDLE_CERT_COUNT);
+    let loaded = from_pem(&bytes).expect("Fedora bundle should parse");
+    assert_every_block_is_an_anchor_or_a_named_refusal(
+        &loaded,
+        FEDORA_BUNDLE_CERT_COUNT,
+        FEDORA_REJECTED,
+        FEDORA_BUNDLE_PATH,
+    );
 }
 
+/// The file helper reaches the same verdict as [`from_pem`] on the same
+/// bundle, refusals included.
 #[test]
 fn fedora_bundle_loads_via_file_helper() {
-    let anchors = from_pem_file(FEDORA_BUNDLE_PATH).expect("Fedora bundle should parse");
-    assert_eq!(anchors.len(), FEDORA_BUNDLE_CERT_COUNT);
+    let loaded = from_pem_file(FEDORA_BUNDLE_PATH).expect("Fedora bundle should parse");
+    assert_every_block_is_an_anchor_or_a_named_refusal(
+        &loaded,
+        FEDORA_BUNDLE_CERT_COUNT,
+        FEDORA_REJECTED,
+        FEDORA_BUNDLE_PATH,
+    );
 }
 
 #[test]
 fn single_cert_pem_loads() {
     let anchors = from_pem_file(CERT1_PEM_PATH).expect("cert1.pem should parse");
-    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors.anchors.len(), 1);
 }
 
 #[test]
@@ -158,10 +327,10 @@ fn single_cert_der_loads_and_matches_pem() {
     // fixture or the loader.
     let from_pem_anchors = from_pem_file(CERT1_PEM_PATH).unwrap();
     let from_der_anchor = from_der_file(CERT1_DER_PATH).unwrap();
-    assert_eq!(from_pem_anchors.len(), 1);
-    assert_eq!(from_pem_anchors[0].subject, from_der_anchor.subject);
+    assert_eq!(from_pem_anchors.anchors.len(), 1);
+    assert_eq!(from_pem_anchors.anchors[0].subject, from_der_anchor.subject);
     assert_eq!(
-        from_pem_anchors[0].subject_public_key_info,
+        from_pem_anchors.anchors[0].subject_public_key_info,
         from_der_anchor.subject_public_key_info,
     );
 }
@@ -178,7 +347,7 @@ fn from_der_iter_loads_multiple() {
     let der2 = cert2.to_der().unwrap();
 
     let anchors = from_der_iter([der1.as_slice(), der2.as_slice()]).unwrap();
-    assert_eq!(anchors.len(), 2);
+    assert_eq!(anchors.anchors.len(), 2);
 }
 
 #[test]
@@ -207,7 +376,7 @@ fn pem_with_bom_loads() {
     let mut bytes = b"\xef\xbb\xbf".to_vec();
     bytes.extend_from_slice(&std::fs::read(CERT1_PEM_PATH).unwrap());
     let anchors = from_pem(&bytes).expect("BOM-prefixed PEM should parse");
-    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors.anchors.len(), 1);
 }
 
 #[test]
@@ -216,7 +385,7 @@ fn pem_with_crlf_line_endings_loads() {
     let text = std::fs::read_to_string(CERT1_PEM_PATH).unwrap();
     let crlf = text.replace('\n', "\r\n");
     let anchors = from_pem(crlf.as_bytes()).expect("CRLF PEM should parse");
-    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors.anchors.len(), 1);
 }
 
 #[test]
@@ -242,7 +411,7 @@ fn pem_with_header_comment_block_loads() {
          {cert}"
     );
     let anchors = from_pem(with_header.as_bytes()).expect("header-commented PEM should parse");
-    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors.anchors.len(), 1);
 }
 
 #[test]
@@ -261,7 +430,7 @@ fn pem_inter_cert_metadata_loads() {
          {c2}"
     );
     let anchors = from_pem(bundle.as_bytes()).expect("inter-cert metadata PEM should parse");
-    assert_eq!(anchors.len(), 2);
+    assert_eq!(anchors.anchors.len(), 2);
 }
 
 #[test]
@@ -284,7 +453,7 @@ fn pem_with_trailing_whitespace_loads() {
     let mut bytes = std::fs::read(CERT1_PEM_PATH).unwrap();
     bytes.extend_from_slice(b"\n\n\r\n\n");
     let anchors = from_pem(&bytes).expect("trailing-whitespace PEM should parse");
-    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors.anchors.len(), 1);
 }
 
 #[test]
@@ -301,7 +470,7 @@ fn pem_two_certs_back_to_back_no_blank_line_loads() {
     bytes.extend_from_slice(trimmed);
     bytes.extend_from_slice(&c2);
     let anchors = from_pem(&bytes).expect("back-to-back PEM should parse");
-    assert_eq!(anchors.len(), 2);
+    assert_eq!(anchors.anchors.len(), 2);
 }
 
 #[test]

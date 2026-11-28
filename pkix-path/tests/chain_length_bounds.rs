@@ -35,7 +35,8 @@ fn load(name: &str) -> Certificate {
 /// only limit in play.
 fn run(chain: &[&str], max_path_len: u8) -> pkix_path::Result<pkix_path::ValidatedPath> {
     let certs: Vec<Certificate> = chain.iter().map(|n| load(n)).collect();
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let mut policy = ValidationPolicy::new(NOW);
     policy.max_path_len = max_path_len;
     validate_path(&certs, &anchors, &policy, &DefaultVerifier)

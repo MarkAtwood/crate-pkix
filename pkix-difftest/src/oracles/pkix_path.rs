@@ -94,7 +94,19 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     // a future refactor weakens the precondition check.
     let last = certs.len() - 1;
     let anchor_cert = certs[last].clone();
-    let anchors = [TrustAnchor::from_cert(certs[last].clone())];
+    // pkix-path checks the CA profile when an anchor is built, so a
+    // certificate that cannot be one is a Fail verdict rather than a
+    // harness error: the chain genuinely does not validate, and the
+    // reason is the anchor. x509-limbo has five such testcases and
+    // expects exactly this.
+    let anchors = match TrustAnchor::from_cert(certs[last].clone()) {
+        Ok(a) => [a],
+        Err(e) => {
+            return Ok(Verdict::Fail {
+                reason: format!("{e}"),
+            })
+        }
+    };
     let validation_chain: Vec<Certificate> = certs.into_iter().take(last).collect();
 
     // Choose validation time: pinned per-chain value if the corpus loader

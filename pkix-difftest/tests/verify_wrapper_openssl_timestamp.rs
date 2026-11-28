@@ -113,7 +113,8 @@ fn ts_cases() -> Vec<TsCase<'static>> {
 #[test]
 fn verify_time_stamper_diff_against_openssl_timestampsign() {
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
 
     let mut rows: Vec<Row> = Vec::new();
     let mut any_known_divergence = false;

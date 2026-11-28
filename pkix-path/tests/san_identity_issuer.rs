@@ -31,7 +31,7 @@ fn load(name: &str) -> Certificate {
 fn run(leaf: &str, int_cert: &str) -> pkix_path::Result<pkix_path::ValidatedPath> {
     validate_path(
         &[load(leaf), load(int_cert)],
-        &[TrustAnchor::from_cert(load("si-root"))],
+        &[TrustAnchor::from_cert(load("si-root")).expect("fixture CA is a usable trust anchor")],
         &ValidationPolicy::new(NOW),
         &DefaultVerifier,
     )

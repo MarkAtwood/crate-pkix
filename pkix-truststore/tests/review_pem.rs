@@ -21,7 +21,7 @@ fn trailing_spaces_and_tabs_after_last_end_load() {
         };
         let r = from_pem(input.as_bytes());
         assert!(
-            matches!(&r, Ok(v) if v.len() == 1),
+            matches!(&r, Ok(v) if v.anchors.len() == 1),
             "tail {tail:?}: expected 1 anchor, got {r:?}"
         );
     }

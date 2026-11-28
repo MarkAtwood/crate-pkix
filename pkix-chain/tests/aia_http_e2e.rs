@@ -94,7 +94,8 @@ fn aia_e2e_positive_chain_validates_after_http_fetch() {
     );
 
     let chain = [load(LEAF_VIA_INTERMEDIATE_DER)];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let validated = verify_chain(
@@ -136,7 +137,8 @@ fn aia_e2e_negative_404_surfaces_http_status() {
     );
 
     let chain = [load(LEAF_VIA_INTERMEDIATE_DER)];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let err = verify_chain(
@@ -177,7 +179,8 @@ fn aia_e2e_negative_unsupported_scheme_surfaces_uri_unsupported() {
     );
 
     let chain = [load(LEAF_VIA_INTERMEDIATE_DER)];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let err = verify_chain(
@@ -215,7 +218,8 @@ fn aia_e2e_negative_unsupported_scheme_surfaces_uri_unsupported() {
 #[test]
 fn aia_e2e_no_aia_fetcher_short_circuits() {
     let chain = [load(LEAF_VIA_INTERMEDIATE_DER)];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let err = verify_chain(

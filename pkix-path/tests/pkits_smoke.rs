@@ -25,13 +25,26 @@ fn pkits_4_1_1_valid_cert_path() {
 
 /// Negative: same §4.1.1 chain but `now_unix=0` (before notBefore=2010-01-01).
 ///
-/// Oracle: all PKITS certs have notBefore=2010-01-01; at Unix time 0 they are not yet valid.
+/// Oracle: all PKITS certs have notBefore=2010-01-01, the trust anchor
+/// among them, so at Unix time 0 nothing in the path is yet valid.
+///
+/// The anchor is the first thing out of its window, and an anchor outside
+/// its own window is skipped before any chain walk, so this reports the
+/// anchor rather than the leaf. The chain-level cases, where the anchor is
+/// valid and a CA or end-entity certificate is not, are PKITS §4.2 and
+/// live in `pkits_4_1_4_2.rs`.
 #[test]
-fn pkits_4_1_1_not_yet_valid_at_epoch() {
+fn pkits_4_1_1_at_epoch_the_anchor_is_not_yet_valid() {
+    use pkix_path::{AnchorDefect, Error};
     let result = pkits_validate(&["ValidCertificatePathTest1EE", "GoodCACert"], 0);
     assert!(
-        matches!(result, Err(pkix_path::Error::ValidityPeriod { .. })),
-        "before notBefore must fail with ValidityPeriod, got: {result:?}"
+        matches!(
+            result,
+            Err(Error::TrustAnchorRejected {
+                defect: AnchorDefect::NotYetValid
+            })
+        ),
+        "before the anchor's notBefore must name the anchor, got: {result:?}"
     );
 }
 
@@ -51,7 +64,8 @@ fn pkits_4_1_2_trust_anchor_root_only() {
     )
     .expect("read TrustAnchorRootCertificate.crt");
     let root = Certificate::from_der(&root_der).expect("parse");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(PKITS_NOW);
     let result = pkix_path::validate_path(&[root], &anchors, &policy, &pkix_path::DefaultVerifier);
     let vp = result.expect("PKITS §4.1.2 must validate");

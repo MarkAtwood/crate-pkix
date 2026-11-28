@@ -45,7 +45,7 @@ fn pair(case: &str) -> (Certificate, Certificate) {
 
 fn validate<V: SignatureVerifier>(case: &str, verifier: &V) -> Result<(), Error> {
     let (leaf, ca) = pair(case);
-    let anchors = [TrustAnchor::from_cert(ca)];
+    let anchors = [TrustAnchor::from_cert(ca).expect("fixture CA is a usable trust anchor")];
     validate_path(&[leaf], &anchors, &ValidationPolicy::new(NOW), verifier).map(|_| ())
 }
 
@@ -83,7 +83,7 @@ fn default_verifier_accepts_every_openssl_pair() {
 fn default_verifier_rejects_tampered_signatures() {
     for case in ALL_CASES {
         let (leaf, ca) = pair(case);
-        let anchors = [TrustAnchor::from_cert(ca)];
+        let anchors = [TrustAnchor::from_cert(ca).expect("fixture CA is a usable trust anchor")];
         let result = validate_path(
             &[tamper(&leaf)],
             &anchors,

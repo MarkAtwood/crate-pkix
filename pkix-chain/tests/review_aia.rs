@@ -58,7 +58,8 @@ impl AiaFetcher for MapFetcher {
 /// Control: DER response is accepted.
 #[test]
 fn review_control_der_aia_response() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(HashMap::from([(
         "http://aia.test/int.der".to_owned(),
@@ -77,7 +78,8 @@ fn review_control_der_aia_response() {
 /// CAs publish) is rejected as `MalformedCertificate`.
 #[test]
 fn review_aia_certs_only_cms_response_is_accepted() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(HashMap::from([(
         "http://aia.test/int.der".to_owned(),
@@ -101,7 +103,8 @@ fn review_aia_certs_only_cms_response_is_accepted() {
 /// attacker-presented certificate.
 #[test]
 fn review_aia_fetch_count_is_bounded() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let mut map = HashMap::new();
     for i in 0..64 {
@@ -127,7 +130,8 @@ fn review_aia_fetch_count_is_bounded() {
 /// decoys to break verification of any message.
 #[test]
 fn review_decoy_bag_does_not_break_valid_chain() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let mut chain = vec![load("leaf.der")];
     for i in 0..40 {
@@ -171,7 +175,8 @@ fn fan64_fetcher() -> MapFetcher {
 /// return are neither pooled nor asked for their own URIs.
 #[test]
 fn review_aia_default_per_cert_uri_cap() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = fan64_fetcher();
     let r = Verifier::new(&anchors, &DefaultVerifier, &NoRevocation, &policy, &f)
@@ -190,7 +195,8 @@ fn review_aia_default_per_cert_uri_cap() {
 /// per-cert cap would allow more.
 #[test]
 fn review_aia_total_fetch_cap() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = fan64_fetcher();
     let mut cfg = AiaConfig::new();
@@ -206,7 +212,8 @@ fn review_aia_total_fetch_cap() {
 /// An elapsed deadline stops AIA fetching before the next round.
 #[test]
 fn review_aia_deadline() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = fan64_fetcher();
     let mut cfg = AiaConfig::new();
@@ -222,7 +229,8 @@ fn review_aia_deadline() {
 /// unrelated EE cert in the bag) are never asked for their URIs.
 #[test]
 fn review_aia_ignores_uris_of_certs_off_the_path() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let mut map = HashMap::new();
     map.insert(
@@ -258,7 +266,8 @@ fn review_aia_ignores_uris_of_certs_off_the_path() {
 /// something else repaired the chain.
 #[test]
 fn review_aia_displaces_a_wrong_but_dn_matching_intermediate() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(HashMap::from([(
         "http://aia.test/int.der".to_owned(),
@@ -291,7 +300,8 @@ fn review_aia_displaces_a_wrong_but_dn_matching_intermediate() {
 /// so the honest answer is that the fetch was needed and refused.
 #[test]
 fn review_control_self_issued_wrong_intermediate_needs_an_aia_fetch() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let wrong = load("int-wrong-key.der");
 
@@ -333,7 +343,9 @@ fn review_control_self_issued_wrong_intermediate_needs_an_aia_fetch() {
 /// be given the chance, and the fetched intermediate has to win.
 #[test]
 fn review_aia_displaces_a_wrong_key_intermediate_that_chains_to_the_anchor() {
-    let anchors = [TrustAnchor::from_cert(load("nvp-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("nvp-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(HashMap::from([(
         "http://aia.test/nvp-int.der".to_owned(),
@@ -362,7 +374,9 @@ fn review_aia_displaces_a_wrong_key_intermediate_that_chains_to_the_anchor() {
 /// correct intermediate really does validate.
 #[test]
 fn review_control_nvp_fixtures_are_shaped_as_claimed() {
-    let anchors = [TrustAnchor::from_cert(load("nvp-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("nvp-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     // Same subject DN, same issuer — so topology completes either way.
@@ -424,7 +438,8 @@ fn review_a_wrong_intermediate_reports_the_same_class_either_shape() {
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     // Self-issued impostor, under the gen.sh hierarchy.
-    let anchors_a = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors_a =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let a = Verifier::new(
         &anchors_a,
         &DefaultVerifier,
@@ -435,7 +450,9 @@ fn review_a_wrong_intermediate_reports_the_same_class_either_shape() {
     .verify_one(&[load("leaf.der"), load("int-wrong-key.der")]);
 
     // Root-signed wrong key, under the nvp hierarchy.
-    let anchors_b = [TrustAnchor::from_cert(load("nvp-root.der"))];
+    let anchors_b =
+        [TrustAnchor::from_cert(load("nvp-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let b = Verifier::new(
         &anchors_b,
         &DefaultVerifier,
@@ -466,7 +483,9 @@ fn review_a_wrong_intermediate_reports_the_same_class_either_shape() {
 /// against.
 #[test]
 fn review_the_fetch_budget_bounds_the_wrong_key_route() {
-    let anchors = [TrustAnchor::from_cert(load("nvp-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("nvp-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     // A fetcher that would happily serve the fix, under a zero budget.
@@ -553,7 +572,9 @@ fn deep_fetcher() -> MapFetcher {
 /// rather than merely paid for.
 #[test]
 fn review_aia_depth_cap_consults_the_final_fetch() {
-    let anchors = [TrustAnchor::from_cert(load("deep-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("deep-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = deep_fetcher();
 
@@ -589,7 +610,9 @@ fn review_aia_depth_cap_consults_the_final_fetch() {
 /// attempt can complete the chain however many times it runs.
 #[test]
 fn review_aia_depth_cap_one_hop_short_fails() {
-    let anchors = [TrustAnchor::from_cert(load("deep-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("deep-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = deep_fetcher();
     let mut cfg = AiaConfig::new();
@@ -616,7 +639,9 @@ fn review_aia_depth_cap_one_hop_short_fails() {
 /// round allowed, the second would pass.
 #[test]
 fn review_aia_max_depth_counts_hops_resolved() {
-    let anchors = [TrustAnchor::from_cert(load("deep-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("deep-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     for (cap, expect_ok) in [(3usize, false), (4, false), (5, true), (6, true)] {
@@ -656,7 +681,9 @@ fn review_aia_max_depth_counts_hops_resolved() {
 /// than a rendered string.
 #[test]
 fn a_wrong_key_intermediate_reports_the_typed_validation_failure() {
-    let anchors = [TrustAnchor::from_cert(load("nvp-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("nvp-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     // `max_uris_per_cert = 0` so no caIssuers URI is ever collected: AIA
@@ -711,7 +738,9 @@ fn a_wrong_key_intermediate_reports_the_typed_validation_failure() {
 /// one of two reports that outranked the one under test.
 #[test]
 fn a_fetch_that_adds_nothing_is_not_reported_as_fetching_disabled() {
-    let anchors = [TrustAnchor::from_cert(load("nvp-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("nvp-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(HashMap::from([(
         "http://aia.test/nvp-int.der".to_owned(),
@@ -763,8 +792,8 @@ fn review_aia_runs_despite_a_same_named_anchor_with_the_wrong_key() {
     );
 
     let anchors = [
-        TrustAnchor::from_cert(load("root.der")),
-        TrustAnchor::from_cert(decoy),
+        TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor"),
+        TrustAnchor::from_cert(decoy).expect("fixture CA is a usable trust anchor"),
     ];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(HashMap::from([(
@@ -806,7 +835,9 @@ fn review_aia_runs_despite_a_same_named_anchor_with_the_wrong_key() {
 /// `Ok`.
 #[test]
 fn review_aia_total_fetch_budget_depletes_across_rounds() {
-    let anchors = [TrustAnchor::from_cert(load("deep-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("deep-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = deep_fetcher();
     let mut cfg = AiaConfig::new();

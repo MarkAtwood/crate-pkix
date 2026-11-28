@@ -32,7 +32,7 @@ fn load_fixture(name: &str) -> Certificate {
 fn verify_code_signer_ok() {
     let leaf = load_fixture("leaf-codesigning.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let vp = verify_code_signer(
@@ -59,7 +59,7 @@ fn verify_code_signer_ok() {
 fn verify_code_signer_wrong_eku_returns_path_error() {
     let leaf = load_fixture("leaf-san-www-example.der"); // serverAuth, not codeSigning
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_code_signer(
@@ -85,7 +85,7 @@ fn verify_code_signer_wrong_eku_returns_path_error() {
 fn verify_code_signer_with_rfc5280_profile_skips_eku_check() {
     let leaf = load_fixture("leaf-san-www-example.der"); // serverAuth EKU
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let vp = verify_code_signer(
@@ -109,7 +109,7 @@ fn verify_code_signer_with_rfc5280_profile_skips_eku_check() {
 fn verify_code_signer_expired_chain_returns_path_error() {
     let leaf = load_fixture("leaf-codesigning.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_code_signer(

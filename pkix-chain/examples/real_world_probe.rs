@@ -27,7 +27,17 @@ fn main() {
         |s| s.parse().expect("now_unix"),
     );
 
-    let anchors = pkix_truststore::from_pem_file(&bundle).expect("load the platform CA bundle");
+    let loaded = pkix_truststore::from_pem_file(&bundle).expect("load the platform CA bundle");
+    if !loaded.is_clean() {
+        println!(
+            "{} certificate(s) in {bundle} cannot serve as trust anchors:",
+            loaded.rejected.len()
+        );
+        for r in &loaded.rejected {
+            println!("  [{}] {}", r.index, r.source);
+        }
+    }
+    let anchors = loaded.into_anchors();
     println!("trust anchors loaded from {bundle}: {}", anchors.len());
 
     let policy = ValidationPolicy::new(now);

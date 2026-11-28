@@ -110,7 +110,8 @@ fn ocsp_cases() -> Vec<OcspCase<'static>> {
 #[test]
 fn verify_ocsp_responder_diff_against_openssl_ocsphelper() {
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
 
     let mut rows: Vec<Row> = Vec::new();
     for case in ocsp_cases() {

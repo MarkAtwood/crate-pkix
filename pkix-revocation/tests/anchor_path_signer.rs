@@ -43,7 +43,7 @@ fn load(name: &str) -> Certificate {
 }
 
 fn anchor() -> TrustAnchor {
-    TrustAnchor::from_cert(load("ca.der"))
+    TrustAnchor::from_cert(load("ca.der")).expect("fixture CA is a usable trust anchor")
 }
 
 /// An indirect CRL with a separate cRLIssuer, checked against the anchor

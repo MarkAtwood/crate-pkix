@@ -28,6 +28,13 @@ const TRUST_ANCHOR_DER: &[u8] =
 const GOOD_CA_DER: &[u8] = include_bytes!("../../pkix-path/tests/pkits/certs/GoodCACert.crt");
 const VALID_EE_DER: &[u8] =
     include_bytes!("../../pkix-path/tests/pkits/certs/ValidCertificatePathTest1EE.crt");
+// PKITS §4.2.6. notAfter = 2011-01-01, while `GoodCACert` and the anchor
+// both run to 2030, so at `PKITS_NOW` the leaf is the only thing out of
+// its validity window. A clock before every notBefore would not isolate
+// the leaf: the anchor would be out of its window too, and an anchor
+// outside its own window is refused before any chain walk happens.
+const EXPIRED_EE_DER: &[u8] =
+    include_bytes!("../../pkix-path/tests/pkits/certs/InvalidEEnotAfterDateTest6EE.crt");
 
 fn load(der: &[u8]) -> Certificate {
     use x509_cert::der::Decode as _;
@@ -42,7 +49,8 @@ fn load(der: &[u8]) -> Certificate {
 #[test]
 fn e2e_verify_chain_default_pkits_4_1_1() {
     let chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(PKITS_NOW);
 
     let result = verify_chain_default(&chain, &anchors, &policy, &NoRevocation);
@@ -51,15 +59,19 @@ fn e2e_verify_chain_default_pkits_4_1_1() {
     assert_eq!(vp.depth, 1, "one intermediate (GoodCACert)");
 }
 
-/// Same chain as §4.1.1 but with `now_unix` = 0 (before all certs' notBefore).
+/// PKITS §4.2.6 — an expired leaf surfaces through `verify_chain_default`
+/// as `Err(Error::Path(ValidityPeriod))`.
 ///
-/// Oracle: PKITS certs have notBefore=2010-01-01; at Unix time 0 they are not yet valid.
-/// Expected: `Err(pkix_chain::Error::Path(pkix_path::Error::ValidityPeriod` { .. })).
+/// Oracle: PKITS §4.2.6 requires this path to be INVALID.
+/// `InvalidEEnotAfterDateTest6EE` expired in 2011; its issuer and the
+/// anchor are valid at `PKITS_NOW`, so the leaf's own dates are the one
+/// thing wrong with the path.
 #[test]
 fn e2e_verify_chain_default_expired_returns_validity_error() {
-    let chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
-    let policy = ValidationPolicy::new(0);
+    let chain = [load(EXPIRED_EE_DER), load(GOOD_CA_DER)];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
+    let policy = ValidationPolicy::new(PKITS_NOW);
 
     let result = verify_chain_default(&chain, &anchors, &policy, &NoRevocation);
     assert!(
@@ -104,7 +116,8 @@ fn e2e_anchor_issued_cert_revocation_check_is_called() {
     }
 
     let chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(PKITS_NOW);
     let spy = SpyChecker {
         anchor_check_called: Cell::new(false),
@@ -132,7 +145,8 @@ fn e2e_anchor_issued_cert_revocation_check_is_called() {
 #[test]
 fn e2e_verify_chain_explicit_verifier() {
     let chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(PKITS_NOW);
 
     let result = verify_chain(
@@ -158,7 +172,8 @@ fn e2e_verify_chain_explicit_verifier() {
 #[test]
 fn e2e_verifier_verify_one_matches_verify_chain() {
     let chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(PKITS_NOW);
 
     let from_free = verify_chain(
@@ -190,66 +205,54 @@ fn e2e_verifier_verify_one_matches_verify_chain() {
 /// `Verifier::verify_batch` returns one result per input chain in the
 /// same order, and a failure in one chain does not poison the others.
 ///
-/// Oracle: mixes the PKITS §4.1.1 good chain (must succeed) with the
-/// same chain validated at `now_unix = 0` (must fail with
-/// `ValidityPeriod`). Independent of the implementation under test —
-/// we already know from `e2e_verify_chain_default_pkits_4_1_1` and
-/// `e2e_verify_chain_default_expired_returns_validity_error` what each
-/// outcome is in isolation. (PKIX-gsd9.)
+/// Oracle: one batch holding the PKITS §4.1.1 good chain and the PKITS
+/// §4.2.6 expired-leaf chain, under one policy. Both outcomes are known
+/// in isolation from `e2e_verify_chain_default_pkits_4_1_1` and
+/// `e2e_verify_chain_default_expired_returns_validity_error`, so what is
+/// under test here is only that a batch keeps them apart and in order.
+/// Two separate batches, each uniform, would not show that. (PKIX-gsd9.)
 #[test]
 fn e2e_verifier_verify_batch_returns_per_chain_results() {
-    let chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let good_chain = [load(VALID_EE_DER), load(GOOD_CA_DER)];
+    let expired_chain = [load(EXPIRED_EE_DER), load(GOOD_CA_DER)];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
 
-    let good_policy = ValidationPolicy::new(PKITS_NOW);
-    let good_verifier = Verifier::new(
+    let policy = ValidationPolicy::new(PKITS_NOW);
+    let verifier = Verifier::new(
         &anchors,
         &DefaultVerifier,
         &NoRevocation,
-        &good_policy,
+        &policy,
         &NoAiaFetcher,
     );
 
-    let bad_policy = ValidationPolicy::new(0);
-    let bad_verifier = Verifier::new(
-        &anchors,
-        &DefaultVerifier,
-        &NoRevocation,
-        &bad_policy,
-        &NoAiaFetcher,
+    // Good, bad, good: a failure between two successes would show up
+    // either as a lost result or as a shifted one.
+    let chains: [&[Certificate]; 3] = [&good_chain, &expired_chain, &good_chain];
+    let results = verifier.verify_batch(&chains);
+
+    assert_eq!(results.len(), 3, "one result per input chain");
+    assert!(results[0].is_ok(), "chain 0 (good): {:?}", results[0]);
+    assert!(
+        matches!(
+            results[1],
+            Err(pkix_chain::Error::Path(
+                pkix_path::Error::ValidityPeriod { .. }
+            ))
+        ),
+        "chain 1 (expired leaf): {:?}",
+        results[1]
     );
-
-    // Run each chain through its respective verifier and collect the
-    // results into a single batch shape; this proves verify_batch
-    // composes correctly without sharing state across results.
-    let chain_slice: &[Certificate] = &chain;
-    let chains: [&[Certificate]; 2] = [chain_slice, chain_slice];
-
-    let good_results = good_verifier.verify_batch(&chains);
-    assert_eq!(good_results.len(), 2);
-    assert!(good_results[0].is_ok(), "good[0]: {:?}", good_results[0]);
-    assert!(good_results[1].is_ok(), "good[1]: {:?}", good_results[1]);
-
-    let bad_results = bad_verifier.verify_batch(&chains);
-    assert_eq!(bad_results.len(), 2);
-    for (i, r) in bad_results.iter().enumerate() {
-        assert!(
-            matches!(
-                r,
-                Err(pkix_chain::Error::Path(
-                    pkix_path::Error::ValidityPeriod { .. }
-                ))
-            ),
-            "bad[{i}]: {r:?}"
-        );
-    }
+    assert!(results[2].is_ok(), "chain 2 (good): {:?}", results[2]);
 }
 
 /// `Verifier::verify_batch` on an empty slice returns an empty
 /// `Vec` (zero results in, zero results out).
 #[test]
 fn e2e_verifier_verify_batch_empty_input_returns_empty() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(PKITS_NOW);
     let verifier = Verifier::new(
         &anchors,

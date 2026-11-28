@@ -358,7 +358,8 @@ fn ocsp_responder_id_bykey_wrong_rejected() {
 #[test]
 fn ocsp_check_revocation_against_anchor_good() {
     let anchor_cert = load_cert("ocsp-rid-ca.der");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("ocsp-rid-leaf-good.der");
     let checker = OcspChecker::new(fixture("ocsp-rid-good-byname.der"), NOW, DefaultVerifier)
         .expect("fixture is valid OCSP response");
@@ -467,7 +468,7 @@ fn ocsp_delegated_responder_bad_cert_sig_rejected() {
 #[test]
 fn ocsp_delegated_check_against_anchor_good() {
     let ca = load_cert("ocsp-delegated-ca.der");
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("ocsp-delegated-leaf.der");
     let result = checker("ocsp-delegated-good.der").check_revocation_against_anchor(&leaf, &anchor);
     result.expect("valid delegated response must return Ok(()) against anchor");
@@ -488,7 +489,8 @@ fn ocsp_delegated_check_against_anchor_good() {
 #[test]
 fn ocsp_check_revocation_against_anchor_bad_responder_id() {
     let anchor_cert = load_cert("ocsp-rid-ca.der");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("ocsp-rid-leaf-good.der");
     let checker = OcspChecker::new(fixture("ocsp-rid-bad-bykey.der"), NOW, DefaultVerifier)
         .expect("fixture is valid OCSP response");

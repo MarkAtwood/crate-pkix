@@ -362,6 +362,40 @@ const _: () = {
     }
 };
 
+/// Why a trust anchor certificate was refused.
+///
+/// See [`Error::TrustAnchorRejected`] for why the anchor is examined at
+/// all, given that RFC 5280 §6.1 does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum AnchorDefect {
+    /// No `BasicConstraints` extension. RFC 5280 §4.2.1.9 requires one
+    /// in every CA certificate whose key signs certificates.
+    BasicConstraintsMissing,
+    /// `BasicConstraints` present but not marked critical, which
+    /// §4.2.1.9 requires for a CA certificate.
+    BasicConstraintsNotCritical,
+    /// `BasicConstraints` present with `cA=FALSE`: the certificate says
+    /// it is not a CA, so it cannot be one.
+    NotCa,
+    /// `KeyUsage` is present and does not assert `keyCertSign`, so the
+    /// key is not permitted to sign certificates. Absent `KeyUsage` is
+    /// not a defect -- §4.2.1.3 leaves every usage permitted then.
+    KeyCertSignMissing,
+    /// A critical extension this implementation does not process. §6.1.4
+    /// would reject such a certificate inside the path; the same rule is
+    /// applied to the anchor.
+    UnhandledCriticalExtension,
+    /// An extension's DER could not be parsed, so what it requires
+    /// cannot be known.
+    MalformedExtension,
+    /// The anchor's `notAfter` is before the validation time.
+    Expired,
+    /// The anchor's `notBefore` is after the validation time.
+    NotYetValid,
+}
+
 /// Errors returned by path validation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -409,6 +443,42 @@ pub enum Error {
     ChainBroken {
         /// Zero-based index into the `chain` slice where the break was found.
         index: usize,
+    },
+    /// The trust anchor certificate itself does not satisfy the profile a
+    /// CA certificate must meet, or is outside its validity period.
+    ///
+    /// RFC 5280 §6.1 treats the anchor as an input and never examines it,
+    /// so the literal algorithm accepts an expired root, a root with no
+    /// `BasicConstraints`, and a root bearing an unrecognised critical
+    /// extension. This workspace checks it anyway: a certificate's own
+    /// constraints are the issuer's statement about what it may be used
+    /// for, and honouring them belongs here rather than being left to
+    /// whoever assembled the trust store.
+    ///
+    /// Structural defects are caught when the anchor is built
+    /// ([`TrustAnchor::from_cert`]), so a root that cannot be a CA never
+    /// enters a trust store. [`AnchorDefect::Expired`] and
+    /// [`AnchorDefect::NotYetValid`] depend on the clock and are
+    /// therefore reported by [`validate_path`].
+    ///
+    /// # Which anchor this describes
+    ///
+    /// The error names a defect, not an anchor, and several anchors may
+    /// share a subject name. When more than one is outside its window --
+    /// a rollover pair straddling the clock, with the old root past its
+    /// `notAfter` and the new one short of its `notBefore` --
+    /// [`AnchorDefect::Expired`] is reported, so the answer does not
+    /// depend on the order the trust store supplied its anchors in.
+    ///
+    /// An anchor skipped for its window is reported only when no anchor
+    /// produced a more specific failure. A trust store holding an expired
+    /// root beside an unrelated root of the same name whose signature
+    /// check fails reports the signature failure, and the expiry does not
+    /// appear. The specific error is the more useful one, but the expiry
+    /// is not additionally reported.
+    TrustAnchorRejected {
+        /// Which requirement the anchor fails.
+        defect: AnchorDefect,
     },
     /// No path from the subject certificate to any trust anchor was found.
     NoTrustedPath,
@@ -587,6 +657,23 @@ impl core::fmt::Display for Error {
             Self::SignatureNotVerified { index, reason } => {
                 write!(f, "signature not verified at chain index {index}: {reason}")
             }
+            Self::TrustAnchorRejected { defect } => {
+                let what = match defect {
+                    AnchorDefect::BasicConstraintsMissing => "no BasicConstraints extension",
+                    AnchorDefect::BasicConstraintsNotCritical => {
+                        "BasicConstraints is not marked critical"
+                    }
+                    AnchorDefect::NotCa => "BasicConstraints says cA=FALSE",
+                    AnchorDefect::KeyCertSignMissing => "KeyUsage does not permit keyCertSign",
+                    AnchorDefect::UnhandledCriticalExtension => {
+                        "an unhandled critical extension is present"
+                    }
+                    AnchorDefect::MalformedExtension => "an extension could not be parsed",
+                    AnchorDefect::Expired => "the anchor has expired",
+                    AnchorDefect::NotYetValid => "the anchor is not yet valid",
+                };
+                write!(f, "trust anchor rejected: {what}")
+            }
             Self::ValidityPeriod { index } => {
                 write!(f, "validity period check failed at chain index {index}")
             }
@@ -665,6 +752,7 @@ impl core::error::Error for Error {
             | Self::SignatureNotVerified { .. }
             | Self::MalformedCertificate { .. }
             | Self::ValidityPeriod { .. }
+            | Self::TrustAnchorRejected { .. }
             | Self::ChainBroken { .. }
             | Self::NoTrustedPath
             | Self::PathTooLong
@@ -850,7 +938,9 @@ impl<T: SignatureVerifier + ?Sized> SignatureVerifier for std::sync::Arc<T> {
 ///
 /// `TrustAnchor` is `#[non_exhaustive]`: new fields may be added in minor
 /// versions. Construct via [`TrustAnchor::new`], [`TrustAnchor::from_cert`],
-/// or `TrustAnchor::from`/`try_from`. Do not use struct literal syntax.
+/// or [`TrustAnchor::from_cert_ref`]; `TryFrom` delegates to the same
+/// checks. There is deliberately no infallible conversion -- see
+/// [`Error::TrustAnchorRejected`]. Do not use struct literal syntax.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
@@ -873,6 +963,20 @@ pub struct TrustAnchor {
     /// constructed anchors unless explicitly set.
     #[cfg_attr(feature = "serde", serde(with = "crate::serde_der::option"))]
     pub name_constraints: Option<x509_cert::ext::pkix::constraints::name::NameConstraints>,
+    /// The anchor certificate's validity window, as Unix seconds.
+    ///
+    /// Retained because RFC 5280 §6.1 never examines the anchor, so
+    /// nothing else would: the algorithm checks the certificates in the
+    /// path and the anchor is an input. A root's `notAfter` is its
+    /// issuer's statement about how long it may be used, and a trust
+    /// store is exactly where an expired root sits unnoticed for years.
+    ///
+    /// [`validate_path`] compares [`ValidationPolicy::current_time_unix`] against
+    /// this and reports [`AnchorDefect::Expired`] or
+    /// [`AnchorDefect::NotYetValid`]. The structural requirements are
+    /// checked when the anchor is built instead, since they do not
+    /// depend on the clock.
+    pub validity_unix: (u64, u64),
 }
 
 impl TrustAnchor {
@@ -885,68 +989,208 @@ impl TrustAnchor {
         Self {
             subject,
             subject_public_key_info,
+            // A caller supplying a bare subject and key has stated no
+            // validity window, so there is none to enforce. An anchor
+            // built from a certificate carries that certificate's.
+            validity_unix: (0, u64::MAX),
             name_constraints: None,
         }
     }
 
-    /// Extract subject name and SPKI from a certificate to create a trust anchor.
+    /// Build a trust anchor from a root CA certificate, checking that the
+    /// certificate can be one.
     ///
     /// This is the typical constructor when your trust store contains full
-    /// self-signed root CA certificates.
+    /// self-signed root CA certificates. Use
+    /// [`from_cert_ref`](Self::from_cert_ref) when you need to keep `cert`
+    /// alive after building the anchor.
     ///
-    /// Prefer [`TrustAnchor::from`] (i.e. `TrustAnchor::from(&cert)`) when you
-    /// need to keep `cert` alive after building the anchor.
+    /// RFC 5280 §6.1 takes the trust anchor as given and specifies no
+    /// checks on it, so an implementation that reads only the subject name
+    /// and public key will accept any certificate at all as a root --
+    /// including one that says `cA=FALSE`, one whose `KeyUsage` withholds
+    /// `keyCertSign`, and one carrying a critical extension the
+    /// implementation cannot process. The certificate's own statements
+    /// about what it may be used for are checked here instead.
     ///
-    /// # Warning: malformed `NameConstraints` are silently dropped
+    /// # Errors
     ///
-    /// If the anchor certificate contains a malformed or unparseable
-    /// `NameConstraints` extension, `from_cert` silently sets
-    /// `name_constraints = None` and continues. **The resulting anchor
-    /// will not enforce any name-constraint restrictions from that
-    /// extension**, which may widen the trust scope beyond what the
-    /// certificate intended.
+    /// [`Error::TrustAnchorRejected`], carrying the [`AnchorDefect`] that
+    /// disqualified the certificate:
     ///
-    /// For strict RFC 5280 §4.2 compliance — where a critical extension
-    /// that cannot be parsed MUST cause rejection — use
-    /// [`TrustAnchor::try_from`] instead. That path returns
-    /// `Err(`[`DerError`]`)` so the caller can reject the malformed anchor
-    /// rather than silently operating without name constraints.
+    /// * [`BasicConstraintsMissing`] or [`BasicConstraintsNotCritical`] --
+    ///   §4.2.1.9 requires the extension, marked critical, in a CA
+    ///   certificate.
+    /// * [`NotCa`] -- `cA` is `FALSE`.
+    /// * [`KeyCertSignMissing`] -- `KeyUsage` is present and withholds
+    ///   `keyCertSign`. An absent `KeyUsage` is not a defect: §4.2.1.3
+    ///   leaves every usage permitted then.
+    /// * [`UnhandledCriticalExtension`] -- a critical extension this
+    ///   implementation does not process. §6.1.4 would reject such a
+    ///   certificate inside the path; the anchor is held to the same rule.
+    /// * [`MalformedExtension`] -- an extension's DER could not be parsed,
+    ///   so what it requires cannot be known.
     ///
-    /// # A non-conformant `minimum`/`maximum` is kept, not dropped
+    /// [`Expired`] and [`NotYetValid`] are not produced here. They depend
+    /// on the validation time, which this constructor is not given;
+    /// [`validate_path`] checks [`validity_unix`] against its policy's
+    /// clock. A trust store is typically loaded once and used for a long
+    /// time, so an anchor's window is re-examined per validation rather
+    /// than fixed at load.
     ///
-    /// RFC 5280 §4.2.1.10 requires `minimum` to be zero and `maximum` to be
-    /// absent, and [`TrustAnchor::try_from`] rejects a certificate encoding
-    /// either. This constructor cannot: it is infallible, so its only
-    /// choices are to keep the subtree or to discard it.
+    /// # `NameConstraints` are read fail-closed
     ///
-    /// It keeps it, and the constraint is then enforced as though `minimum`
-    /// were zero — which applies it to *more* names than the issuer wrote,
-    /// never fewer. Discarding it would stop enforcing the constraint
-    /// altogether and widen the anchor's trust scope, so between two wrong
-    /// answers this is the conservative one. That makes it deliberately
-    /// unlike the malformed-DER case above, where there is no subtree to
-    /// apply and `None` is the only option.
+    /// A certificate whose `NameConstraints` extension cannot be parsed is
+    /// refused with [`MalformedExtension`] rather than accepted with the
+    /// constraint dropped. Dropping it would be a fail-open: the
+    /// deployment asserted through that extension that this root may sign
+    /// only for certain names, and an anchor without it may sign for any.
+    /// RFC 5280 §4.2 requires rejection when a critical extension cannot
+    /// be processed, and the strongest form of "cannot process" is
+    /// "cannot parse".
     ///
-    /// A caller who wants the certificate refused outright should use
-    /// [`TrustAnchor::try_from`].
-    #[must_use]
-    pub fn from_cert(cert: Certificate) -> Self {
-        let name_constraints = find_cert_ext(&cert, OID_NAME_CONSTRAINTS);
-        Self {
+    /// A subtree encoding a non-zero `minimum` or any `maximum` is refused
+    /// for the same reason. §4.2.1.10 forbids both, so such a constraint
+    /// has a scope that cannot be honoured as written: enforcing it as
+    /// though `minimum` were zero applies it to more names than the issuer
+    /// wrote, and discarding it applies it to none.
+    ///
+    /// [`BasicConstraintsMissing`]: AnchorDefect::BasicConstraintsMissing
+    /// [`BasicConstraintsNotCritical`]: AnchorDefect::BasicConstraintsNotCritical
+    /// [`NotCa`]: AnchorDefect::NotCa
+    /// [`KeyCertSignMissing`]: AnchorDefect::KeyCertSignMissing
+    /// [`UnhandledCriticalExtension`]: AnchorDefect::UnhandledCriticalExtension
+    /// [`MalformedExtension`]: AnchorDefect::MalformedExtension
+    /// [`Expired`]: AnchorDefect::Expired
+    /// [`NotYetValid`]: AnchorDefect::NotYetValid
+    /// [`validity_unix`]: Self::validity_unix
+    pub fn from_cert(cert: Certificate) -> crate::Result<Self> {
+        Self::from_cert_ref(&cert)
+    }
+
+    /// As [`from_cert`](Self::from_cert), borrowing the certificate.
+    ///
+    /// # Errors
+    ///
+    /// The same [`Error::TrustAnchorRejected`] defects as
+    /// [`from_cert`](Self::from_cert); the two differ only in ownership.
+    pub fn from_cert_ref(cert: &Certificate) -> crate::Result<Self> {
+        check_anchor_profile(cert)?;
+        // Read fail-closed, with `try_find_cert_ext` rather than
+        // `find_cert_ext`: the lenient lookup returns `None` on a parse
+        // failure, which would drop the extension and accept the anchor.
+        // The deployment said "this root may only sign for these names",
+        // and silently discarding that removes the constraint at
+        // validation time. RFC 5280 §4.2 requires rejection when a
+        // critical extension cannot be processed, and the strongest
+        // form of "cannot process" is "cannot parse".
+        //
+        // §4.2.1.10 also forbids a `minimum` other than 0 and forbids
+        // `maximum` entirely, so a constraint carrying either has a
+        // scope that cannot be honoured as written.
+        let name_constraints: Option<NameConstraints> =
+            try_find_cert_ext(cert, OID_NAME_CONSTRAINTS).map_err(|_| {
+                Error::TrustAnchorRejected {
+                    defect: AnchorDefect::MalformedExtension,
+                }
+            })?;
+        if name_constraints
+            .as_ref()
+            .is_some_and(|nc| !subtrees_are_conformant(nc))
+        {
+            return Err(Error::TrustAnchorRejected {
+                defect: AnchorDefect::MalformedExtension,
+            });
+        }
+        let v = cert.tbs_certificate().validity();
+        Ok(Self {
             subject: cert.tbs_certificate().subject().clone(),
             subject_public_key_info: cert.tbs_certificate().subject_public_key_info().clone(),
             name_constraints,
-        }
+            validity_unix: (
+                time_to_unix_secs(&v.not_before),
+                time_to_unix_secs(&v.not_after),
+            ),
+        })
     }
 }
 
-impl From<&Certificate> for TrustAnchor {
-    fn from(cert: &Certificate) -> Self {
-        Self {
-            subject: cert.tbs_certificate().subject().clone(),
-            subject_public_key_info: cert.tbs_certificate().subject_public_key_info().clone(),
-            name_constraints: find_cert_ext(cert, OID_NAME_CONSTRAINTS),
+/// The requirements a certificate must meet to be usable as a trust
+/// anchor, excluding the clock-dependent ones.
+///
+/// RFC 5280 §6.1 never examines the anchor, so none of this is required
+/// by the path-validation algorithm. It is checked because a
+/// certificate's own extensions are its issuer's statement about what
+/// the key may be used for, and a root that says `cA=FALSE` or carries a
+/// critical extension nobody can process should not become a trust
+/// anchor on the strength of someone having put it in a file.
+///
+/// Measured against the 122 roots in a current system CA bundle, these
+/// rules refuse one: a root whose `BasicConstraints` is not marked
+/// critical. None lacks `BasicConstraints`, none asserts `cA=TRUE`
+/// without `keyCertSign`, and the only critical extensions present are
+/// `BasicConstraints` and `KeyUsage`, both of which are handled.
+fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
+    use der::Decode as _;
+    use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};
+
+    let reject = |d: AnchorDefect| Err(Error::TrustAnchorRejected { defect: d });
+
+    // An unhandled critical extension is refused for the anchor on the
+    // same grounds as §6.1.4 refuses one inside the path: an extension
+    // marked critical that nothing processes may be saying something
+    // that changes the answer.
+    if let Some(exts) = cert.tbs_certificate().extensions() {
+        for ext in exts {
+            if ext.critical && !HANDLED_CRITICAL_OIDS.contains(&ext.extn_id) {
+                return reject(AnchorDefect::UnhandledCriticalExtension);
+            }
         }
+    }
+
+    let raw = |oid: der::asn1::ObjectIdentifier| {
+        cert.tbs_certificate()
+            .extensions()
+            .map_or(&[][..], |v| v.as_slice())
+            .iter()
+            .find(move |e| e.extn_id == oid)
+    };
+
+    let Some(bc_ext) = raw(OID_BASIC_CONSTRAINTS) else {
+        return reject(AnchorDefect::BasicConstraintsMissing);
+    };
+    if !bc_ext.critical {
+        return reject(AnchorDefect::BasicConstraintsNotCritical);
+    }
+    let Ok(bc) = BasicConstraints::from_der(bc_ext.extn_value.as_bytes()) else {
+        return reject(AnchorDefect::MalformedExtension);
+    };
+    if !bc.ca {
+        return reject(AnchorDefect::NotCa);
+    }
+
+    // Absent `KeyUsage` leaves every usage permitted (RFC 5280
+    // §4.2.1.3), so only a present-and-contradictory one is a defect.
+    if let Some(ku_ext) = raw(OID_KEY_USAGE) {
+        let Ok(ku) = KeyUsage::from_der(ku_ext.extn_value.as_bytes()) else {
+            return reject(AnchorDefect::MalformedExtension);
+        };
+        if !ku.key_cert_sign() {
+            return reject(AnchorDefect::KeyCertSignMissing);
+        }
+    }
+
+    Ok(())
+}
+
+// No infallible `From<&Certificate>`: it would be a door into a trust
+// store that skips `check_anchor_profile`, which is the whole point of
+// checking. Use `TrustAnchor::from_cert_ref`.
+impl TryFrom<&Certificate> for TrustAnchor {
+    type Error = crate::Error;
+
+    fn try_from(cert: &Certificate) -> crate::Result<Self> {
+        Self::from_cert_ref(cert)
     }
 }
 
@@ -968,31 +1212,18 @@ impl From<&Certificate> for TrustAnchor {
 /// `From<&Certificate>` is already implemented (and `From` implies `Into`).
 /// Use `TrustAnchor::try_from(cert.clone())` if you need to keep `cert`.
 impl TryFrom<Certificate> for TrustAnchor {
-    type Error = DerError;
+    type Error = crate::Error;
 
-    fn try_from(cert: Certificate) -> core::result::Result<Self, Self::Error> {
-        let name_constraints: Option<NameConstraints> =
-            try_find_cert_ext(&cert, OID_NAME_CONSTRAINTS).map_err(DerError::new)?;
-        // §4.2.1.10's minimum/maximum rule, which this constructor exists to
-        // enforce and did not. `cert_name_constraints` rejects an intermediate
-        // encoding either field; a strict trust store should not then accept
-        // the same extension on its anchor.
-        if name_constraints
-            .as_ref()
-            .is_some_and(|nc| !subtrees_are_conformant(nc))
-        {
-            return Err(DerError::new(der::Error::from(der::ErrorKind::Value {
-                tag: der::Tag::Integer,
-            })));
-        }
-        Ok(Self {
-            subject: cert.tbs_certificate().subject().clone(),
-            subject_public_key_info: cert.tbs_certificate().subject_public_key_info().clone(),
-            name_constraints,
-        })
+    fn try_from(cert: Certificate) -> crate::Result<Self> {
+        // Delegates so there is one fallible path and one error type.
+        // This impl used to return `DerError` and check only that
+        // `NameConstraints` parsed and satisfied §4.2.1.10's
+        // minimum/maximum rule; `from_cert_ref` subsumes that and adds
+        // the CA-profile checks, and `Error::Der` still carries the
+        // opaque `DerError` so nothing is lost.
+        Self::from_cert_ref(&cert)
     }
 }
-
 /// Compositional rule for asserting required Subject DN attributes on a leaf cert.
 ///
 /// Designed to express CA/B Forum S/MIME BR tier rules such as "must have
@@ -1720,8 +1951,34 @@ where
         last_cert.tbs_certificate().subject(),
     );
     let mut last_err = Error::NoTrustedPath;
+    // An anchor outside its validity window is recorded and skipped
+    // rather than returned immediately: with several anchors, one being
+    // expired must not stop a live one from matching. If nothing else
+    // matches, the expiry is the better answer than `NoTrustedPath`,
+    // because it says what is actually wrong.
+    //
+    // `Expired` outranks `NotYetValid` when both are seen, so that the
+    // reported defect does not depend on the order the trust store
+    // happened to supply its anchors in. A rollover pair straddling the
+    // clock -- the old root past its `notAfter`, the new one not yet at
+    // its `notBefore` -- is the case where both arise, and there the
+    // expired root is the one the deployment was relying on.
+    let mut expired_anchor: Option<AnchorDefect> = None;
+
     for (anchor_index, anchor) in anchors.iter().enumerate() {
         if !names_match(&anchor.subject, last_cert.tbs_certificate().issuer()) {
+            continue;
+        }
+        // RFC 5280 §6.1 never checks this; see `TrustAnchor::validity_unix`.
+        let (not_before, not_after) = anchor.validity_unix;
+        if policy.current_time_unix < not_before {
+            if expired_anchor.is_none() {
+                expired_anchor = Some(AnchorDefect::NotYetValid);
+            }
+            continue;
+        }
+        if policy.current_time_unix > not_after {
+            expired_anchor = Some(AnchorDefect::Expired);
             continue;
         }
         // A self-issued top certificate whose key differs from this
@@ -1768,6 +2025,15 @@ where
                 // (initially `NoTrustedPath`) and try the next anchor.
             }
             Err(e) => last_err = e,
+        }
+    }
+    // Nothing matched. If an anchor was skipped only because of its own
+    // validity window, say so: `NoTrustedPath` would be true but
+    // useless, and an expired root in a trust store is precisely the
+    // thing nobody notices.
+    if matches!(last_err, Error::NoTrustedPath) {
+        if let Some(defect) = expired_anchor {
+            return Err(Error::TrustAnchorRejected { defect });
         }
     }
     Err(last_err)
@@ -2034,26 +2300,6 @@ fn has_crl_sign(cert: &Certificate) -> der::Result<Option<bool>> {
 // Extension extraction helpers
 // ---------------------------------------------------------------------------
 
-/// Find and decode an X.509 extension from `cert` by OID.
-///
-/// **Fail-open**: returns `None` if the extension is absent *or* if its DER
-/// value cannot be decoded. Decoding errors are silently discarded.
-///
-/// Use this for extensions where a parse failure is tolerable (e.g., optional
-/// informational extensions). For security-critical extensions where a parse
-/// failure must be propagated, use [`try_find_cert_ext`] instead.
-fn find_cert_ext<T: der::DecodeOwned>(
-    cert: &Certificate,
-    oid: der::asn1::ObjectIdentifier,
-) -> Option<T> {
-    cert.tbs_certificate()
-        .extensions()
-        .map_or(&[][..], |v| v.as_slice())
-        .iter()
-        .find(|e| e.extn_id == oid)
-        .and_then(|e| T::from_der(e.extn_value.as_bytes()).ok())
-}
-
 /// Look up and decode an X.509 extension from `cert` by OID.
 ///
 /// **Fail-closed**: propagates DER decoding errors to the caller rather than
@@ -2066,7 +2312,10 @@ fn find_cert_ext<T: der::DecodeOwned>(
 /// - `Err(der::Error)` — extension present but DER decoding failed.
 ///
 /// For non-critical extensions where a parse failure should be treated as
-/// absent, use [`find_cert_ext`] (fail-open) instead.
+/// absent, decode the extension directly: there is deliberately no
+/// fail-open helper any more, because the only caller that wanted one
+/// was the trust-anchor path, where dropping an unparseable
+/// `NameConstraints` was a fail-open.
 fn try_find_cert_ext<T: for<'a> der::Decode<'a, Error = der::Error>>(
     cert: &Certificate,
     oid: der::asn1::ObjectIdentifier,
@@ -6053,7 +6302,8 @@ mod tests_validate_path {
     #[test]
     fn one_cert_chain_ok() {
         let cert = load(include_bytes!("../tests/fixtures/ec-p256-sha256.der"));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let result = validate_path(&[cert], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier)
             .expect("1-cert chain must validate");
         assert_eq!(result.anchor_index, 0);
@@ -6069,7 +6319,7 @@ mod tests_validate_path {
         let root = load(include_bytes!("../tests/fixtures/gry-root.der"));
         let int_cert = load(include_bytes!("../tests/fixtures/gry-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/gry-leaf.der"));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let result = validate_path(
             &[leaf, int_cert],
             &anchors,
@@ -6106,7 +6356,7 @@ mod tests_validate_path {
         let oracle_leaf =
             Certificate::from_der(leaf_bytes).expect("oracle: leaf fixture must parse");
 
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let result = validate_path(
             &[leaf, int_cert],
             &anchors,
@@ -6158,7 +6408,8 @@ mod tests_validate_path {
         let cert_bytes = include_bytes!("../tests/fixtures/ec-p256-sha256.der");
         let cert = load(cert_bytes);
         let oracle = Certificate::from_der(cert_bytes).expect("oracle: cert must parse");
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
 
         let result = validate_path(&[cert], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier)
             .expect("1-cert self-signed chain must validate");
@@ -6190,8 +6441,8 @@ mod tests_validate_path {
         // First anchor is the RSA cert (wrong name and SPKI for the P-256 chain).
         // Second anchor matches.
         let anchors = [
-            TrustAnchor::from_cert(rsa),
-            TrustAnchor::from_cert(p256.clone()),
+            TrustAnchor::from_cert(rsa).expect("fixture CA is a usable trust anchor"),
+            TrustAnchor::from_cert(p256.clone()).expect("fixture CA is a usable trust anchor"),
         ];
         let result = validate_path(&[p256], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier)
             .expect("must find second anchor");
@@ -6202,9 +6453,13 @@ mod tests_validate_path {
     /// Empty chain returns `NoTrustedPath`.
     #[test]
     fn empty_chain_returns_error() {
-        let anchors = [TrustAnchor::from_cert(load(include_bytes!(
-            "../tests/fixtures/ec-p256-sha256.der"
-        )))];
+        let anchors =
+            [
+                TrustAnchor::from_cert(load(include_bytes!(
+                    "../tests/fixtures/ec-p256-sha256.der"
+                )))
+                .expect("fixture CA is a usable trust anchor"),
+            ];
         assert!(
             matches!(
                 validate_path(&[], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier),
@@ -6227,7 +6482,8 @@ mod tests_validate_path {
     #[test]
     fn duplicate_cert_in_chain_returns_error() {
         let cert = load(include_bytes!("../tests/fixtures/ec-p256-sha256.der"));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         // Chain [cert, cert]: same cert at index 0 and index 1 — same issuer+serial.
         let result = validate_path(
             &[cert.clone(), cert],
@@ -6255,7 +6511,7 @@ mod tests_validate_path {
         let root = load(include_bytes!("../tests/fixtures/vxf-root.der"));
         let int_cert = load(include_bytes!("../tests/fixtures/vxf-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/vxf-leaf.der"));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let policy = ValidationPolicy {
             current_time_unix: GRY_NOW,
             max_path_len: 0,
@@ -6278,7 +6534,8 @@ mod tests_validate_path {
         let gry_root = load(include_bytes!("../tests/fixtures/gry-root.der"));
         let vxf_int = load(include_bytes!("../tests/fixtures/vxf-int.der"));
         let vxf_leaf = load(include_bytes!("../tests/fixtures/vxf-leaf.der"));
-        let anchors = [TrustAnchor::from_cert(gry_root)];
+        let anchors =
+            [TrustAnchor::from_cert(gry_root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(
@@ -6328,7 +6585,7 @@ mod tests_validate_path {
         );
         let int_cert = load(include_bytes!("../tests/fixtures/vxf-int.der"));
         let root = load(include_bytes!("../tests/fixtures/vxf-root.der"));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(
@@ -6352,7 +6609,7 @@ mod tests_validate_path {
         let root = load(include_bytes!("../tests/fixtures/nca-root.der"));
         let int_cert = load(include_bytes!("../tests/fixtures/nca-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/nca-leaf.der"));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(
@@ -6376,7 +6633,7 @@ mod tests_validate_path {
         let root = load(include_bytes!("../tests/fixtures/kuf-root.der"));
         let int_cert = load(include_bytes!("../tests/fixtures/kuf-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/kuf-leaf.der"));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier),
@@ -6398,7 +6655,7 @@ mod tests_validate_path {
         let root = load(include_bytes!("../tests/fixtures/nku-root.der"));
         let int_cert = load(include_bytes!("../tests/fixtures/nku-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/nku-leaf.der"));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         // Default policy has enforce_key_usage = true.
         // nku-int has no KeyUsage — must NOT trigger KeyUsageMissing per RFC 5280 §6.1.4(n).
         let now: u64 = 1_720_000_000; // 2024-07-03, within nku-int validity (2024-2030)
@@ -6420,7 +6677,8 @@ mod tests_validate_path {
         let cert = load(include_bytes!(
             "../tests/fixtures/eku-critical-self-signed.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         validate_path(&[cert], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier)
             .expect("cert with critical EKU must be accepted");
     }
@@ -6469,7 +6727,8 @@ mod tests_validate_path {
         // The regression test for the bug is: this path no longer returns Error::Der
         // for legitimately-sized certs.
         let cert = load(include_bytes!("../tests/fixtures/ec-p256-sha256.der"));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         // Must not return Err(Error::Der(...)) — the heap encoding path must succeed.
         let result = validate_path(&[cert], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier);
         assert!(
@@ -6538,7 +6797,8 @@ mod tests_chain_walk {
     fn single_cert_chain_ok() {
         let p256 = load(include_bytes!("../tests/fixtures/ec-p256-sha256.der"));
         let policy = policy_at(GRY_NOW);
-        let anchor = TrustAnchor::from_cert(p256.clone());
+        let anchor =
+            TrustAnchor::from_cert(p256.clone()).expect("fixture CA is a usable trust anchor");
         chain_walk(&[p256], &anchor, &policy, &EcdsaP256Verifier)
             .expect("1-cert chain must pass chain_walk");
     }
@@ -6552,7 +6812,7 @@ mod tests_chain_walk {
         let int_cert = load(include_bytes!("../tests/fixtures/vxf-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/vxf-leaf.der"));
         let policy = policy_at(GRY_NOW);
-        let anchor = TrustAnchor::from_cert(root);
+        let anchor = TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor");
         chain_walk(&[leaf, int_cert], &anchor, &policy, &EcdsaP256Verifier)
             .expect("2-cert chain must pass chain_walk");
     }
@@ -6567,7 +6827,8 @@ mod tests_chain_walk {
         *leaf_der.last_mut().unwrap() ^= 0xFF;
         let leaf = Certificate::from_der(&leaf_der).expect("parse still succeeds after bit flip");
         let int_cert = load(include_bytes!("../tests/fixtures/vxf-int.der"));
-        let anchor = TrustAnchor::from_cert(load(include_bytes!("../tests/fixtures/vxf-root.der")));
+        let anchor = TrustAnchor::from_cert(load(include_bytes!("../tests/fixtures/vxf-root.der")))
+            .expect("fixture CA is a usable trust anchor");
         let policy = policy_at(GRY_NOW);
         assert!(
             matches!(
@@ -6590,7 +6851,7 @@ mod tests_chain_walk {
             "../tests/fixtures/chk-leaf-wrong-issuer.der"
         ));
         let policy = policy_at(GRY_NOW);
-        let anchor = TrustAnchor::from_cert(root);
+        let anchor = TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor");
         assert!(
             matches!(
                 chain_walk(
@@ -6618,7 +6879,7 @@ mod tests_chain_walk {
         let int_cert = load(include_bytes!("../tests/fixtures/gry-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/gry-leaf.der"));
         let policy = policy_at(GRY_EXPIRED);
-        let anchor = TrustAnchor::from_cert(root);
+        let anchor = TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor");
         assert!(
             matches!(
                 chain_walk(&[leaf, int_cert], &anchor, &policy, &EcdsaP256Verifier),
@@ -6638,7 +6899,7 @@ mod tests_chain_walk {
         let int_cert = load(include_bytes!("../tests/fixtures/gry-int.der"));
         let leaf = load(include_bytes!("../tests/fixtures/gry-leaf.der"));
         let policy = policy_at(GRY_NOTYET);
-        let anchor = TrustAnchor::from_cert(root);
+        let anchor = TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor");
         assert!(
             matches!(
                 chain_walk(&[leaf, int_cert], &anchor, &policy, &EcdsaP256Verifier),
@@ -6660,7 +6921,7 @@ mod tests_chain_walk {
             "../tests/fixtures/gry-leaf-unknown-crit.der"
         ));
         let policy = policy_at(GRY_NOW);
-        let anchor = TrustAnchor::from_cert(root);
+        let anchor = TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor");
         assert!(
             matches!(
                 chain_walk(&[leaf_unk, int_cert], &anchor, &policy, &EcdsaP256Verifier),
@@ -6742,7 +7003,7 @@ mod tests_policy_fields {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // 4000-day cap: root/int have ~3652 days, leaf has 365 days — all within limit.
         policy.max_validity_secs = Some(4_000 * 86_400);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("all certs within 4000-day cap should validate");
     }
@@ -6769,7 +7030,7 @@ mod tests_policy_fields {
         // 400-day cap: root/int have 3652-day validity → ValidityPeriodExceedsMax.
         // Wildcard index because the root (highest-index cert) is checked first.
         policy.max_validity_secs = Some(400 * 86_400);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -6793,7 +7054,8 @@ mod tests_policy_fields {
         // validity, then set max to 1 day to force failure at index 0.
         let cert = Certificate::from_der(include_bytes!("../tests/fixtures/ec-p256-sha256.der"))
             .expect("parse ec-p256-sha256.der");
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let mut policy = ValidationPolicy::new(1_780_272_000); // PC_NOW: 2026-06-01
                                                                // 1-day cap: the cert has multi-year validity → fails at index 0.
         policy.max_validity_secs = Some(86_400);
@@ -6822,7 +7084,8 @@ mod tests_policy_fields {
         let validity = cert.tbs_certificate().validity();
         let exact = validity.not_after.to_unix_duration().as_secs()
             - validity.not_before.to_unix_duration().as_secs();
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
 
         let mut policy = ValidationPolicy::new(1_780_272_000); // 2026-06-01
         policy.max_validity_secs = Some(exact);
@@ -6863,7 +7126,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.max_validity_secs = None; // default, but explicit for documentation
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("None cap must accept any validity length");
     }
@@ -6886,7 +7149,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.allowed_signature_algs = Some(vec![ECDSA_SHA256_OID]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("ECDSA-SHA256 chain with ECDSA-SHA256 allowlist should pass");
     }
@@ -6910,7 +7173,7 @@ mod tests_policy_fields {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // Only RSA allowed, but chain uses ECDSA.
         policy.allowed_signature_algs = Some(vec![RSA_SHA256_OID]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -6934,7 +7197,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.allowed_signature_algs = None; // default
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("None allowlist must accept any algorithm");
     }
@@ -6957,7 +7220,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.require_subject_alt_name = true;
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("leaf with SAN must pass require_subject_alt_name=true");
     }
@@ -6976,7 +7239,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.require_subject_alt_name = true;
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -7000,7 +7263,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.require_subject_alt_name = false; // default, explicit for documentation
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("require_subject_alt_name=false must not fail on missing SAN");
     }
@@ -7027,7 +7290,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.require_subject_alt_name = true;
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         // Must pass: the SAN-less intermediate is not checked, only the leaf.
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("i==0 guard must ensure only the leaf is checked for SAN presence");
@@ -7051,7 +7314,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("leaf with serverAuth EKU must pass required_leaf_eku=[serverAuth]");
     }
@@ -7071,7 +7334,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -7096,7 +7359,7 @@ mod tests_policy_fields {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // Requires serverAuth; leaf only has emailProtection.
         policy.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -7120,7 +7383,7 @@ mod tests_policy_fields {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_eku = None; // default
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("None required_leaf_eku must accept leaf with no EKU");
     }
@@ -7140,7 +7403,7 @@ mod tests_policy_fields {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // Empty vec: Some([]) requires zero OIDs → always passes.
         policy.required_leaf_eku = Some(vec![]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("Some([]) required_leaf_eku (empty) must accept any EKU configuration");
     }
@@ -7161,7 +7424,7 @@ mod tests_policy_fields {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // Require emailProtection; leaf only has serverAuth.
         policy.required_leaf_eku = Some(vec![ID_KP_EMAIL_PROTECTION]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -7384,7 +7647,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_policy_oids = Some(vec![TEST_POLICY_OID]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let err = validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect_err("leaf without CertificatePolicies must fail when an OID is required");
         match err {
@@ -7402,7 +7665,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_policy_oids = None;
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("None required_leaf_policy_oids must not constrain validation");
     }
@@ -7414,7 +7677,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_policy_oids = Some(vec![]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("Some([]) required_leaf_policy_oids must accept any CertificatePolicies");
     }
@@ -7427,7 +7690,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_subject_dn_attrs = Some(DnAttrRule::Field(OID_ORGANIZATION_NAME));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -7447,7 +7710,7 @@ mod tests_required_leaf_policy_dn {
         let oid_cn: der::asn1::ObjectIdentifier =
             der::asn1::ObjectIdentifier::new_unwrap("2.5.4.3");
         policy.required_leaf_subject_dn_attrs = Some(DnAttrRule::Field(oid_cn));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("leaf with CN must pass Field(CN) requirement");
     }
@@ -7459,7 +7722,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_subject_dn_attrs = Some(DnAttrRule::AllOf(Vec::new()));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("AllOf(vec![]) is vacuously true; validation must succeed");
     }
@@ -7470,7 +7733,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_subject_dn_attrs = Some(DnAttrRule::AnyOf(Vec::new()));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier),
@@ -7486,7 +7749,7 @@ mod tests_required_leaf_policy_dn {
         let (root, int_cert, leaf) = make_chain();
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_subject_dn_attrs = None;
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("None required_leaf_subject_dn_attrs must not constrain validation");
     }
@@ -7583,7 +7846,7 @@ mod tests_policy_fields_rsa {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.min_rsa_key_bits = Some(2048);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(
             &[leaf, int_cert],
             &anchors,
@@ -7608,7 +7871,7 @@ mod tests_policy_fields_rsa {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.min_rsa_key_bits = Some(2048);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(
@@ -7637,7 +7900,7 @@ mod tests_policy_fields_rsa {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.min_rsa_key_bits = None; // default
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(
             &[leaf, int_cert],
             &anchors,
@@ -7663,7 +7926,7 @@ mod tests_policy_fields_rsa {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // Extremely high floor — would reject any RSA key, but P-256 is not RSA.
         policy.min_rsa_key_bits = Some(16384);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(&[leaf, int_cert], &anchors, &policy, &EcdsaP256Verifier)
             .expect("EC key must not be affected by min_rsa_key_bits");
     }
@@ -7687,7 +7950,7 @@ mod tests_policy_fields_rsa {
         let mut policy = ValidationPolicy::new(PC_NOW);
         // Only ECDSA allowed; RSA chain must fail.
         policy.allowed_signature_algs = Some(vec![ECDSA_SHA256_OID]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
                 validate_path(
@@ -7716,7 +7979,7 @@ mod tests_policy_fields_rsa {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.allowed_signature_algs = Some(vec![RSA_SHA256_OID]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(
             &[leaf, int_cert],
             &anchors,
@@ -7742,7 +8005,7 @@ mod tests_policy_fields_rsa {
         ));
         let mut policy = ValidationPolicy::new(PC_NOW);
         policy.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         validate_path(
             &[leaf, int_cert],
             &anchors,

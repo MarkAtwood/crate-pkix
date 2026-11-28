@@ -2584,7 +2584,8 @@ mod tests {
     fn validated_path_for_self_signed() -> (Vec<Certificate>, ValidatedPath) {
         use pkix_path::{EcdsaP256Verifier, TrustAnchor, ValidationPolicy};
         let cert = load_fixture_cert();
-        let anchor = TrustAnchor::from_cert(cert.clone());
+        let anchor =
+            TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor");
         // 2026-01-01 = pre-SC-081, so 365-day cert passes the 398-day cap.
         let policy = ValidationPolicy::new(1_767_225_600);
         let path = pkix_path::validate_path(

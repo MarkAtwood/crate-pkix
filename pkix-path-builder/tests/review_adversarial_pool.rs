@@ -58,7 +58,8 @@ impl SignatureVerifier for CountingVerifier {
 /// Control: without decoys the valid depth-1 path is found.
 #[test]
 fn review_control_no_decoys_finds_path() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let chain = build_first_valid_path(
         &load("leaf.der"),
@@ -77,7 +78,8 @@ fn review_control_no_decoys_finds_path() {
 /// Expected: `Ok([leaf, int])`. Observed: `Err(BudgetExceeded)`.
 #[test]
 fn review_decoys_hide_valid_depth1_path() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let r = build_first_valid_path(
         &load("leaf.der"),
@@ -99,7 +101,8 @@ fn review_decoys_hide_valid_depth1_path() {
 /// candidate chain from the anchor down.
 #[test]
 fn review_decoys_signature_verification_amplification() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let v = CountingVerifier(Cell::new(0));
     let t = std::time::Instant::now();
@@ -127,7 +130,8 @@ fn review_decoys_signature_verification_amplification() {
 /// per-candidate budget nor hide `[leaf, int]`.
 #[test]
 fn review_duplicate_decoys_are_deduplicated() {
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let decoy = load("bogus-int-0.der");
     let mut pool: CertPool = std::iter::repeat_n(decoy, 20_000).collect();
@@ -149,7 +153,9 @@ fn review_duplicate_decoys_are_deduplicated() {
 /// explored afterwards, yielding `[leaf, roll-ica]`.
 #[test]
 fn review_issue11_iterator_explores_same_name_pool_cert_after_anchor_match() {
-    let anchors = [TrustAnchor::from_cert(load("roll-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("roll-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let mut pool = CertPool::new();
     pool.add(load("roll-ica.der"));
     let leaf = load("roll-leaf.der");
@@ -166,7 +172,9 @@ fn review_issue11_iterator_explores_same_name_pool_cert_after_anchor_match() {
 /// a same-name anchor's key).
 #[test]
 fn review_issue11_build_first_valid_path_accepts_key_rollover() {
-    let anchors = [TrustAnchor::from_cert(load("roll-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("roll-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let mut pool = CertPool::new();
     pool.add(load("roll-ica.der"));

@@ -39,7 +39,7 @@ fn make_tempfile(prefix: &str, bytes: &[u8]) -> std::path::PathBuf {
 fn default_cap_admits_typical_bundles() {
     // Sanity: the smallest committed fixture loads under the default cap.
     let anchors = from_pem_file(CERT1_PEM_PATH).expect("cert1.pem must load under default cap");
-    assert_eq!(anchors.len(), 1);
+    assert_eq!(anchors.anchors.len(), 1);
 }
 
 #[test]

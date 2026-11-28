@@ -56,7 +56,8 @@ fn presented() -> Presented {
     Presented {
         chain: vec![load(VALID_EE_DER), load(GOOD_CA_DER)],
         der: vec![VALID_EE_DER, GOOD_CA_DER],
-        anchors: vec![TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))],
+        anchors: vec![TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+            .expect("fixture CA is a usable trust anchor")],
     }
 }
 
@@ -407,7 +408,9 @@ fn a_pkix_only_authorization_reports_its_path_and_no_dane() {
     const FLAT_LEAF_DER: &[u8] = include_bytes!("fixtures/leaf-san-www-example.der");
 
     let chain = [load(FLAT_LEAF_DER)];
-    let anchors = [TrustAnchor::from_cert(load(FLAT_ROOT_DER))];
+    let anchors = [
+        TrustAnchor::from_cert(load(FLAT_ROOT_DER)).expect("fixture CA is a usable trust anchor")
+    ];
     let dane = DaneConfig::disabled().with_policy(DaneFailurePolicy::Opportunistic);
 
     let authorization = verify_tls_server_dane(

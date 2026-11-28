@@ -49,7 +49,7 @@ fn ca() -> Certificate {
     cert("manyurl-ca.der")
 }
 fn anchor() -> TrustAnchor {
-    TrustAnchor::from_cert(ca())
+    TrustAnchor::from_cert(ca()).expect("fixture CA is a usable trust anchor")
 }
 
 /// Records every URL it is asked for and always fails, so the number of
@@ -358,7 +358,7 @@ mod asynchronous {
     #[tokio::test]
     async fn the_async_anchor_flow_caps_as_well() {
         use pkix_path::TrustAnchor;
-        let anchor = TrustAnchor::from_cert(ca());
+        let anchor = TrustAnchor::from_cert(ca()).expect("fixture CA is a usable trust anchor");
 
         let calls = Arc::new(AtomicUsize::new(0));
         let h = AsyncHttpCrlFetcher::new(DeadEnds(Arc::clone(&calls)), DefaultVerifier, NOW);

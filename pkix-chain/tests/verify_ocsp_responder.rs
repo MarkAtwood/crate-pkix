@@ -74,7 +74,8 @@ impl RevocationChecker for AlwaysRevoking {
 fn verify_ocsp_responder_ok() {
     let leaf = load_fixture("leaf-ocsp-responder.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let vp = verify_ocsp_responder(
@@ -106,7 +107,7 @@ fn verify_ocsp_responder_wrong_issuer_returns_ocsp_delegation() {
     // anchored against `root`. Only the wrapper-level delegation DN
     // check, which compares chain[0].issuer with the SUPPLIED issuer
     // (here `wrong_issuer`, NOT `root`), must reject.
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_ocsp_responder(
@@ -149,7 +150,7 @@ fn verify_ocsp_responder_twin_dn_issuer_returns_ocsp_delegation() {
     // root as anchor; only the delegation binding under `twin` must
     // reject.
     let twin = load_fixture("root-twin-dn.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_ocsp_responder(
@@ -191,7 +192,8 @@ fn verify_ocsp_responder_twin_dn_issuer_returns_ocsp_delegation() {
 fn verify_ocsp_responder_missing_eku_returns_path_error() {
     let leaf = load_fixture("leaf-codesigning.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_ocsp_responder(
@@ -222,7 +224,8 @@ fn verify_ocsp_responder_missing_eku_returns_path_error() {
 fn verify_ocsp_responder_nocheck_bypasses_revoking_oracle() {
     let leaf = load_fixture("leaf-ocsp-responder-nocheck.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     // AlwaysRevoking would reject any cert, including the responder
@@ -254,7 +257,8 @@ fn verify_ocsp_responder_nocheck_bypasses_revoking_oracle() {
 fn verify_ocsp_responder_without_nocheck_honors_revoking_oracle() {
     let leaf = load_fixture("leaf-ocsp-responder.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_ocsp_responder(
@@ -324,7 +328,8 @@ impl pkix_chain::SignatureVerifier for RefusesAfterFirst {
 fn the_delegation_binding_honours_the_callers_verifier() {
     let leaf = load_fixture("leaf-ocsp-responder.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let verifier = RefusesAfterFirst(std::cell::Cell::new(0));

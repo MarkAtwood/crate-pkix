@@ -39,7 +39,7 @@ fn load_fixture(name: &str) -> Certificate {
 fn verify_tls_server_ok() {
     let leaf = load_fixture("leaf-san-www-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let name = ServerName::dns_name("www.example.com").unwrap();
 
@@ -67,7 +67,7 @@ fn verify_tls_server_ok() {
 fn verify_tls_server_case_insensitive_target() {
     let leaf = load_fixture("leaf-san-www-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let name = ServerName::dns_name("WWW.Example.COM").unwrap();
 
@@ -97,7 +97,7 @@ fn verify_tls_server_case_insensitive_target() {
 fn verify_tls_server_hostname_mismatch_returns_identity_error() {
     let leaf = load_fixture("leaf-san-www-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let name = ServerName::dns_name("api.example.com").unwrap();
 
@@ -124,7 +124,7 @@ fn verify_tls_server_hostname_mismatch_returns_identity_error() {
 fn verify_tls_server_missing_san_returns_identity_error() {
     let leaf = load_fixture("leaf-no-san.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let name = ServerName::dns_name("www.example.com").unwrap();
 
@@ -160,7 +160,7 @@ fn verify_tls_server_missing_san_returns_identity_error() {
 fn verify_tls_server_path_validation_runs_before_identity() {
     let leaf = load_fixture("leaf-san-www-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let name = ServerName::dns_name("www.example.com").unwrap();
 
@@ -195,7 +195,7 @@ fn verify_tls_server_with_basic_tls_profile() {
 
     let leaf = load_fixture("leaf-san-www-example.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
     let name = ServerName::dns_name("www.example.com").unwrap();
 

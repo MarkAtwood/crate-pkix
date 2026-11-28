@@ -2185,7 +2185,8 @@ mod tests {
         const CA: &[u8] = include_bytes!("../tests/fixtures/http-ca.der");
         const LEAF: &[u8] = include_bytes!("../tests/fixtures/http-leaf-good.der");
         let leaf = Certificate::from_der(LEAF).unwrap();
-        let anchor = TrustAnchor::from_cert(Certificate::from_der(CA).unwrap());
+        let anchor = TrustAnchor::from_cert(Certificate::from_der(CA).unwrap())
+            .expect("fixture CA is a usable trust anchor");
         let req = build_ocsp_request_for_anchor(&leaf, &anchor, OcspHashAlg::Sha256).unwrap();
 
         let decoded =

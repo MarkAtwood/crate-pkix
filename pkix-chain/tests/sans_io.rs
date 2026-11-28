@@ -57,7 +57,8 @@ fn builder<'a>(
 /// A complete chain needs no fetching: the first step builds.
 #[test]
 fn a_complete_chain_builds_without_any_fetch() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -85,7 +86,8 @@ fn a_complete_chain_builds_without_any_fetch() {
 /// synchronously.
 #[test]
 fn an_incomplete_chain_asks_for_what_it_needs() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -138,7 +140,8 @@ async fn an_async_caller_drives_the_same_reassembly() {
         uris.iter().map(|_| Ok(GOOD_CA_DER.to_vec())).collect()
     }
 
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -203,7 +206,8 @@ async fn an_async_caller_drives_the_same_reassembly() {
 /// ignored because the caller is driving.
 #[test]
 fn the_fetch_cap_is_enforced_on_the_sans_io_path() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let mut config = AiaConfig::default();
     config.max_total_fetches = 0;
@@ -224,7 +228,8 @@ fn the_fetch_cap_is_enforced_on_the_sans_io_path() {
 /// than a fetch-limit failure.
 #[test]
 fn the_depth_cap_is_enforced_on_the_sans_io_path() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let mut config = AiaConfig::default();
     config.max_depth = 0;
@@ -245,7 +250,8 @@ fn the_depth_cap_is_enforced_on_the_sans_io_path() {
 /// that no path could be built rather than asking for a fetch.
 #[test]
 fn a_leaf_without_aia_asks_for_nothing() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -265,7 +271,8 @@ fn a_leaf_without_aia_asks_for_nothing() {
 /// having to implement it.
 #[test]
 fn uris_are_not_refetched_across_rounds() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -290,7 +297,8 @@ fn uris_are_not_refetched_across_rounds() {
 /// An empty chain is rejected rather than panicking on the missing leaf.
 #[test]
 fn an_empty_chain_is_rejected() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -324,7 +332,8 @@ fn an_empty_chain_is_rejected() {
 #[test]
 #[should_panic(expected = "must return exactly one result per URI")]
 fn absorb_flags_a_fetcher_that_returns_too_few_results() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -357,7 +366,8 @@ fn absorb_flags_a_fetcher_that_returns_too_few_results() {
 #[test]
 #[should_panic(expected = "must return exactly one result per URI")]
 fn absorb_flags_a_fetcher_that_returns_too_many_results() {
-    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))];
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = policy();
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
@@ -396,8 +406,9 @@ fn a_verifier_renders_its_shape() {
     use pkix_chain::{NoAiaFetcher, NoRevocation, Verifier};
 
     let anchors = [
-        TrustAnchor::from_cert(load(TRUST_ANCHOR_DER)),
-        TrustAnchor::from_cert(load(GOOD_CA_DER)),
+        TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+            .expect("fixture CA is a usable trust anchor"),
+        TrustAnchor::from_cert(load(GOOD_CA_DER)).expect("fixture CA is a usable trust anchor"),
     ];
     let policy = policy();
     let v = Verifier::new(

@@ -86,7 +86,8 @@ impl AiaFetcher for MockAiaFetcher {
 fn aia_fetches_missing_intermediate_and_chain_validates() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let fetcher = MockAiaFetcher::new([(
@@ -119,7 +120,8 @@ fn aia_fetches_missing_intermediate_and_chain_validates() {
 fn no_aia_fetcher_fails_cleanly_on_missing_intermediate() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let result = verify_chain(
@@ -147,7 +149,8 @@ fn no_aia_fetcher_fails_cleanly_on_missing_intermediate() {
 fn missing_intermediate_with_no_aia_uri_surfaces_path_build_error() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_NO_AIA_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let result = verify_chain(
@@ -178,7 +181,8 @@ fn complete_chain_skips_aia_fast_path() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let intermediate = load(INTERMEDIATE_DER);
     let chain = [leaf, intermediate];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let fetcher = MockAiaFetcher::new(std::iter::empty());
@@ -199,17 +203,26 @@ fn complete_chain_skips_aia_fast_path() {
     );
 }
 
-/// A complete chain whose leaf is expired must surface `Path(ValidityPeriod)`
-/// directly — AIA fetching cannot repair a cert-correctness failure and
-/// must not be attempted. Uses `now_unix = 0` which is before every
-/// fixture's `notBefore` (gen.py uses 2000-01-01).
+/// A cert-level defect must surface directly: AIA fetching cannot repair
+/// one, so it must not be attempted.
+///
+/// The leaf here carries an `id-ad-caIssuers` URI the fetcher can serve,
+/// and the chain is otherwise complete and valid, so a fetch is genuinely
+/// available — that is what makes the absence of one evidence. The defect
+/// is a required leaf EKU the certificate does not assert: no parent
+/// certificate, fetched from anywhere, puts an EKU into a leaf.
 #[test]
 fn non_recoverable_path_error_does_not_invoke_aia() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let intermediate = load(INTERMEDIATE_DER);
     let chain = [leaf, intermediate];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
-    let policy = ValidationPolicy::new(0); // before notBefore
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
+    let mut policy = ValidationPolicy::new(NOW_UNIX);
+    // id-kp-timeStamping, which a TLS fixture leaf does not assert.
+    policy.required_leaf_eku = Some(vec![x509_cert::der::asn1::ObjectIdentifier::new_unwrap(
+        "1.3.6.1.5.5.7.3.8",
+    )]);
 
     let fetcher = MockAiaFetcher::new([(
         "http://example.test/intermediate.der".to_owned(),
@@ -219,18 +232,66 @@ fn non_recoverable_path_error_does_not_invoke_aia() {
     let verifier = Verifier::new(&anchors, &DefaultVerifier, &NoRevocation, &policy, &fetcher);
     let err = verifier
         .verify_one(&chain)
-        .expect_err("expired cert must surface a path error");
+        .expect_err("a leaf without the required EKU must surface a path error");
 
     assert!(
-        matches!(
-            err,
-            pkix_chain::Error::Path(pkix_path::Error::ValidityPeriod { .. })
-        ),
-        "expected Path(ValidityPeriod), got: {err:?}"
+        matches!(err, pkix_chain::Error::Path(pkix_path::Error::MissingEku)),
+        "expected Path(MissingEku), got: {err:?}"
     );
     assert!(
         fetcher.fetched_uris().is_empty(),
         "non-recoverable path errors must not invoke AIA; got fetches: {:?}",
+        fetcher.fetched_uris(),
+    );
+}
+
+/// An anchor refused for its own validity window surfaces directly, with
+/// no AIA attempt.
+///
+/// `is_aia_recoverable` admits `NoTrustedPath`, on the reasoning that a
+/// parent fetched for the topmost certificate may produce one that does
+/// chain to an anchor. An unusable anchor has much of that shape, so the
+/// exclusion is a decision rather than an oversight: admitting it would
+/// wrap every "your root is expired" answer in
+/// `PathBuild(NoValidPath { last_error })`, below where a caller looks,
+/// and an expired root in a trust store is already the thing nobody
+/// notices. The fetch only helps when the store holds a live anchor under
+/// a *different* DN reachable by a cross-certificate; when it holds the
+/// live root under the same name, `validate_path` finds it with no fetch.
+///
+/// Would catch that exclusion being quietly reversed.
+#[test]
+fn an_anchor_outside_its_validity_window_surfaces_without_an_aia_attempt() {
+    let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
+    let intermediate = load(INTERMEDIATE_DER);
+    let chain = [leaf, intermediate];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
+    // Before every fixture's notBefore, the anchor's included.
+    let policy = ValidationPolicy::new(0);
+
+    let fetcher = MockAiaFetcher::new([(
+        "http://example.test/intermediate.der".to_owned(),
+        INTERMEDIATE_DER.to_vec(),
+    )]);
+
+    let verifier = Verifier::new(&anchors, &DefaultVerifier, &NoRevocation, &policy, &fetcher);
+    let err = verifier
+        .verify_one(&chain)
+        .expect_err("no anchor is usable at this time, so no path exists");
+
+    assert!(
+        matches!(
+            err,
+            pkix_chain::Error::Path(pkix_path::Error::TrustAnchorRejected {
+                defect: pkix_path::AnchorDefect::NotYetValid
+            })
+        ),
+        "the anchor's own window must reach the caller unwrapped, got: {err:?}"
+    );
+    assert!(
+        fetcher.fetched_uris().is_empty(),
+        "an unusable anchor must not spend fetches; got: {:?}",
         fetcher.fetched_uris(),
     );
 }
@@ -243,7 +304,8 @@ fn non_recoverable_path_error_does_not_invoke_aia() {
 fn aia_fetch_failure_surfaces_underlying_error() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     // Fetcher with NO mapping for the AIA URI — the default arm returns
@@ -271,7 +333,8 @@ fn aia_fetch_failure_surfaces_underlying_error() {
 fn aia_fetch_returns_garbage_surfaces_malformed_certificate() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let fetcher = MockAiaFetcher::new([(
@@ -327,7 +390,8 @@ fn a_non_http_ca_issuers_uri_is_reported_rather_than_silently_dropped() {
 
     let leaf = load(LEAF_LDAP_AIA_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let verifier = Verifier::new(
@@ -369,7 +433,8 @@ fn a_real_fetch_failure_outranks_the_excluded_uri_report() {
 
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
     let chain = [leaf];
-    let anchors = [TrustAnchor::from_cert(load(ROOT_DER))];
+    let anchors =
+        [TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
 
     let verifier = Verifier::new(

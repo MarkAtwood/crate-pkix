@@ -35,7 +35,8 @@ fn strict() -> ValidationPolicy {
 fn run(leaf: &str, policy: &ValidationPolicy) -> pkix_path::Result<pkix_path::ValidatedPath> {
     validate_path(
         &[load(leaf), load("rfc822-int")],
-        &[TrustAnchor::from_cert(load("rfc822-root"))],
+        &[TrustAnchor::from_cert(load("rfc822-root"))
+            .expect("fixture CA is a usable trust anchor")],
         policy,
         &DefaultVerifier,
     )

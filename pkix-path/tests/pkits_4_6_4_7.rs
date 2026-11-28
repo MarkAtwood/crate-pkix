@@ -317,7 +317,7 @@ fn basic_constraints_corrupt_der_returns_malformed_certificate() {
         "corrupt-bc-leaf.der",
     );
 
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     // Validity window: fixtures use notBefore=2025-01-01; use 2026-06-01.
     let policy = ValidationPolicy::new(1_780_272_000_u64);
 

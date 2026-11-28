@@ -89,7 +89,10 @@ fn a_sha1_certid_matches_the_issuer_it_was_produced_for() {
         .check_revocation(&leaf, &ca)
         .expect("the response names this issuer");
     checker()
-        .check_revocation_against_anchor(&leaf, &TrustAnchor::from(&ca))
+        .check_revocation_against_anchor(
+            &leaf,
+            &TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor"),
+        )
         .expect("the response names this anchor");
 }
 
@@ -117,7 +120,10 @@ fn a_case_variant_issuer_name_does_not_bind_the_response() {
 
     for r in [
         checker().check_revocation(&leaf, &variant),
-        checker().check_revocation_against_anchor(&leaf, &TrustAnchor::from(&variant)),
+        checker().check_revocation_against_anchor(
+            &leaf,
+            &TrustAnchor::from_cert_ref(&variant).expect("fixture CA is a usable trust anchor"),
+        ),
     ] {
         assert!(
             matches!(r, Err(Error::OcspCertIdMismatch)),

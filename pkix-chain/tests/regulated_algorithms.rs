@@ -87,7 +87,8 @@ fn underlying(err: Error) -> PathError {
 
 fn verify_with(v: &Refuses) -> Error {
     let leaf = load_fixture("host-exact-foo.der");
-    let anchors = [TrustAnchor::from_cert(load_fixture("root.der"))];
+    let anchors = [TrustAnchor::from_cert(load_fixture("root.der"))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW);
     verify_chain(
         std::slice::from_ref(&leaf),

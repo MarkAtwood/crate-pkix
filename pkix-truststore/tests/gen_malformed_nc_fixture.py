@@ -15,10 +15,13 @@ The generated certs:
     NameConstraints extension (permittedSubtrees = .example.com). Used as a
     positive control: pkix-truststore must accept this anchor cleanly.
 
-These fixtures exercise the PKIX-tit4.1 fix: trust-anchor loaders now decode
-via TrustAnchor::try_from rather than TrustAnchor::from_cert, so a malformed
-critical NameConstraints extension produces Error::Der / Error::MalformedAnchor
-rather than silently dropping the constraint at validation time.
+These fixtures exercise the property PKIX-tit4.1 is about: a certificate whose
+critical NameConstraints extension cannot be parsed must never become a trust
+anchor with the constraint dropped, because the deployment asserted "this root
+may only sign for these names" via that extension. A single-certificate loader
+refuses it with Error::AnchorRejected; a bundle loader names it in
+LoadedAnchors::rejected and leaves it out of the anchors. See
+tests/malformed_nc.rs.
 """
 
 import datetime

@@ -261,7 +261,7 @@ fn the_candidate_lists_have_no_duplicates() {
 ///
 /// Only the precedence claim lives here, because only it depends on a
 /// clean environment. The loader comparison moved to
-/// [`the_lenient_loader_agrees_with_the_strict_one_on_this_hosts_bundle`],
+/// [`the_two_loaders_agree_on_which_of_this_hosts_roots_are_usable`],
 /// which needs no environment at all — it had never once run, because
 /// both this machine and GitHub's Linux runners export `SSL_CERT_FILE`,
 /// so the skip below fired every time and the test passed by asserting
@@ -307,10 +307,27 @@ fn from_system_prefers_the_first_candidate_bundle_that_exists() {
     assert!(!ours.is_empty());
 }
 
-/// The strict loader is the oracle: where it succeeds on this host's real
-/// bundle, the lenient one must produce exactly the same number of
-/// anchors. A mismatch would mean the per-entry split is losing or
-/// inventing certificates.
+/// The strict loader is the oracle for which of this host's roots are
+/// usable, and for every one the lenient loader dropped.
+///
+/// Both convert each candidate through the same `TrustAnchor::try_from`,
+/// so splitting the bundle into entries first must not change the answer
+/// for any entry: the same certificates become anchors, and the rest are
+/// refused by both. The lenient loader reports its losses as a count and
+/// the strict one as a list, so the count has to equal the list's length.
+/// A skip the strict loader does not account for would mean the split
+/// itself lost a certificate — a root silently absent from a trust store,
+/// which is the failure this crate's whole per-entry design risks.
+///
+/// Neither side of that is a fixed number. A distribution's bundle
+/// contains roots that cannot be trust anchors — one whose
+/// `BasicConstraints` is not critical, say — so a skip count of zero was
+/// never a property of a correct loader, only of the bundles this had
+/// been run against, and the host's current count is not an assertion
+/// either: it would have to be edited whenever `ca-certificates` ships an
+/// update. The relation between the two loaders holds on any bundle, and
+/// the refusals stay legible because a failure prints the strict loader's
+/// list.
 ///
 /// Reads the bundle directly rather than through `from_system`, so no
 /// environment variable and no platform store can decide what is being
@@ -322,7 +339,7 @@ fn from_system_prefers_the_first_candidate_bundle_that_exists() {
 ///
 /// Skipped only where the host genuinely has no bundle.
 #[test]
-fn the_lenient_loader_agrees_with_the_strict_one_on_this_hosts_bundle() {
+fn the_two_loaders_agree_on_which_of_this_hosts_roots_are_usable() {
     let Some(bundle) = candidate_bundle_files().find(|p| p.is_file()) else {
         eprintln!("skipped: this host has no bundle at any candidate path");
         return;
@@ -330,33 +347,47 @@ fn the_lenient_loader_agrees_with_the_strict_one_on_this_hosts_bundle() {
 
     let (lenient, report) = from_bundle_file(bundle).expect("the bundle exists and was read");
 
-    let Ok(strict) = pkix_truststore::from_pem_file(bundle) else {
-        // The strict loader rejects the whole file over one bad entry,
-        // which is exactly the case the lenient one exists for. Then it
-        // is not an oracle and there is nothing to compare — but the
-        // lenient loader still has to have produced something, and to
-        // have said how much it dropped.
-        eprintln!(
-            "the strict loader rejected {}; checking only that the lenient one coped",
-            bundle.display()
-        );
-        assert!(!lenient.is_empty());
-        assert!(
-            report.skipped > 0,
-            "the strict loader failed, so at least one entry must have been skipped"
-        );
-        return;
+    let strict = match pkix_truststore::from_pem_file(bundle) {
+        Ok(strict) => strict,
+        Err(err) => {
+            // A refused root is partitioned into `rejected` rather than
+            // failing the load, so a hard error here is about the bytes:
+            // a PEM envelope or a certificate body that would not
+            // decode. That is the case the lenient loader exists for, and
+            // then there is no list to compare its count against. The
+            // one thing still worth pinning is that the strict loader did
+            // not fail the whole file over a single unusable root, which
+            // would leave a program with no trust anchors at all.
+            assert!(
+                !matches!(err, pkix_truststore::Error::AnchorRejected { .. }),
+                "a bundle load must not fail wholesale over one root that \
+                 cannot be an anchor; got {err}"
+            );
+            eprintln!(
+                "the strict loader could not read {}: {err}; checking only \
+                 that the lenient one coped",
+                bundle.display()
+            );
+            assert!(!lenient.is_empty());
+            return;
+        }
     };
 
     assert_eq!(
         lenient.len(),
-        strict.len(),
-        "lenient and strict loaders disagree on {}",
+        strict.anchors.len(),
+        "the loaders disagree on how many roots in {} are usable",
         bundle.display()
     );
     assert_eq!(
-        report.skipped, 0,
-        "nothing should be skipped in a bundle the strict loader accepted"
+        report.skipped,
+        strict.rejected.len(),
+        "the lenient loader skipped {} entries in {} but the strict one \
+         accounts for {}: {:?}",
+        report.skipped,
+        bundle.display(),
+        strict.rejected.len(),
+        strict.rejected,
     );
     assert!(!lenient.is_empty());
 }

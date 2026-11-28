@@ -39,7 +39,7 @@ fn pool_with_ica() -> CertPool {
 fn anchors(names: &[&str]) -> Vec<TrustAnchor> {
     names
         .iter()
-        .map(|n| TrustAnchor::from_cert(load(n)))
+        .map(|n| TrustAnchor::from_cert(load(n)).expect("fixture CA is a usable trust anchor"))
         .collect()
 }
 

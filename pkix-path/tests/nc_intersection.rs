@@ -28,7 +28,8 @@ fn load(name: &str) -> Certificate {
 /// `chain` is leaf-first, so the CA nearest the root comes last.
 fn run(chain: &[&str]) -> pkix_path::Result<pkix_path::ValidatedPath> {
     let certs: Vec<Certificate> = chain.iter().map(|n| load(n)).collect();
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     validate_path(
         &certs,
         &anchors,

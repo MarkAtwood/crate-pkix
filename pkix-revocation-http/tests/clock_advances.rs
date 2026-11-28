@@ -83,7 +83,7 @@ impl TimeSource for ClockThatPasses {
 }
 
 fn anchor() -> TrustAnchor {
-    TrustAnchor::from_cert(cert("ca.der"))
+    TrustAnchor::from_cert(cert("ca.der")).expect("fixture CA is a usable trust anchor")
 }
 
 /// The bug, pinned. A fetcher constructed with a fixed instant keeps

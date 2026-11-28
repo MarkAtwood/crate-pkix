@@ -16,11 +16,22 @@ This crate provides only the bytes-in, anchors-out plumbing.
 
 ## What this does
 
-- Parse one or more PEM-encoded certificates into `Vec<TrustAnchor>`.
+- Parse one or more PEM-encoded certificates into `LoadedAnchors`.
 - Parse a single DER-encoded certificate into a `TrustAnchor`.
-- Parse an iterator of DER blobs into `Vec<TrustAnchor>` — the canonical
+- Parse an iterator of DER blobs into `LoadedAnchors` — the canonical
   adapter entry point (see below).
 - Convenience file-reading wrappers for the above.
+
+A bundle loader returns `LoadedAnchors`, not a bare `Vec<TrustAnchor>`,
+because a real trust bundle is not all usable anchors: a root with no
+critical `BasicConstraints`, or one asserting `cA=FALSE`, cannot be one
+(three of the 147 in Debian's `ca-certificates.crt` are refused on the
+first ground at the time of writing). Each such certificate is named in
+`LoadedAnchors::rejected`, with its input index and `pkix-path`'s reason,
+and left out of `anchors`. The load does not fail: one non-conforming
+root must not make the rest of the trust store unavailable. Callers
+needing a clean bundle check `LoadedAnchors::is_clean`; callers that have
+looked, or do not care, call `into_anchors()`.
 
 It tolerates the real-world quirks of distro CA bundles:
 
@@ -46,18 +57,26 @@ It rejects, deliberately:
 ## API
 
 ```rust
-use pkix_truststore::{from_pem, from_pem_file, from_der, from_der_iter, TrustAnchor};
+use pkix_truststore::{
+    from_pem, from_pem_file, from_der, from_der_iter, LoadedAnchors, TrustAnchor,
+};
 
 // From bytes already in memory.
-let anchors: Vec<TrustAnchor> = from_pem(pem_bytes)?;
-let one: TrustAnchor          = from_der(der_bytes)?;
+let loaded: LoadedAnchors = from_pem(pem_bytes)?;
+let one: TrustAnchor      = from_der(der_bytes)?;
+
+// Each certificate that cannot be an anchor is named, not dropped.
+for refusal in &loaded.rejected {
+    eprintln!("certificate {} is not a usable anchor: {}", refusal.index, refusal.source);
+}
+let anchors: Vec<TrustAnchor> = loaded.into_anchors();
 
 // From files.
-let anchors = from_pem_file("/etc/ssl/certs/ca-certificates.crt")?;
-let one     = from_der_file("/path/to/cert.der")?;
+let loaded = from_pem_file("/etc/ssl/certs/ca-certificates.crt")?;
+let one    = from_der_file("/path/to/cert.der")?;
 
 // From an iterator of DER blobs — the canonical adapter entry point.
-let anchors = from_der_iter([der_blob_1.as_slice(), der_blob_2.as_slice()])?;
+let loaded = from_der_iter([der_blob_1.as_slice(), der_blob_2.as_slice()])?;
 # Ok::<(), pkix_truststore::Error>(())
 ```
 

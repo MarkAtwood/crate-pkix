@@ -135,7 +135,8 @@ fn server_cases() -> Vec<ServerCase<'static>> {
 #[test]
 fn verify_tls_server_diff_against_openssl() {
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root.clone())];
+    let anchors =
+        [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
 
     let mut rows: Vec<Row> = Vec::new();
     for case in server_cases() {

@@ -536,7 +536,9 @@ fn try_build_chain(der_blocks: &[Vec<u8>], now_unix: u64) -> Option<Vec<Vec<u8>>
         .map(|(_, c)| c.clone())
         .collect();
 
-    let trust_anchors = [TrustAnchor::from_cert(anchor.clone())];
+    // A certificate that cannot be an anchor yields no path, which is
+    // what the oracle will conclude anyway.
+    let trust_anchors = [TrustAnchor::from_cert(anchor.clone()).ok()?];
     let policy = ValidationPolicy::new(now_unix);
     let built =
         build_first_valid_path(ee, &pool, &trust_anchors, &policy, &DefaultVerifier).ok()?;

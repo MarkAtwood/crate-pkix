@@ -580,8 +580,15 @@ fn anchors_from_pem(bytes: &[u8]) -> Found {
         let mut pem = entry.to_vec();
         pem.push(b'\n');
         match pkix_truststore::from_pem(&pem) {
-            Ok(mut a) if !a.is_empty() => anchors.append(&mut a),
-            _ => skipped += 1,
+            // A refused certificate counts as skipped here, same as one
+            // that would not parse: this scanner is reporting how much
+            // of a system store it could use.
+            Ok(loaded) if !loaded.anchors.is_empty() => {
+                skipped += loaded.rejected.len();
+                anchors.extend(loaded.anchors);
+            }
+            Ok(loaded) => skipped += loaded.rejected.len().max(1),
+            Err(_) => skipped += 1,
         }
     }
     Found { anchors, skipped }

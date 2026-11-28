@@ -133,7 +133,10 @@ fn tc60_build_first_valid_path_succeeds_where_build_path_fails() {
         "tc60 should ship 6 intermediates per testcase.json"
     );
     let anchors_certs = load_pem_chain("anchors.pem");
-    let anchors: Vec<TrustAnchor> = anchors_certs.iter().map(TrustAnchor::from).collect();
+    let anchors: Vec<TrustAnchor> = anchors_certs
+        .iter()
+        .map(|c| TrustAnchor::from_cert_ref(c).expect("fixture CA is a usable trust anchor"))
+        .collect();
 
     let pool: CertPool = intermediates.into_iter().collect();
 
@@ -195,7 +198,8 @@ fn pkits_no_valid_path_when_verifier_rejects_everything() {
     let ee = pkits_cert("ValidCertificatePathTest1EE");
     let intermediate = pkits_cert("GoodCACert");
     let anchor_cert = pkits_cert("TrustAnchorRootCertificate");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
 
     let mut pool = CertPool::new();
     pool.add(intermediate);
@@ -254,7 +258,8 @@ fn pkits_no_valid_path_when_verifier_rejects_everything() {
 fn empty_pool_returns_no_path_found() {
     let ee = pkits_cert("ValidCertificatePathTest1EE");
     let anchor_cert = pkits_cert("TrustAnchorRootCertificate");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
 
     let pool = CertPool::new();
     let policy = ValidationPolicy::new(PKITS_NOW);
@@ -298,7 +303,8 @@ fn empty_pool_returns_no_path_found() {
 #[test]
 fn an_exhausted_budget_propagates_verbatim_and_is_not_reported_as_no_valid_path() {
     let ee = pkits_cert("ValidCertificatePathTest1EE");
-    let anchor = TrustAnchor::from(&pkits_cert("TrustAnchorRootCertificate"));
+    let anchor = TrustAnchor::from_cert_ref(&pkits_cert("TrustAnchorRootCertificate"))
+        .expect("fixture CA is a usable trust anchor");
     let policy = ValidationPolicy::new(PKITS_NOW);
 
     let mut pool = CertPool::new();

@@ -164,7 +164,8 @@ fn try_build_chain(der_blocks: &[Vec<u8>]) -> Option<Vec<Vec<u8>>> {
         .map(|(_, c)| c.clone())
         .collect();
 
-    let trust_anchors = [TrustAnchor::from_cert(anchor.clone())];
+    // Same: an unusable anchor means no path to build.
+    let trust_anchors = [TrustAnchor::from_cert(anchor.clone()).ok()?];
     let built = build_path(ee, &pool, &trust_anchors).ok()?;
 
     // Map each built-chain cert back to its source DER bytes. `Certificate`

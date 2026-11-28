@@ -472,7 +472,8 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// # let leaf_der: &[u8] = &[];
 /// # let root_der: &[u8] = &[];
 /// let leaf   = Certificate::from_der(leaf_der).unwrap();
-/// let anchor = TrustAnchor::from_cert(Certificate::from_der(root_der).unwrap());
+/// let anchor = TrustAnchor::from_cert(Certificate::from_der(root_der).unwrap())
+///     .expect("a root CA certificate should be usable as a trust anchor");
 ///
 /// verify_simple(&[leaf], &[anchor], 1_700_000_000)?;
 /// # Ok::<(), pkix_chain_simple::Error>(())

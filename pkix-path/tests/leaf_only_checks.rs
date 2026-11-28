@@ -49,7 +49,8 @@ fn load(name: &str) -> Certificate {
 
 fn run(policy: &ValidationPolicy) -> Result<(), Error> {
     let chain = [load("leaf.der"), load("int.der")];
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     validate_path(&chain, &anchors, policy, &DefaultVerifier).map(|_| ())
 }
 

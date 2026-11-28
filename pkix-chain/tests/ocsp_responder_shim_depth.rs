@@ -87,7 +87,8 @@ impl RevocationChecker for RevokesSubject {
 
 fn run<R: RevocationChecker>(responder: &str, revocation: &R) -> pkix_chain::Result<()> {
     let chain = [load(responder), load("ca2.der"), load("ca1.der")];
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     verify_ocsp_responder(
         &chain,
         &anchors,

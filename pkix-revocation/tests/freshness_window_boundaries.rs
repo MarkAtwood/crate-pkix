@@ -105,7 +105,7 @@ fn crl_at(now: u64) -> CrlChecker<DefaultVerifier> {
 fn a_crl_is_current_at_this_update_and_at_next_update() {
     let (this, next) = crl_window("crl-empty.der");
     let ca = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("crl-leaf-good.der");
 
     for now in [this, next] {
@@ -122,7 +122,7 @@ fn a_crl_is_current_at_this_update_and_at_next_update() {
 fn a_crl_is_not_current_one_second_outside_either_end() {
     let (this, next) = crl_window("crl-empty.der");
     let ca = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("crl-leaf-good.der");
 
     for now in [this - 1, next + 1] {
@@ -197,7 +197,7 @@ fn ocsp_at(now: u64) -> OcspChecker<DefaultVerifier> {
 fn an_ocsp_response_is_usable_at_produced_at_and_at_next_update() {
     let (produced, _this, next) = ocsp_window("ocsp-good.der");
     let ca = load_cert("ocsp-ca.der");
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("ocsp-leaf-good.der");
 
     for now in [produced, next] {
@@ -218,7 +218,7 @@ fn an_ocsp_response_is_usable_at_produced_at_and_at_next_update() {
 fn an_ocsp_response_is_refused_one_second_outside_either_end() {
     let (produced, _this, next) = ocsp_window("ocsp-good.der");
     let ca = load_cert("ocsp-ca.der");
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("ocsp-leaf-good.der");
 
     for (now, expected) in [(produced - 1, "OcspMalformed"), (next + 1, "OcspExpired")] {
@@ -266,7 +266,7 @@ fn a_future_this_update_is_honoured_rather_than_ignored() {
     assert!(this < next, "fixture premise: the window is non-empty");
 
     let ca = load_cert(&in_dir(DIR, "ca.der"));
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert(&in_dir(DIR, "leaf.der"));
 
     let at = |now: u64| {

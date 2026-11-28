@@ -167,7 +167,8 @@ fn verify_wrapper_codesign_diff() {
     for case in cases() {
         let leaf = load_fixture(case.leaf);
         let root = load_fixture(case.root);
-        let anchors = [TrustAnchor::from_cert(root.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(root.clone()).expect("fixture CA is a usable trust anchor")];
         let chain = [leaf.clone()];
         let vtime = case.validation_time.unwrap_or(NOW);
 

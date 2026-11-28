@@ -31,7 +31,8 @@ fn load(name: &str) -> Certificate {
 
 fn run(leaf: &str, ca: &str) -> pkix_path::Result<pkix_path::ValidatedPath> {
     let chain = [load(leaf), load(ca)];
-    let anchors = [TrustAnchor::from_cert(load("root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     validate_path(
         &chain,
         &anchors,

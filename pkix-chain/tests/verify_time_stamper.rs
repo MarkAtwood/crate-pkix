@@ -36,7 +36,7 @@ fn load_fixture(name: &str) -> Certificate {
 fn verify_time_stamper_ok() {
     let leaf = load_fixture("leaf-timestamping.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let vp = verify_time_stamper(
@@ -61,7 +61,7 @@ fn verify_time_stamper_ok() {
 fn verify_time_stamper_non_critical_eku_returns_profile_violation() {
     let leaf = load_fixture("leaf-timestamping-not-critical.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_time_stamper(
@@ -90,7 +90,7 @@ fn verify_time_stamper_non_critical_eku_returns_profile_violation() {
 fn verify_time_stamper_extra_eku_returns_profile_violation() {
     let leaf = load_fixture("leaf-timestamping-not-sole.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_time_stamper(
@@ -124,7 +124,7 @@ fn verify_time_stamper_bad_ku_returns_profile_violation() {
     // wrapper must reject with Error::ProfileViolation citing the KU rule.
     let leaf = load_fixture("leaf-timestamping-bad-ku.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_time_stamper(
@@ -153,7 +153,7 @@ fn verify_time_stamper_bad_ku_returns_profile_violation() {
 fn verify_time_stamper_path_validation_runs_before_profile_check() {
     let leaf = load_fixture("leaf-timestamping.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_time_stamper(
@@ -181,7 +181,7 @@ fn verify_time_stamper_wrong_eku_returns_path_error() {
     // codeSigning leaf is missing the timeStamping EKU entirely.
     let leaf = load_fixture("leaf-codesigning.der");
     let root = load_fixture("root.der");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let chain = [leaf];
 
     let err = verify_time_stamper(

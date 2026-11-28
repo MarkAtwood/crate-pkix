@@ -62,6 +62,7 @@ pub fn pkits_cert(name: &str) -> Certificate {
 /// Wraps `TrustAnchorRootCertificate.crt` as a [`TrustAnchor`].
 pub fn pkits_trust_anchor() -> TrustAnchor {
     TrustAnchor::from_cert(pkits_cert("TrustAnchorRootCertificate"))
+        .expect("fixture CA is a usable trust anchor")
 }
 
 /// Validate a PKITS certificate path.

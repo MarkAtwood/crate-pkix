@@ -62,7 +62,7 @@ fn load(der: &[u8]) -> Certificate {
 }
 
 fn anchors() -> Vec<TrustAnchor> {
-    vec![TrustAnchor::from_cert(load(ROOT_DER))]
+    vec![TrustAnchor::from_cert(load(ROOT_DER)).expect("fixture CA is a usable trust anchor")]
 }
 
 fn run(

@@ -2231,6 +2231,18 @@ const _: fn() = || {
 /// S/MIME `SignedData.certificates` set, for example) can still contain a
 /// valid path, which the budgeted path builder finds.
 ///
+/// `TrustAnchorRejected` is deliberately *not* included, although an
+/// anchor outside its own validity window has much of `NoTrustedPath`'s
+/// shape and a fetched parent could in principle bridge to a different,
+/// usable anchor. Admitting it would wrap every "your root is expired"
+/// answer in `PathBuild(NoValidPath { last_error })`, one level below
+/// where a caller looks, and an expired root in a trust store is already
+/// the thing nobody notices. The bridge only helps when the store holds a
+/// live anchor whose DN differs from the chain top's issuer *and* a
+/// cross-certificate exists to reach it; when the store holds the live
+/// root under the same name, `validate_path` finds it with no fetch at
+/// all. Keeping the diagnosis direct is worth more than that case.
+///
 /// All other variants (`ValidityPeriod`, `KeyUsageMissing`,
 /// `NameConstraintViolation`, `PolicyViolation`, `Der`, …) describe
 /// cert-level defects that the chain-build seam cannot fix by adding more

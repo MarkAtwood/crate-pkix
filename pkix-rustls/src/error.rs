@@ -63,6 +63,17 @@ fn map_path_error(error: PathError, chain: &[Certificate], now_unix: u64) -> Cer
         }
         PathError::MalformedCertificate { .. } | PathError::Der(_) => CertificateError::BadEncoding,
         e @ PathError::ValidityPeriod { .. } => validity_error(e, chain, now_unix),
+        // The anchor's own window. `pkix-path` names which end was
+        // missed, so unlike `ValidityPeriod` there is nothing to infer
+        // from the chain. An anchor that cannot be a CA at all is not a
+        // certificate problem rustls has a kind for -- the chain is
+        // fine and the trust store is not -- so it stays `Other`.
+        PathError::TrustAnchorRejected {
+            defect: pkix_path::AnchorDefect::Expired,
+        } => CertificateError::Expired,
+        PathError::TrustAnchorRejected {
+            defect: pkix_path::AnchorDefect::NotYetValid,
+        } => CertificateError::NotValidYet,
         // No path to a trust anchor, by either route.
         PathError::ChainBroken { .. } | PathError::NoTrustedPath => CertificateError::UnknownIssuer,
         PathError::UnhandledCriticalExtension { .. } => {

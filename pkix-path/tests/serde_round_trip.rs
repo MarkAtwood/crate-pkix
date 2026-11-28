@@ -43,7 +43,7 @@ const REF_OID: &str = "1.2.840.10045.4.3.2";
 #[test]
 fn trust_anchor_round_trips_through_json() {
     let cert = Certificate::from_der(ROOT_DER).expect("fixture decodes");
-    let anchor = TrustAnchor::from_cert(cert);
+    let anchor = TrustAnchor::from_cert(cert).expect("fixture CA is a usable trust anchor");
     let original_subject_der = anchor.subject.to_der().expect("subject encodes");
     let original_spki_der = anchor
         .subject_public_key_info
@@ -125,7 +125,7 @@ fn validated_path_round_trips_through_json() {
     let leaf = Certificate::from_der(LEAF_DER).expect("leaf decodes");
     let int_cert = Certificate::from_der(INT_DER).expect("int decodes");
     let root = Certificate::from_der(ROOT_DER).expect("root decodes");
-    let anchors = [TrustAnchor::from_cert(root)];
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
     let vp = validate_path(
         &[leaf, int_cert],
         &anchors,

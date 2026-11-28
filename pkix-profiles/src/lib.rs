@@ -1063,7 +1063,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -1079,7 +1080,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let mut policy = basic_tls_policy(NOW);
         policy.required_leaf_eku = Some(vec![ID_KP_EMAIL_PROTECTION]);
         assert!(
@@ -1144,7 +1146,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/smime-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         pkix_path::validate_path(
             &[cert],
             &anchors,
@@ -1160,7 +1163,8 @@ mod tests {
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
         ));
-        let anchors = [TrustAnchor::from_cert(cert.clone())];
+        let anchors =
+            [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let mut policy = basic_smime_policy(NOW);
         // webpki-self-signed-365d has serverAuth EKU; override required EKU to serverAuth
         // so the EKU check passes and the rfc822Name SAN type check fires.
@@ -1219,7 +1223,7 @@ mod tests {
         let root = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/root-p256.der"
         ));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let chain = [leaf, int];
 
         pkix_path::validate_path(
@@ -1257,7 +1261,7 @@ mod tests {
         let root = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/root-p256.der"
         ));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let chain = [leaf, int];
 
         pkix_path::validate_path(
@@ -1298,7 +1302,7 @@ mod tests {
         let root = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/root-p256.der"
         ));
-        let anchors = [TrustAnchor::from_cert(root)];
+        let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         let chain = [leaf, int];
 
         // 2040-01-01, long after every fixture's notAfter.

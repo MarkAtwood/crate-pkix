@@ -134,7 +134,8 @@ fn a_generalized_time_certificate_verifies_only_against_the_parsed_bytes() {
 fn path_validation_accepts_a_generalized_time_certificate() {
     for stem in EVERY_FIXTURE {
         let subject = cert(stem);
-        let anchors = [TrustAnchor::from_cert(cert(stem))];
+        let anchors =
+            [TrustAnchor::from_cert(cert(stem)).expect("fixture CA is a usable trust anchor")];
         validate_path(
             core::slice::from_ref(&subject),
             &anchors,

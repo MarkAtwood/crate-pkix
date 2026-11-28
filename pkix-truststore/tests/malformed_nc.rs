@@ -6,31 +6,125 @@
 //! `NameConstraints` extension whose `extnValue` is the four bytes
 //! `0xFF 0xFE 0x00 0x01` — deterministically invalid DER for the
 //! `NameConstraints` SEQUENCE. The good fixture has a well-formed
-//! `permittedSubtrees = .example.com`.
+//! `permittedSubtrees = .example.com`. The generator gives them the
+//! subjects `CN=Test Malformed NC Anchor` and `CN=Test Good NC Anchor`,
+//! and both carry `NameConstraints`.
+//!
+//! The property under test: a certificate whose critical
+//! `NameConstraints` DER cannot be parsed must never become a trust
+//! anchor with the constraint silently dropped. The deployment asserted
+//! "this root may only sign for these names" via that extension, so
+//! dropping it widens the trust scope — a fail-open. RFC 5280 §4.2
+//! requires rejection when a critical extension cannot be processed, and
+//! the strongest form of "cannot process" is "cannot parse".
+//!
+//! Where the refusal surfaces depends on the loader's arity, and the
+//! tests below assert the right form for each:
+//!
+//! * A single-certificate loader ([`from_der`]) has nothing to return
+//!   but the refusal, so it returns `Err(Error::AnchorRejected { .. })`.
+//! * A bundle loader ([`from_pem`], [`from_der_iter`]) returns
+//!   `LoadedAnchors`: the refused entry is named in `rejected`, at its
+//!   input index, and is absent from `anchors`. One unusable certificate
+//!   in a bundle is not a reason to withhold the rest, so the call
+//!   succeeds and the surviving blocks load.
 //!
 //! Per the project test-discipline rule, no test uses `pkix-truststore` as
 //! its own oracle: pyca/cryptography produces both the cert bodies and the
-//! PEM framing, the corruption is a known constant `b"\xff\xfe\x00\x01"`,
-//! and the test asserts that `from_der` / `from_pem` / `from_der_iter` all
-//! fail closed on the malformed fixture and accept the good fixture.
+//! PEM framing, and the corruption is a known constant `b"\xff\xfe\x00\x01"`.
 
-use pkix_truststore::{from_der, from_der_iter, from_pem, Error};
+use pkix_path::{AnchorDefect, Error as PathError};
+use pkix_truststore::{from_der, from_der_iter, from_pem, Error, RejectedAnchor, TrustAnchor};
 
 const MALFORMED_NC_DER_PATH: &str = "tests/fixtures/anchor-malformed-nc.der";
 const MALFORMED_NC_PEM_PATH: &str = "tests/fixtures/anchor-malformed-nc.pem";
 const GOOD_NC_DER_PATH: &str = "tests/fixtures/anchor-good-nc.der";
 const GOOD_NC_PEM_PATH: &str = "tests/fixtures/anchor-good-nc.pem";
 
+/// Subject of the malformed fixture, as `gen_malformed_nc_fixture.py`
+/// builds it (RFC 4514 rendering). No loaded anchor may carry it.
+const MALFORMED_NC_SUBJECT: &str = "CN=Test Malformed NC Anchor";
+
+/// Subject of the good fixture, as `gen_malformed_nc_fixture.py` builds
+/// it (RFC 4514 rendering).
+const GOOD_NC_SUBJECT: &str = "CN=Test Good NC Anchor";
+
 fn read_fixture(path: &str) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("fixture {path} missing: {e}"))
 }
 
+/// Assert `rejected` holds exactly one refusal, for the entry at
+/// `index`, and that the reason is the verdict `pkix-path` reaches on an
+/// extension it cannot parse.
+///
+/// Both halves matter. The index is what lets a caller name the
+/// offending certificate in a 147-entry bundle, and the defect is what
+/// distinguishes "unparseable extension" from the other ways a root can
+/// fail to be an anchor — a refusal reported as the wrong defect would
+/// send a deployer looking for the wrong problem.
+fn assert_sole_refusal_is_malformed_extension(rejected: &[RejectedAnchor], index: usize) {
+    assert_eq!(
+        rejected.len(),
+        1,
+        "expected exactly one refusal, got {rejected:?}",
+    );
+    assert_eq!(
+        rejected[0].index, index,
+        "refusal must name the input position of the malformed fixture",
+    );
+    assert_eq!(
+        rejected[0].source,
+        PathError::TrustAnchorRejected {
+            defect: AnchorDefect::MalformedExtension,
+        },
+        "an unparseable critical NameConstraints is a malformed extension",
+    );
+}
+
+/// Assert the malformed fixture did not become an anchor.
+///
+/// Checked two ways, because the fail-open this guards against has two
+/// signatures. By subject: the malformed fixture must not be among the
+/// anchors at all. By `name_constraints`: every fixture in this file
+/// carries `NameConstraints`, so an anchor with `name_constraints: None`
+/// is one that was accepted with its constraint dropped — the exact
+/// outcome RFC 5280 §4.2 forbids.
+fn assert_malformed_anchor_absent(anchors: &[TrustAnchor]) {
+    for anchor in anchors {
+        assert_ne!(
+            anchor.subject.to_string(),
+            MALFORMED_NC_SUBJECT,
+            "the malformed-NC certificate must not be loaded as an anchor",
+        );
+        assert!(
+            anchor.name_constraints.is_some(),
+            "an anchor from these fixtures without name_constraints is one \
+             whose constraint was silently dropped: {}",
+            anchor.subject,
+        );
+    }
+}
+
+/// `from_der` loads one certificate, so a refusal is the only thing it
+/// can report: `Error::AnchorRejected` with no index (there is no
+/// sequence to index into), carrying `pkix-path`'s verdict.
 #[test]
 fn from_der_rejects_malformed_nc() {
     let der = read_fixture(MALFORMED_NC_DER_PATH);
     match from_der(&der) {
-        Err(Error::Der(_)) => {}
-        other => panic!("expected Error::Der for malformed NC anchor; got {other:?}"),
+        Err(Error::AnchorRejected {
+            index: None,
+            source,
+        }) => assert_eq!(
+            source,
+            PathError::TrustAnchorRejected {
+                defect: AnchorDefect::MalformedExtension,
+            },
+        ),
+        other => panic!(
+            "expected AnchorRejected {{ index: None, .. }} for malformed NC anchor; \
+             got {other:?}"
+        ),
     }
 }
 
@@ -38,66 +132,120 @@ fn from_der_rejects_malformed_nc() {
 fn from_der_accepts_good_nc() {
     let der = read_fixture(GOOD_NC_DER_PATH);
     let anchor = from_der(&der).expect("well-formed NC anchor must load");
+    assert_eq!(anchor.subject.to_string(), GOOD_NC_SUBJECT);
     assert!(
         anchor.name_constraints.is_some(),
         "good NC anchor must surface name_constraints = Some(..)",
     );
 }
 
+/// A PEM bundle whose only block is the malformed fixture loads with
+/// nothing usable in it: the certificate is named in `rejected` and
+/// absent from `anchors`.
+///
+/// The call succeeds because the block decoded as a certificate — what
+/// failed is the question of whether that certificate can be an anchor,
+/// and the answer to that is a per-entry verdict, not a load failure.
 #[test]
-fn from_pem_rejects_malformed_nc() {
+fn from_pem_reports_malformed_nc_as_rejected_never_as_an_anchor() {
     let pem = read_fixture(MALFORMED_NC_PEM_PATH);
-    match from_pem(&pem) {
-        Err(Error::Der(_)) => {}
-        other => panic!("expected Error::Der for malformed NC anchor in PEM; got {other:?}"),
-    }
+    let loaded = from_pem(&pem).expect("a PEM block that decodes is not a load failure");
+    assert!(
+        loaded.anchors.is_empty(),
+        "the malformed-NC certificate must yield no anchor; got {:?}",
+        loaded.anchors,
+    );
+    assert!(
+        !loaded.is_clean(),
+        "a bundle holding a refused entry is not a clean load",
+    );
+    assert_sole_refusal_is_malformed_extension(&loaded.rejected, 0);
 }
 
 #[test]
 fn from_pem_accepts_good_nc() {
     let pem = read_fixture(GOOD_NC_PEM_PATH);
-    let anchors = from_pem(&pem).expect("well-formed NC anchor must load");
-    assert_eq!(anchors.len(), 1);
-    assert!(anchors[0].name_constraints.is_some());
+    let loaded = from_pem(&pem).expect("well-formed NC anchor must load");
+    assert!(
+        loaded.is_clean(),
+        "a bundle of only well-formed anchors must refuse nothing; got {:?}",
+        loaded.rejected,
+    );
+    assert_eq!(loaded.anchors.len(), 1);
+    assert!(loaded.anchors[0].name_constraints.is_some());
 }
 
+/// Malformed-NC anchor at block 0, good anchor at block 1: the refusal
+/// names block 0 and the good anchor still loads.
+///
+/// Keeping the good block is the point. Withholding it would mean one
+/// non-conforming certificate makes every other root in the bundle
+/// unavailable, which is a worse answer than naming the offender.
 #[test]
-fn from_pem_rejects_malformed_nc_at_first_block() {
-    // Malformed NC anchor appears as the first PEM block; from_pem must
-    // surface Error::Der and not silently produce a single-element Vec
-    // containing the second (good) anchor.
+fn from_pem_rejects_a_malformed_nc_first_block_and_keeps_the_good_one() {
     let mut pem = read_fixture(MALFORMED_NC_PEM_PATH);
     pem.extend_from_slice(&read_fixture(GOOD_NC_PEM_PATH));
-    assert!(matches!(from_pem(&pem), Err(Error::Der(_))));
+    let loaded = from_pem(&pem).expect("a bundle with one refused block still loads");
+    assert_sole_refusal_is_malformed_extension(&loaded.rejected, 0);
+    assert_malformed_anchor_absent(&loaded.anchors);
+    assert_eq!(
+        loaded.anchors.len(),
+        1,
+        "the good block must survive the refusal of its neighbour",
+    );
+    assert_eq!(loaded.anchors[0].subject.to_string(), GOOD_NC_SUBJECT);
 }
 
+/// Good anchor at block 0, malformed-NC anchor at block 1: the refusal
+/// names block 1 and the good anchor still loads.
+///
+/// The mirror of the first-block case. An implementation that stopped at
+/// the first refusal would pass that test and fail this one, or the
+/// reverse, depending on which side of the bad block it gave up on.
 #[test]
-fn from_pem_rejects_malformed_nc_at_second_block() {
-    // Good anchor at block 0, malformed-NC anchor at block 1. from_pem must
-    // surface Error::Der rather than returning Ok with the first anchor.
+fn from_pem_rejects_a_malformed_nc_second_block_and_keeps_the_good_one() {
     let mut pem = read_fixture(GOOD_NC_PEM_PATH);
     pem.extend_from_slice(&read_fixture(MALFORMED_NC_PEM_PATH));
-    assert!(matches!(from_pem(&pem), Err(Error::Der(_))));
+    let loaded = from_pem(&pem).expect("a bundle with one refused block still loads");
+    assert_sole_refusal_is_malformed_extension(&loaded.rejected, 1);
+    assert_malformed_anchor_absent(&loaded.anchors);
+    assert_eq!(
+        loaded.anchors.len(),
+        1,
+        "the good block must survive the refusal of its neighbour",
+    );
+    assert_eq!(loaded.anchors[0].subject.to_string(), GOOD_NC_SUBJECT);
 }
 
+/// A good anchor at index 0 and a malformed-NC anchor at index 1:
+/// `from_der_iter` reports the refusal against index 1, the position in
+/// the iterator the adapter crate handed it.
+///
+/// The index is the only handle an adapter has on which of its inputs
+/// was refused — it passed bytes, not file names.
 #[test]
 fn from_der_iter_reports_index_of_malformed_nc() {
-    // A good anchor at index 0, a malformed-NC anchor at index 1.
-    // from_der_iter must surface MalformedAnchor { index: 1, source }.
     let good = read_fixture(GOOD_NC_DER_PATH);
     let bad = read_fixture(MALFORMED_NC_DER_PATH);
     let inputs: &[&[u8]] = &[good.as_slice(), bad.as_slice()];
-    match from_der_iter(inputs.iter().copied()) {
-        Err(Error::MalformedAnchor { index, source: _ }) => assert_eq!(index, 1),
-        other => panic!("expected MalformedAnchor {{ index: 1, .. }}; got {other:?}"),
-    }
+    let loaded = from_der_iter(inputs.iter().copied())
+        .expect("bytes that decode as certificates are not a load failure");
+    assert_sole_refusal_is_malformed_extension(&loaded.rejected, 1);
+    assert_malformed_anchor_absent(&loaded.anchors);
+    assert_eq!(loaded.anchors.len(), 1);
+    assert_eq!(loaded.anchors[0].subject.to_string(), GOOD_NC_SUBJECT);
 }
 
 #[test]
 fn from_der_iter_accepts_good_nc_only() {
     let good = read_fixture(GOOD_NC_DER_PATH);
     let inputs: &[&[u8]] = &[good.as_slice()];
-    let anchors = from_der_iter(inputs.iter().copied()).expect("good NC must load");
-    assert_eq!(anchors.len(), 1);
-    assert!(anchors[0].name_constraints.is_some());
+    let loaded = from_der_iter(inputs.iter().copied()).expect("good NC must load");
+    assert!(
+        loaded.is_clean(),
+        "a well-formed anchor must not be refused; got {:?}",
+        loaded.rejected,
+    );
+    assert_eq!(loaded.anchors.len(), 1);
+    assert!(loaded.anchors[0].name_constraints.is_some());
 }

@@ -73,7 +73,7 @@ impl RevocationFetcher for &Sequence {
 }
 
 fn anchor() -> TrustAnchor {
-    TrustAnchor::from_cert(cert("ca.der"))
+    TrustAnchor::from_cert(cert("ca.der")).expect("fixture CA is a usable trust anchor")
 }
 
 // ------------------------------------------------------------------ controls

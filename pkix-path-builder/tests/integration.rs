@@ -37,7 +37,8 @@ fn pkits_cert(name: &str) -> Certificate {
 
 /// Build a trust anchor from the PKITS root certificate.
 fn pkits_trust_anchor() -> TrustAnchor {
-    TrustAnchor::from(&pkits_cert("TrustAnchorRootCertificate"))
+    TrustAnchor::from_cert_ref(&pkits_cert("TrustAnchorRootCertificate"))
+        .expect("fixture CA is a usable trust anchor")
 }
 
 /// OID `id-ce-basicConstraints` (RFC 5280 §4.2.1.9).
@@ -286,7 +287,8 @@ fn test_build_path_adversarial_pool_budget_exceeded() {
     // so no path can succeed and the DFS exhausts all candidates.
     // Use a cert whose subject is unrelated to `GoodCACert`'s issuer chain so
     // no path can terminate successfully and the DFS exhausts all candidates.
-    let fake_anchor = TrustAnchor::from(&pkits_cert("BadSignedCACert"));
+    let fake_anchor = TrustAnchor::from_cert_ref(&pkits_cert("BadSignedCACert"))
+        .expect("fixture CA is a usable trust anchor");
 
     let mut pool = CertPool::new();
     for i in 0..N {
@@ -626,7 +628,8 @@ fn test_iterator_budget_bounded_across_calls() {
 
     let ee = pkits_cert("ValidCertificatePathTest1EE");
     let template_ca = pkits_cert("GoodCACert");
-    let fake_anchor = TrustAnchor::from(&pkits_cert("BadSignedCACert"));
+    let fake_anchor = TrustAnchor::from_cert_ref(&pkits_cert("BadSignedCACert"))
+        .expect("fixture CA is a usable trust anchor");
 
     let mut pool = CertPool::new();
     for i in 0..N {

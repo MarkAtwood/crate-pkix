@@ -213,7 +213,8 @@ fn malformed_issuing_distribution_point_returns_error() {
 #[test]
 fn crl_check_revocation_against_anchor_good_cert_empty_crl() {
     let anchor_cert = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
     let leaf = load_cert("crl-leaf-good.der");
     let checker = CrlChecker::new(fixture("crl-empty.der"), NOW, DefaultVerifier)
         .expect("fixture is a valid DER-encoded CRL");
@@ -229,7 +230,8 @@ fn crl_check_revocation_against_anchor_good_cert_empty_crl() {
 #[test]
 fn crl_check_revocation_against_anchor_revoked_cert() {
     let anchor_cert = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
     let revoked = load_cert("crl-leaf-revoked.der");
     let checker = CrlChecker::new(fixture("crl-with-revocation.der"), NOW, DefaultVerifier)
         .expect("fixture is a valid DER-encoded CRL");
@@ -248,17 +250,20 @@ fn crl_check_revocation_against_anchor_revoked_cert() {
 
 /// `check_revocation_against_anchor`: CRL issuer does not match anchor subject → Err(CrlIssuerMismatch).
 ///
-/// Supply the leaf cert as the anchor (wrong subject / wrong key) so the CRL
-/// issuer name will not match the anchor's subject DN.
+/// The anchor is a different CA, not a non-CA: `delta-crl-ca.der` is a
+/// conformant CA certificate whose subject DN is `CN=Test Delta CRL CA`,
+/// so the only thing wrong with it is that it did not issue this CRL.
+/// Passing a leaf here instead would prove less, because a leaf is
+/// refused as a trust anchor outright and the issuer comparison would
+/// never be reached.
 ///
-/// Oracle: crl-empty.der's issuer is CN=CRL Test CA; crl-leaf-good.der's
-/// subject is something else (a leaf CN).
+/// Oracle: crl-empty.der's issuer is CN=Test CRL CA; delta-crl-ca.der's
+/// subject is CN=Test Delta CRL CA.
 #[test]
 fn crl_check_revocation_against_anchor_issuer_mismatch() {
-    // Load the CRL CA cert and leaf; use the *leaf* cert as the anchor to
-    // produce a subject mismatch with the CRL issuer.
-    let leaf_cert = load_cert("crl-leaf-good.der");
-    let wrong_anchor = TrustAnchor::from(&leaf_cert);
+    let unrelated_ca = load_cert("delta-crl-ca.der");
+    let wrong_anchor =
+        TrustAnchor::from_cert_ref(&unrelated_ca).expect("fixture CA is a usable trust anchor");
     let checked_cert = load_cert("crl-leaf-good.der");
     let checker = CrlChecker::new(fixture("crl-empty.der"), NOW, DefaultVerifier)
         .expect("fixture is a valid DER-encoded CRL");
@@ -277,7 +282,8 @@ fn crl_check_revocation_against_anchor_issuer_mismatch() {
 #[test]
 fn crl_check_revocation_against_anchor_expired_crl() {
     let anchor_cert = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from(&anchor_cert);
+    let anchor =
+        TrustAnchor::from_cert_ref(&anchor_cert).expect("fixture CA is a usable trust anchor");
     let good = load_cert("crl-leaf-good.der");
     let checker = CrlChecker::new(fixture("crl-expired.der"), NOW, DefaultVerifier)
         .expect("fixture is a valid DER-encoded CRL");
@@ -528,7 +534,7 @@ fn check_revocation_against_anchor_default_fails_closed() {
     // Use the CRL CA as both the certificate being checked and the trust
     // anchor — all we need is a valid Certificate and TrustAnchor value.
     let ca = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from_cert(ca.clone());
+    let anchor = TrustAnchor::from_cert(ca.clone()).expect("fixture CA is a usable trust anchor");
     let checker = AlwaysRevokedChecker;
 
     // Confirm check_revocation returns Err (so we know the default is not
@@ -560,7 +566,7 @@ fn no_revocation_still_skips_the_anchor_issued_certificate() {
     use pkix_revocation::{NoRevocation, RevocationChecker as _};
 
     let ca = load_cert("crl-ca.der");
-    let anchor = TrustAnchor::from_cert(ca.clone());
+    let anchor = TrustAnchor::from_cert(ca.clone()).expect("fixture CA is a usable trust anchor");
     assert!(
         NoRevocation
             .check_revocation_against_anchor(&ca, &anchor)
@@ -705,7 +711,7 @@ fn pkix_8zxm_indirect_crl_wrong_crl_issuer_cert_rejected() {
 fn pkix_8zxm_indirect_crl_check_against_anchor() {
     let leaf = pkits_cert("ValidIDPwithindirectCRLTest22EE");
     let ca = pkits_cert("indirectCRLCA1Cert");
-    let anchor = TrustAnchor::from(&ca);
+    let anchor = TrustAnchor::from_cert_ref(&ca).expect("fixture CA is a usable trust anchor");
     let crl_issuer = pkits_cert("indirectCRLCA1Cert");
     let crl_der = pkits_crl_bytes("indirectCRLCA1CRL");
 

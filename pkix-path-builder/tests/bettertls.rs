@@ -209,7 +209,10 @@ fn run_fixture(case_dir: &Path) -> (Testcase, Observed) {
         tc.id
     );
 
-    let anchors: Vec<TrustAnchor> = anchors_certs.iter().map(TrustAnchor::from).collect();
+    let anchors: Vec<TrustAnchor> = anchors_certs
+        .iter()
+        .map(|c| TrustAnchor::from_cert_ref(c).expect("fixture CA is a usable trust anchor"))
+        .collect();
     let pool: CertPool = intermediates.into_iter().collect();
 
     let observed = match build_path(&peer, &pool, &anchors) {

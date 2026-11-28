@@ -15,8 +15,13 @@ use x509_cert::Certificate;
 /// Unix timestamp within all test cert validity windows (2026-06-01).
 const NOW: u64 = 1_780_272_000;
 
-/// Unix timestamp before all test cert validity windows (1970-01-01).
-const BEFORE: u64 = 0;
+/// Unix timestamp after `gry-leaf` expires but inside `gry-int` and
+/// `gry-root`'s windows (2028-01-01). The leaf runs to 2027, its issuer
+/// and the root to 2036, so at this clock the leaf's own dates are the
+/// one thing wrong with the path. A clock before every notBefore would
+/// not isolate the leaf: the root would be outside its window too, and
+/// an anchor outside its own window is refused before any chain walk.
+const AFTER_LEAF_EXPIRY: u64 = 1_830_297_600;
 
 fn load(name: &str) -> Certificate {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -27,7 +32,7 @@ fn load(name: &str) -> Certificate {
 }
 
 fn anchor(cert: Certificate) -> TrustAnchor {
-    TrustAnchor::from_cert(cert)
+    TrustAnchor::from_cert(cert).expect("fixture CA is a usable trust anchor")
 }
 
 // ---------------------------------------------------------------------------
@@ -236,18 +241,19 @@ fn verify_simple_critical_eku_accepted() {
 
 /// Expired certificate → `Error::Path(pkix_path::Error::ValidityPeriod)`.
 ///
-/// chain = [gry-leaf, gry-int], now = 0 (1970-01-01, before all cert notBefore).
+/// chain = [gry-leaf, gry-int], now = 2028-01-01, after the leaf's
+/// notAfter and inside every other certificate's window.
 #[test]
 fn verify_simple_expired_returns_path_error() {
     let leaf = load("gry-leaf.der");
     let int_cert = load("gry-int.der");
     let root = load("gry-root.der");
-    let result = verify_simple(&[leaf, int_cert], &[anchor(root)], BEFORE);
+    let result = verify_simple(&[leaf, int_cert], &[anchor(root)], AFTER_LEAF_EXPIRY);
     assert!(
         matches!(
             result,
             Err(Error::Path(pkix_path::Error::ValidityPeriod { .. }))
         ),
-        "not-yet-valid chain must return Error::Path(ValidityPeriod), got: {result:?}"
+        "expired leaf must return Error::Path(ValidityPeriod), got: {result:?}"
     );
 }

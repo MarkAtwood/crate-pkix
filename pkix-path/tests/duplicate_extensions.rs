@@ -29,7 +29,8 @@ fn load(name: &str) -> Certificate {
 fn run(leaf: &str) -> pkix_path::Result<pkix_path::ValidatedPath> {
     validate_path(
         &[load(leaf)],
-        &[TrustAnchor::from_cert(load("dup-ext-root"))],
+        &[TrustAnchor::from_cert(load("dup-ext-root"))
+            .expect("fixture CA is a usable trust anchor")],
         &ValidationPolicy::new(NOW),
         &DefaultVerifier,
     )

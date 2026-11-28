@@ -31,7 +31,8 @@ fn pkits_cert(name: &str) -> Certificate {
 }
 
 fn anchor() -> TrustAnchor {
-    TrustAnchor::from(&pkits_cert("TrustAnchorRootCertificate"))
+    TrustAnchor::from_cert_ref(&pkits_cert("TrustAnchorRootCertificate"))
+        .expect("fixture CA is a usable trust anchor")
 }
 
 /// The same certificate twice in a pool yields no extra candidates.
@@ -271,7 +272,9 @@ fn the_anchor_issued_certificate_of_a_cross_certified_ca_wins() {
     }
 
     let leaf = cross("leaf");
-    let anchors = [TrustAnchor::from(&cross("root"))];
+    let anchors = [
+        TrustAnchor::from_cert_ref(&cross("root")).expect("fixture CA is a usable trust anchor")
+    ];
     // 2030-01-01, inside the fixtures' window.
     let policy = ValidationPolicy::new(1_893_456_000);
 

@@ -79,7 +79,9 @@ impl AiaFetcher for MapFetcher {
 /// never be consulted.
 #[test]
 fn a_non_ca_issuer_in_the_pool_does_not_suppress_the_fetch() {
-    let anchors = [TrustAnchor::from_cert(load("noca-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("noca-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(&[("http://aia.test/noca-int-ca.der", "noca-int-ca.der")]);
 
@@ -107,7 +109,9 @@ fn a_non_ca_issuer_in_the_pool_does_not_suppress_the_fetch() {
 /// the chain would validate without ever needing AIA.
 #[test]
 fn the_non_ca_namesake_cannot_complete_the_chain_alone() {
-    let anchors = [TrustAnchor::from_cert(load("noca-root.der"))];
+    let anchors =
+        [TrustAnchor::from_cert(load("noca-root.der"))
+            .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(&[]);
 
@@ -131,7 +135,9 @@ fn the_non_ca_namesake_cannot_complete_the_chain_alone() {
 /// never asks for the cross-certificate.
 #[test]
 fn a_self_signed_root_in_the_pool_is_still_asked_for_its_issuer() {
-    let anchors = [TrustAnchor::from_cert(load("xsign-a.der"))];
+    let anchors = [
+        TrustAnchor::from_cert(load("xsign-a.der")).expect("fixture CA is a usable trust anchor")
+    ];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(&[("http://aia.test/xsign-r-cross.der", "xsign-r-cross.der")]);
 
@@ -159,7 +165,9 @@ fn a_self_signed_root_in_the_pool_is_still_asked_for_its_issuer() {
 /// self-signed and A never certified it directly.
 #[test]
 fn the_untrusted_self_signed_root_cannot_reach_the_anchor_alone() {
-    let anchors = [TrustAnchor::from_cert(load("xsign-a.der"))];
+    let anchors = [
+        TrustAnchor::from_cert(load("xsign-a.der")).expect("fixture CA is a usable trust anchor")
+    ];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(&[]);
 
@@ -190,7 +198,8 @@ fn the_untrusted_self_signed_root_cannot_reach_the_anchor_alone() {
 /// `caIssuers` URI the fetcher would serve, so a fetch would be visible.
 #[test]
 fn a_certificate_correctness_failure_costs_no_fetch() {
-    let anchors = [TrustAnchor::from_cert(load("anchored-root.der"))];
+    let anchors = [TrustAnchor::from_cert(load("anchored-root.der"))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let f = MapFetcher::new(&[("http://aia.test/anchored-root.der", "anchored-root.der")]);
 
@@ -231,7 +240,8 @@ fn the_orphan_walk_skips_an_anchor_issued_certificate() {
     use pkix_chain::sans_io::{BuildStep, ChainBuildState, ChainBuilder};
     use pkix_chain::AiaConfig;
 
-    let anchors = [TrustAnchor::from_cert(load("anchored-root.der"))];
+    let anchors = [TrustAnchor::from_cert(load("anchored-root.der"))
+        .expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
     let config = AiaConfig::default();
     let builder = ChainBuilder {
