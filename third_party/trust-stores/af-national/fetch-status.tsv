@@ -1,0 +1,13 @@
+country	publisher	label	status	bytes	roots	url
+CM	ANTIC	CamRootCA	ok	880	1	https://camgovca.cm/images/certificat/CamRootCA.der
+EG	ITIDA	EgyptRootCA (2018)	ok	916	1	https://rootca.itida.gov.eg/home_files/EgyptRoot-CA2_cert_SN242257683402096891766527559567966633380044971626.cer
+EG	ITIDA	EgyptRootCA (2009)	ok	916	1	https://rootca.itida.gov.eg/home_files/EgyptRoot-CA_cert_SN326848470873534258550593493838421724925586763225.cer
+TN	ANCE	TN01 (TN CEV CA)	ok	871	1	https://www.tuntrust.tn/pub/TN01.pem
+TN	ANCE	TN02 (TN CEV CA)	ok	1017	1	https://www.tuntrust.tn/pub/TN02.pem
+TN	ANCE	TunTrust Root CA	ok	2037	1	https://www.tuntrust.tn/pub/TnTrustRootCA.pem
+TN	ANCE	TunRootCA1	ok	2049	1	https://www.tuntrust.tn/pub/TunRootCA1.pem
+TN	ANCE	TunRootCA2	ok	2049	1	https://www.tuntrust.tn/pub/TunRootCA2.pem
+TN	ANCE	Tunisia National Root CA	ok	2285	1	https://www.tuntrust.tn/pub/TunisianNationalRootCA.pem
+TN	ANCE	MOBILE ID ROOT CA	ok	981	1	https://www.tuntrust.tn/pub/mobileidrootca.pem
+TN	ANCE	TnTrust Root CA - G1	ok	3607	1	https://www.tuntrust.tn/pub/tntrustrootcag1.pem
+TN	ANCE	TunTrust Root CA Client ECC G1	ok	1029	1	https://www.tuntrust.tn/pub/tuntrustrootcaecc-g1.pem
