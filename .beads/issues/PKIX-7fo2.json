@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-7fo2",
+  "title": "Trust-store corpus findings: PKIX stances and limits the real certificates exposed",
+  "description": "Umbrella for what 2,000+ real published CA certificates under\nthird_party/trust-stores/ revealed about this workspace's behaviour.\n\nHeadline, and it is uncomfortable: the corpus has found ZERO defects in\npkix-path or pkix-truststore, and six in the tooling built to measure\nthem. Three of those six were one defect class -- scanning\n`openssl x509 -text` with a pattern not anchored to a whole line, when\nOpenSSL nests extension names inside one another (`Policy:` inside\n`Require Explicit Policy:0`, `Key Usage:` inside `Extended Key Usage:`).\n\nThe asymmetry is explained by how narrow the exercised surface is. The\ncorpus drives `TrustAnchor::from_cert`'s profile check and validity\ndecoding, and nothing else: no signature verification, no path building,\nno name constraints, no policy processing outside the FPKI test, no\nrevocation. 2,000 certificates agreeing with a small, simple function is\nweak evidence. Children of this epic are the stances the corpus forced\nus to take, plus the work to drive it deeper.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "epic",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T23:22:13.424127951Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T23:22:13.424127951Z"
+}

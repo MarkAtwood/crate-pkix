@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-7fo2.7",
+  "title": "Migrate the remaining stores to policy_oids_from_der",
+  "description": "`tsvcommon.policy_oids_from_der()` reads certificatePolicies out of the\nDER and has no dependence on OpenSSL's OID name table.\n`tsvcommon.policy_oids()` scrapes `openssl x509 -text` and structurally\ncannot represent an OID OpenSSL has a name for -- which OIDs those are\nis a property of the OpenSSL build, not of the certificate.\n\nThat was the third defect in this column. It knew exactly one name,\n`anyPolicy`, which made its silence look like completeness; 30 policy\nassertions were being dropped in ru-national (the CryptoPro signing-tool\nclasses 1.2.643.100.113.1 through .5) and two eu-eidas certificates\nreported no policies while asserting 1.3.6.1.5.5.7.2.1.\n\nDone: `policy_oids()` now raises on any `Policy:` line that is neither a\ndotted OID nor anyPolicy, so no store can drop one silently again;\nru-national and eu-eidas are migrated and their committed TSVs repaired\nfrom the committed PEM without a refetch.\n\nRemaining: the other stores still call the text version. Recomputing all\nof their policy_oids columns through the DER reader moves zero rows, so\nthere is no data at stake -- this is about removing the raising code\npath from stores that would only ever hit it after a publisher changes.\nMigrate when each file is next opened for another reason; a flag day\nacross 18 generators is not worth it.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T23:23:33.296827588Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T23:23:33.296827588Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-7fo2.7",
+      "depends_on_id": "PKIX-7fo2",
+      "type": "parent-child",
+      "created_at": "2026-11-28T23:23:33.455856821Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

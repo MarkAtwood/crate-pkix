@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-7fo2.8",
+  "title": "Build and validate paths inside the vendored stores",
+  "description": "The corpus exercises `TrustAnchor::from_cert`'s profile check and\nvalidity decoding and nothing else. No signature verification, no path\nbuilding, no name constraints. That is why 2,000 real certificates have\nfound zero defects in this workspace: the surface they touch is small\nand simple.\n\nThe material for a deeper test is already committed.\n\n  icao-csca  385 self-signed roots and 224 link certificates. A link\n             certificate shares its subject DN with the root whose key\n             signed it, so issuer-DN lookup alone cannot pick the\n             issuer -- the key has to decide. Real two-certificate\n             paths, and real same-name ambiguity, from sovereign PKIs.\n  adobe-aatl Not flat: Adobe anchors some CAs at their issuing CA, so\n             the store holds non-self-signed members and in places both\n             a root and its subordinate. Chain building inside a trust\n             store is a real operation here.\n  ru-national  Russian Trusted Sub CA under Russian Trusted Root CA.\n  in-cca     105 depth-1 CAs under 7 roots, five of which have expired,\n             so it partitions by clock.\n\nWhat to build: for each store, pair every non-self-signed certificate\nwith the candidate issuers sharing its issuer DN, and run validate_path\nwith the issuer as anchor and the certificate as the leaf, at a clock\ninside both windows. Assert the pairing the signature picks, not merely\nthat one validates -- that is what makes the same-DN case meaningful.\n\nThis is where a defect in signature verification, issuer selection or\nDN comparison would actually surface.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T23:23:33.657059459Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T23:23:33.657059459Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-7fo2.8",
+      "depends_on_id": "PKIX-7fo2",
+      "type": "parent-child",
+      "created_at": "2026-11-28T23:23:33.834696626Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

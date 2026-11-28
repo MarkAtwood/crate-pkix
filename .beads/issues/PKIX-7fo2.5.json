@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-7fo2.5",
+  "title": "NumericString in a DN is not admitted by DirectoryString and six Russian roots use it",
+  "description": "RFC 5280 §4.1.2.4 defines Name as RDNSequence over AttributeValue, and\nthe standard attribute types use DirectoryString, which admits\nPrintableString, UTF8String, TeletexString, UniversalString and\nBMPString -- NOT NumericString.\n\nSix of the eight certificates in ru-national encode four DN attribute\nvalues each as ASN.1 NumericString, tag 0x12 (verified from the DER,\ncounting tag-0x12 nodes with all-digit content):\n\n  OGRN               1.2.643.100.1\n  INN                1.2.643.3.131.1.1\n  legal-entity INN   1.2.643.100.4\n\nThese are Russian registry identifiers on a national arc, so they are\nnot DirectoryString-typed attributes and arguably NumericString is a\nlegitimate choice for their own definitions. But they sit inside an\nRDNSequence that §7.1 name comparison has to traverse.\n\nWHAT IS NOT YET KNOWN, and is the point of this bead: whether this\nworkspace's §7.1 name comparison handles a NumericString attribute\nvalue correctly, incorrectly, or by refusing. The corpus proves only\nthat `TrustAnchor::from_cert` accepts such a certificate -- all eight\nload with no refusal. Name comparison is not exercised, because the one\ndepth-1 certificate in ru-national (Russian Trusted Sub CA) is issued by\na DN with no NumericString in it, so no path in the store crosses one.\n\nNeeds either a fixture pairing an issuer and subject whose DNs contain a\nNumericString attribute, or a direct unit test of the comparison. If the\ncomparison short-circuits on matching ASN.1 string types it will get the\nright answer for the wrong reason; if it requires DirectoryString it may\nreject a legitimate Russian DN.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T23:23:06.085178101Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T23:23:06.085178101Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-7fo2.5",
+      "depends_on_id": "PKIX-7fo2",
+      "type": "parent-child",
+      "created_at": "2026-11-28T23:23:06.294685033Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

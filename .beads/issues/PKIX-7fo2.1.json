@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-7fo2.1",
+  "title": "A BER-encoded cA BOOLEAN refuses three real national roots",
+  "description": "X.690 §11.1 requires a DER BOOLEAN TRUE to have every bit set, 0xFF.\n0x01 is valid BER and invalid DER. Three certificates in the corpus\nencode basicConstraints cA as 0x01:\n\n  eu-eidas[1], eu-eidas[233], icao-csca[248]\n\nicao-csca[248] is Ukraine's CSCA, a sovereign passport root:\n`C=UA, serialNumber=UA-16286441-0001, O=Polygraph combine UKRAINA for\nsecurities production, OU=SCPD PCU, CN=CSCA-UKRAINE`. Its\nbasicConstraints value is `30 06 01 01 01 02 01 00`. Every one of its\nfive extensions is otherwise sound and OpenSSL prints\n`CA:TRUE, pathlen:0` without complaint.\n\nMeasured scope: across all stores, 1,923 certificates encode an explicit\ncA BOOLEAN and exactly 3 encode it as 0x01. Those 3 are precisely the\ncorpus's 3 MalformedExtension refusals, so this defect has one root\ncause and this is it.\n\nCURRENT BEHAVIOUR, which is defensible: the strict DER parser cannot\nread the extension, so `check_anchor_profile` cannot learn whether the\ncertificate claims to be a CA and returns\nAnchorDefect::MalformedExtension rather than guessing. Fail-closed,\nworking as designed.\n\nTHE DECISION TO MAKE: RFC 5280 §4.1 says certificates are DER-encoded,\nso refusing is correct by the letter. But the consequence is that this\nworkspace cannot anchor to Ukraine's passport root while OpenSSL,\nNSS and Microsoft's stack all can, and the information content of the\nextension is not in doubt -- 0x01 is unambiguously TRUE in BER. Options:\n\n  a. Keep refusing. Correct, and documented. Costs one sovereign root.\n  b. Accept any non-zero content octet as TRUE, as BER allows, and\n     record that the certificate is non-conformant. Needs a `der` fork\n     or a hand-rolled basicConstraints reader, which is a real cost.\n  c. Keep refusing but distinguish the defect: a new AnchorDefect\n     variant saying \"non-DER encoding\" rather than \"malformed\", so a\n     caller can tell \"I cannot parse this\" from \"this is BER\". Cheap,\n     and turns an opaque refusal into an actionable one.\n\n(c) looks right and is additive, but AnchorDefect is #[non_exhaustive]\nso even that is a minor-version matter. Decide before 1.0.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T23:22:38.115635157Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T23:22:38.115635157Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-7fo2.1",
+      "depends_on_id": "PKIX-7fo2",
+      "type": "parent-child",
+      "created_at": "2026-11-28T23:22:38.295083186Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
