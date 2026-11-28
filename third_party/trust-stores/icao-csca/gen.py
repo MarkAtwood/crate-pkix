@@ -235,6 +235,17 @@ DEPTH
 Computed per certificate, independent of every other certificate, so a
 refresh cannot shift one certificate's depth by changing another's.
 
+COLUMN FORMATS ARE THE SIBLINGS'
+
+not_before and not_after are Unix seconds, as in every other store
+here. They were OpenSSL date strings when this store was first
+vendored, which was simply a mistake on my part: the other generators
+each say that a reader addresses these columns by name across stores
+and that what they hold has to mean the same thing in every one, and
+this store broke that in the one place it mattered most -- the corpus
+with the widest span of dates, which is exactly what a clock-pinned
+test wants to partition.
+
 DETERMINISM
 
 Output is sorted by SHA-256 over the DER. The publisher's `SET OF`
@@ -252,6 +263,8 @@ USAGE
 """
 
 import argparse
+import calendar
+import datetime
 import hashlib
 import io
 import pathlib
@@ -506,8 +519,8 @@ def build() -> tuple[str, str]:
                     str(index),
                     hashlib.sha256(der).hexdigest(),
                     "0" if root else "1",
-                    field(pem, "-startdate"),
-                    field(pem, "-enddate"),
+                    str(unix_secs(field(pem, "-startdate"))),
+                    str(unix_secs(field(pem, "-enddate"))),
                     sigalg(text),
                     has_policy_mappings(text),
                     policy_oids(text),
@@ -521,6 +534,21 @@ def build() -> tuple[str, str]:
         pem_blocks.append(pem)
 
     return "\n".join(pem_blocks) + "\n", "\n".join(rows) + "\n"
+
+
+def unix_secs(openssl_date: str) -> int:
+    """`Dec 31 23:59:59 2049 GMT` to seconds since the Unix epoch.
+
+    Every other store under this directory records not_before and
+    not_after as Unix seconds, and the generators say that a column
+    addressed by name has to mean the same thing in every store. This
+    one shipped OpenSSL's own date strings in those columns, which broke
+    that for the one store with the widest date range in the set -- so a
+    test partitioning the corpus by a pinned clock, which is what
+    `in-cca` documents the integer form for, could not include it.
+    """
+    dt = datetime.datetime.strptime(openssl_date, "%b %d %H:%M:%S %Y %Z")
+    return calendar.timegm(dt.timetuple())
 
 
 def sigalg(text: str) -> str:
