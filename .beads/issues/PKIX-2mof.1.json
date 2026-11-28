@@ -1,0 +1,24 @@
+{
+  "id": "PKIX-2mof.1",
+  "title": "pkix-truststore: loaders report refused anchors instead of failing the bundle",
+  "description": "12 tests assume the pre-LoadedAnchors contract.\n\nmalformed_nc.rs (5): from_pem_rejects_malformed_nc, _at_first_block, _at_second_block, from_der_rejects_malformed_nc, from_der_iter_reports_index_of_malformed_nc. The fail-closed property on a malformed NameConstraints still holds; the certificate now lands in LoadedAnchors::rejected rather than making the call return Err. Assert it is in rejected, with the right index and an AnchorDefect::MalformedExtension source.\n\nfixtures.rs (6): alpine/debian/fedora _bundle_loads and _bundle_loads_via_file_helper assert exact counts. Debian now loads 144 of 147. Update the counts and additionally assert what was refused, so the fixture documents which real roots cannot be anchors.\n\nsrc/lib.rs line 28 (1): the crate-level doc example destructures the old return type.",
+  "status": "closed",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T17:04:12.974670371Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T17:18:22.392751926Z",
+  "closed_at": "2026-11-28T17:18:22.392751926Z",
+  "close_reason": "All 12 fixed, and five further defects came out of it.\n\nThe bundle counts are now an accounting identity rather than a magic number: blocks == anchors + refusals, with every refusal named by index, subject and defect, and the subject re-read from the bundle with x509-cert rather than taken from the anchor, so the check does not route through the code under test. Debian 147 blocks -\u003e 144 anchors, refusing Go Daddy Class 2 (72), Starfield Class 2 (113) and Chunghwa Telecom ePKI Root (139); Alpine 145 -\u003e 144 and Fedora 146 -\u003e 145, each refusing only Chunghwa Telecom ePKI Root. Every refusal is BasicConstraintsNotCritical; no other defect appears. The index sets were confirmed independently by splitting each bundle per PEM block and asking OpenSSL which print Basic Constraints without the critical marker, and that command is recorded in the file as the oracle.\n\nDebian is three, not the one I measured.\n\nThe malformed-NameConstraints tests assert the fail-open signature two ways -- no anchor with the fixture's subject, and no anchor carrying name_constraints: None, which is the sharper check since both fixtures do carry the extension -- plus exact error equality rather than a matches! wildcard, and a positive assertion about which good blocks survived.\n\nDefects found, beyond tests needing updates:\n\n1. I spliced from_pem's doc comment in half. Inserting partition_anchors, LoadedAnchors and RejectedAnchor put them inside it, so its summary, bundle-shape list, limitations and strictness sections ended up documenting a private fn, and the public from_pem was left documented by the orphaned tail 'feed the DER bytes to from_der_iter'. Comment lines moved back; no code moved.\n2. tests/error_rendering.rs every_variant() never got Error::AnchorRejected, so the Display of both arms and its source() were untested -- the variant a deployer actually reads when their trust store comes up short.\n3. LoadedAnchors' own rustdoc carried my wrong measurement (one of 122, the other 121). No bundle has 122 blocks and Debian refuses three.\n4. from_der's # Errors promised Error::Der where the function returns AnchorRejected { index: None }, and from_der_iter's claimed MalformedAnchor still covers malformed NameConstraints. Both wrong rather than merely stale.\n5. pkix-truststore/README.md still documented Vec\u003cTrustAnchor\u003e returns with an example that no longer type-checks. Nothing include_str!s it, so nothing caught it.",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.1",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T17:04:13.120565907Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

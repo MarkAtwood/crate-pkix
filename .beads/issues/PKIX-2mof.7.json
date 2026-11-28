@@ -1,0 +1,23 @@
+{
+  "id": "PKIX-2mof.7",
+  "title": "No fixture can exercise an AIA repair of an unusable trust anchor",
+  "description": "is_aia_recoverable now admits TrustAnchorRejected for Expired and NotYetValid, on the reasoning already written for NoTrustedPath: the matching anchor is unusable at this time, but a parent fetched for the topmost certificate may chain to a different anchor in the set that is usable. That is what a CA's cross-signed replacement for an expired root looks like, and it is the ordinary case rather than an exotic one.\n\nThe routing is tested -- an_anchor_outside_its_validity_window_reaches_the_chain_build_seam in pkix-chain/tests/aia_chain_build.rs asserts the failure arrives as PathBuild(NoValidPath { last_error: TrustAnchorRejected }) rather than as a bare Path error. The repair is not, because intermediate.der carries no id-ad-caIssuers URI, so there is nothing above the intermediate to fetch and zero fetches is correct.\n\nNeeds a fixture set: two roots, an intermediate carrying an AIA URI for a cross-certificate issued by the second root, and a clock at which only the first root is expired. Then the fetch produces a path to the live root and the chain validates, which is the behaviour this change exists for.",
+  "notes": "Reclassified. The is_aia_recoverable change this bead described was tried and reverted -- see the note on PKIX-2mof.3 for the measured cost. So this is no longer a missing test for shipped behaviour; it is the prerequisite for revisiting the decision at all.\n\nBefore admitting TrustAnchorRejected again, the fixture set has to exist and the repair has to be shown working: two roots with different DNs, an intermediate carrying an id-ad-caIssuers URI for a cross-certificate issued by the second root, and a clock at which only the first is valid. Without that, the change costs the directness of every expired-root diagnosis and buys nothing demonstrable.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T17:14:27.93746651Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T17:18:21.048143602Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.7",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T17:14:28.080960201Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

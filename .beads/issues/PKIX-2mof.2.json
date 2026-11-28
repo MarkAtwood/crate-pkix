@@ -1,0 +1,24 @@
+{
+  "id": "PKIX-2mof.2",
+  "title": "Delete the tests of the lenient anchor constructor the decision removed",
+  "description": "Three tests exist only to pin down behaviour that is now gone:\n\npkix-path/tests/anchor_nc.rs: from_cert_malformed_nc_gives_none and the_infallible_constructor_keeps_a_non_conformant_subtree both test the infallible From\u003c\u0026Certificate\u003e and the lenient find_cert_ext, which are deleted. Rewrite each to assert the refusal rather than deleting the case, so the file still records what a malformed or non-conformant NameConstraints does.\n\npkix-truststore-system/tests/discovery.rs: the_lenient_loader_agrees_with_the_strict_one_on_this_hosts_bundle asserts nothing is skipped. On this host one root is now skipped, which is the decision working. The two loaders no longer agree by construction, so the test needs a new claim or no claim.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T17:04:13.317644549Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T17:15:03.131471027Z",
+  "closed_at": "2026-11-28T17:15:03.131471027Z",
+  "close_reason": "Both anchor_nc.rs tests rewritten to assert the refusal and its exact defect rather than deleted, so the inputs they were built around still have a recorded answer: an unparseable NameConstraints and a non-conformant subtree both give TrustAnchorRejected { MalformedExtension }, through from_cert, from_cert_ref and try_from alike. from_cert_ref had no coverage in that file at all before. A module-level test enumeration that had rotted twice -- it listed 5 of 11 tests, two under names not present in the file, and carried a mangled expect() fragment inside the prose -- was deleted rather than repaired.\n\ndiscovery.rs kept its comparison and asserts the relation that is now true: the lenient loader's skip count equals the strict loader's rejected count, which is the testable form of 'every difference is a reported refusal'. A subset relation would have held even if the per-entry split silently dropped ten roots, and that risk -- a root missing from a trust store -- is the one thing this crate most needs checked. No number appears in the assertion, so it stays host-independent. Measured live on this host: 121 anchors from both loaders, skipped = 1, rejected = index 100, BasicConstraintsNotCritical.\n\nThe strict-loader-failed branch was also wrong and was rewritten. It asserted skipped \u003e 0 because 'the strict loader rejects the whole file over one bad entry', which the LoadedAnchors change makes untrue, and which was never true in general: a bundle holding a non-CERTIFICATE PEM block makes the strict loader return Error::Pem while the lenient scanner never sees the block and skips nothing. It now asserts the claim worth making there, that a bundle load must never fail wholesale over one root that cannot be an anchor.",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.2",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T17:04:13.468564173Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
