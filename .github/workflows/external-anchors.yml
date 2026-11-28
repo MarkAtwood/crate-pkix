@@ -199,6 +199,7 @@ jobs:
           - dod
           - eca
           - eu-eidas
+          - icao-csca
           - in-cca
           - jp-gpki
           - kr-npki
