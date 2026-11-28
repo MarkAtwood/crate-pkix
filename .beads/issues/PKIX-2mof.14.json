@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-2mof.14",
+  "title": "One shared policy-OID derivation across the vendored trust stores",
+  "description": "Four different implementations of the policy-OID scan grew across eleven generators, carrying two distinct defects between them, and committed data was wrong in both directions.\n\nThe bogus zero: Policy:\\s*([0-9.]+) also matches OpenSSL's rendering of policyConstraints as 'Require Explicit Policy:0', capturing the integer as a policy OID. eu-eidas had 12 such rows and on 4 of them policy_oids was only 0 -- a certificate asserting no policies recorded as asserting one. It lands hardest on certificates that constrain policy processing, exactly the set whose real policies matter most. The same bug put a bogus 0 on 36 of 70 rows in the FPKI corpus.\n\nThe dropped anyPolicy: OpenSSL prints it by name as 'Policy: X509v3 Any Policy' rather than as 2.5.29.32.0, so a dotted-OID scan drops it to an empty column, indistinguishable from a certificate that asserts nothing. matter-paa had 74 of 74 empty.\n\nBetween the eleven stores, three had defect 1 only, four had defect 2 only, three had both, and one had neither -- which is the real lesson: a derivation duplicated per store drifts per store, and a cross-store test would then compare stores that disagree for reasons that are not the data.\n\nthird_party/trust-stores/tsvcommon.py now holds the single implementation: both patterns line-anchored, anyPolicy mapped to its OID, and an empty result meaning the certificate asserts no policies. It also holds COLUMNS, the uniform TSV prefix a store may append to but not reorder. Importing it under python3 -I needs an explicit sys.path insertion, because isolated mode drops the script's own directory.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T18:31:18.992339047Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T18:31:18.992339047Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.14",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T18:31:19.144057112Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

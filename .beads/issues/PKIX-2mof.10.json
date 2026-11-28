@@ -1,0 +1,23 @@
+{
+  "id": "PKIX-2mof.10",
+  "title": "Exercise RFC 5280 policy processing against the real Federal PKI",
+  "description": "PKITS proves the policy machinery against vectors built to exercise it. Nothing proves it against certificates real CAs issued and real relying parties validate, because the public web PKI barely uses the machinery: browser roots are self-signed, assert one or two EKUs, and mostly carry no certificatePolicies at all.\n\nVendored pkix-path/tests/fixtures/fpki/ -- 70 CA certificates reached by following Subject Information Access caRepository URIs from Common Policy G2 to depth 2, which is the bound that keeps a cross-certified mesh from becoming an open-ended web crawl. 13 at depth 1, 57 at depth 2, every one of the 57 pairing to a depth-1 issuer. 32 of the 70 carry policyMappings; all 13 at depth 1 carry certificatePolicies, policyConstraints and inhibitAnyPolicy. Federal Bridge CA G4 and G5 issued 23 of the depth-2 certificates, and cross-certification is exactly where policy mapping happens.\n\ngen.py has a --check mode so the drift job and the generator cannot disagree about where the data comes from, per the reasoning already recorded in .github/workflows/external-anchors.yml. Output is sorted by (depth, SHA-256) so an unchanged FPKI regenerates byte-identically.\n\nThe TSV carries not_before, not_after and sigalg because a vendored corpus of real certificates expires: a test validating against the system clock would start failing on a date nobody chose. 68 of 70 are in window today, 2 expired, all RSA with SHA-256 or SHA-384.",
+  "notes": "Two findings, one of them mine.\n\nMy generator's policy OID regex, Policy:\\s*([0-9.]+), also matched OpenSSL's rendering of policyConstraints as 'Require Explicit Policy:0', so a bare 0 landed in policy_oids on 36 of the 70 rows -- and it bit hardest on exactly the certificates whose policies matter most, since all 13 depth-1 CAs assert policyConstraints. Found independently by two agents. Fixed by requiring a dot, with anyPolicy handled separately because OpenSSL prints it by name rather than as 2.5.29.32.0, so matching dotted OIDs alone would have dropped the one policy whose presence changes how 6.1.3(d) intersects.\n\nI briefed requirement 5 backwards and was corrected. I asked for the mapped-to OID to be the one that validates. Under RFC 5280 6.1.4(b) a policyMappings extension sets the expected_policy_set of the node whose valid_policy is the issuerDomainPolicy, leaving that node's valid_policy alone; 6.1.5(g)(iii)(1) then builds valid_policy_node_set from the depth-1 nodes and deletes those outside user-initial-policy-set. So the OID a relying party supplies lives in the anchor's policy domain: the issuer-domain OID validates and the mapped-to OID fails. That is PKITS 4.10.1 subparts 1 and 2, which pkix-path already encodes. Asserting what I asked for would have required pkix-path to be wrong.\n\nResults: all 68 in-window FPKI paths validate under RFC 5280 defaults, and the defaults are not trivial here -- all 13 depth-1 CAs carry requireExplicitPolicy:0 and critical inhibitAnyPolicy:0, so explicit_policy hits 0 at depth 1 and every path must finish 6.1.5 with a non-empty tree of specific OIDs. Mapping tested over CertiPath Bridge CA G3 under Federal Bridge CA G5 with the real mapping 2.16.840.1.101.3.2.1.3.6 -\u003e .3, chosen because the subordinate asserts .3 and not .6, so the inhibit test cannot pass for the wrong reason.\n\nOne corpus fact, not a defect: index 17, U.S. Department of State PIV CA2, names the depth-1 State AD Root CA as issuer but its authorityKeyIdentifier does not match that certificate's subjectKeyIdentifier -- the signing key was retired and only the current one is published. OpenSSL rejects the pair too. It has no path to the anchor through this corpus, and it got its own test asserting SignatureInvalid rather than being hidden.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T17:41:51.170062963Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T18:03:29.425574218Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.10",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T17:41:51.337442626Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

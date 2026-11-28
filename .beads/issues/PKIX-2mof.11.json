@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-2mof.11",
+  "title": "Vendor the specialized trust stores: government, sectoral and bridge PKIs",
+  "description": "The four browser root programs plus FPKI cover the public web PKI and one government PKI. They do not cover the stores that exercise shapes the web PKI does not: qualified timestamping and qualified certificates under eIDAS, device attestation under Matter, document signing under AATL, and the national PKIs.\n\nI pushed back on these once on bad grounds. The evidence was one 403 on a DoD URL I guessed and an assertion about the EU trusted-list format I never verified. Both were wrong. The EU list of trusted lists holds 150 certificates itself and points at 43 member-state lists, every one a standard ETSI TS 119 612 document -- Austria's is 502 KB with 100 TSPService entries and 111 certificates, service types PKC, Q, QC, QTST and TSA. And the FPKI work had already taught the lesson: my guessed FPKI URL 403'd too, and the real path was in the certificate's own Subject Information Access extension. A 404 or 403 on a guessed path is evidence about the guess, not about the publisher.\n\nArchitecture, following the x509-limbo precedent: third_party/trust-stores/\u003cpublisher\u003e/ holds a vendored corpus plus a gen.py with a --check mode, output sorted deterministically so an unchanged store regenerates byte-identically. Tests read from there and print a SKIP naming the missing path when the corpus is absent, so a published crate does not carry megabytes of fixtures. The drift job runs each generator's --check, per the reasoning already in .github/workflows/external-anchors.yml.\n\nGenuine unavailability is a finding and must come with evidence -- authentication required, terms acceptance required, published only as human-readable HTML -- not an inference from a failed guess.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T17:46:41.923236392Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T17:46:41.923236392Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.11",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T17:46:42.072120426Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
