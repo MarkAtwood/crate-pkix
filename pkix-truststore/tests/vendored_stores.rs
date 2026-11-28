@@ -62,6 +62,7 @@ const STORES: &[(&str, usize)] = &[
     ("jp-gpki", 55),
     ("kr-npki", 11),
     ("matter-paa", 74),
+    ("ru-national", 8),
     ("tr-kamusm", 42),
 ];
 

@@ -204,6 +204,7 @@ jobs:
           - jp-gpki
           - kr-npki
           - matter-paa
+          - ru-national
           - tr-kamusm
     steps:
       - uses: actions/checkout@v4
