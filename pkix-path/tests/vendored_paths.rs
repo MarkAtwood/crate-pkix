@@ -275,18 +275,35 @@ struct Outcome {
     /// the correct answer, so a large number here is expected in a corpus
     /// full of same-named roots.
     pairs_rejected: usize,
-    /// Pairs that returned `NoTrustedPath`: the validator did not reach a
-    /// signature check against this candidate at all.
+    /// Pairs that returned `NoTrustedPath`.
     ///
-    /// Partially explained and deliberately not over-claimed. For
-    /// `icao-csca`, 991 of the candidate pairs have a leaf
-    /// `authorityKeyIdentifier` that differs from the candidate's
-    /// `subjectKeyIdentifier`, so excluding them before any signature work
-    /// is both correct and cheap. But the bucket holds 1071, so roughly a
-    /// hundred pairs with a *matching* key identifier and overlapping
-    /// validity windows also land here rather than attempting the
-    /// signature. Why is not established; see PKIX-7fo2.9. Pinning the
-    /// number keeps that gap visible instead of letting it drift.
+    /// Fully accounted for, and the account is worth reading because an
+    /// earlier version of this comment got it wrong. These are **not**
+    /// pairs where no signature was attempted, and no key-identifier
+    /// filter is involved — `validate_path` has none, selecting anchors on
+    /// name and validity window alone. The signature *is* attempted and
+    /// the error is then deliberately reclassified: for a self-issued top
+    /// certificate whose key differs from the anchor's, `validate_path`
+    /// reads a failure at the top index as an RFC 5280 §3.2 name
+    /// collision — "this anchor simply is not the issuer" — and keeps
+    /// `NoTrustedPath` instead of reporting `SignatureInvalid`.
+    ///
+    /// For `icao-csca`, all 1071 are that: 1047 whose subject and issuer
+    /// DER are byte-equal, and 24 more that are self-issued only under
+    /// RFC 5280 §7.1, because China's CSCA encodes four of its five name
+    /// attributes as `UTF8String` in the issuer field and
+    /// `PrintableString` in the subject field. Those 24 looked unexplained
+    /// only because this test's own notion of "self-issued" is a byte
+    /// comparison while `validate_path`'s is §7.1. See
+    /// `pkix-path/tests/names_match_mixed_string_types.rs`, which exists
+    /// because of them.
+    ///
+    /// One consequence for the two columns above: the reclassification
+    /// also swallows `SignatureNotVerified`, so for a self-issued leaf an
+    /// unevaluable signature lands here rather than in `pairs_unevaluable`.
+    /// Those columns therefore mean "evaluated, and not reclassified",
+    /// which is why `icao-csca` shows a smaller `unevaluable` than its
+    /// SHA-1 population would suggest.
     pairs_no_path: usize,
     /// Certificates for which exactly one *distinct candidate key*
     /// verified.
