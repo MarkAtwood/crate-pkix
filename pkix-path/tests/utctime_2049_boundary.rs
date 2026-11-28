@@ -62,6 +62,24 @@ const SWISS_NOT_AFTER: u64 = 2_525_340_137;
 /// 2020-01-09T11:12:26Z. Oracle: `date -u -d '2020-01-09 11:12:26' +%s`.
 const SWISS_NOT_BEFORE: u64 = 1_578_568_346;
 
+/// The same instant as [`NOT_AFTER`], encoded on the wrong side of the MUST.
+///
+/// `C=US, ST=CA, L=Santa Clara, O=Intel Corporation,
+/// CN=Intel SGX Attestation Report Signing CA`, from the vendored
+/// `third_party/trust-stores/attest-tee/`. SHA-256 of the DER:
+/// `7b42e41ec43b91db834a065de4f98a13c44d695570e839cfa8921e584e40735d`.
+///
+/// Its `notAfter` is 2049-12-31T23:59:59Z — the identical second the Intel
+/// SGX Root CA above encodes as `UTCTime 491231235959Z` — written instead
+/// as `GeneralizedTime 20491231235959Z`. RFC 5280 §4.1.2.5 says a date
+/// through 2049 MUST be `UTCTime`, so this is the same company, the same
+/// field and the same instant, one certificate on each side of a MUST.
+const SGX_ATTESTATION_DER: &[u8] = include_bytes!("fixtures/intel-sgx-attestation-root.der");
+
+/// 2016-11-14T15:37:31Z, the attestation root's `notBefore`.
+/// Oracle: `date -u -d '2016-11-14 15:37:31' +%s`.
+const ATTESTATION_NOT_BEFORE: u64 = 1_479_137_851;
+
 /// 2018-05-21T10:45:10Z, the fixture's `notBefore`.
 const NOT_BEFORE: u64 = 1_526_899_510;
 
@@ -276,5 +294,66 @@ fn the_two_fixtures_bracket_the_boundary_with_different_encodings() {
             .windows(generalized.len())
             .any(|w| w == generalized),
         "the Swiss fixture should carry a GeneralizedTime notAfter"
+    );
+}
+
+/// A `GeneralizedTime` holding a date through 2049 — which §4.1.2.5 forbids
+/// — decodes to the same instant as the conformant `UTCTime` for it.
+///
+/// This is the pair the file is named for, and it is one vendor's doing:
+/// Intel's SGX root writes 2049-12-31T23:59:59Z as `UTCTime
+/// 491231235959Z` and Intel's SGX attestation root writes the same second
+/// as `GeneralizedTime 20491231235959Z`. The second encoding violates the
+/// MUST; both must still mean the same moment, and a validator that
+/// accepts only `UTCTime` below 2050 cannot use Intel's attestation root
+/// at all.
+///
+/// Would catch a decoder that routes on the year to pick a time type
+/// rather than on the tag actually present, and one that silently drops a
+/// `GeneralizedTime` it considers misplaced. Asserted as equality between
+/// the two decoded values rather than against a literal, so the claim is
+/// that the encodings agree — which is the part that matters.
+#[test]
+fn a_misplaced_generalizedtime_at_2049_decodes_to_the_same_instant_as_the_utctime() {
+    let utctime_root = anchor();
+    let generalized = TrustAnchor::from_cert(
+        Certificate::from_der(SGX_ATTESTATION_DER)
+            .expect("the attestation root fixture should be a valid certificate"),
+    )
+    .expect("Intel SGX Attestation Report Signing CA should be a usable anchor");
+
+    assert_eq!(
+        generalized.validity_unix,
+        (ATTESTATION_NOT_BEFORE, NOT_AFTER),
+        "the attestation root runs 2016-11-14T15:37:31Z .. 2049-12-31T23:59:59Z"
+    );
+    assert_eq!(
+        generalized.validity_unix.1, utctime_root.validity_unix.1,
+        "the two Intel roots name the same notAfter second and must decode \
+         to the same value despite differing in time encoding"
+    );
+}
+
+/// The two Intel fixtures really do differ in encoding, not merely in
+/// content.
+///
+/// The premise guard for the test above: if a refresh replaced either with
+/// a certificate using the other's time type, that test would compare two
+/// identically-encoded values and pass while proving nothing.
+#[test]
+fn the_two_intel_roots_encode_one_instant_with_two_different_time_types() {
+    let utctime = b"\x17\x0d491231235959Z";
+    let generalized = b"\x18\x0f20491231235959Z";
+
+    assert!(
+        SGX_ROOT_DER.windows(utctime.len()).any(|w| w == utctime),
+        "the SGX root should carry notAfter as UTCTime 491231235959Z"
+    );
+    assert!(
+        SGX_ATTESTATION_DER
+            .windows(generalized.len())
+            .any(|w| w == generalized),
+        "the attestation root should carry notAfter as GeneralizedTime \
+         20491231235959Z, the non-conformant spelling of the same instant"
     );
 }

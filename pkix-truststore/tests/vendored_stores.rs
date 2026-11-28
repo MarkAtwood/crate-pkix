@@ -53,6 +53,11 @@ use sha2::{Digest as _, Sha256};
 const STORES: &[(&str, usize)] = &[
     ("adobe-aatl", 314),
     ("af-national", 12),
+    ("android-attest", 2),
+    ("apple-attest", 3),
+    ("attest-tee", 15),
+    ("caliptra-dice", 9),
+    ("tpm-ek-roots", 154),
     ("br-icpbrasil", 186),
     ("ch-admin", 14),
     ("cn-sm2", 133),
@@ -274,6 +279,21 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "br-icpbrasil",
         "f5dba49351500b1b",
         AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "caliptra-dice",
+        "0268cbe0ec38943a",
+        AnchorDefect::UnhandledCriticalExtension,
+    ),
+    (
+        "caliptra-dice",
+        "02c187de416196dd",
+        AnchorDefect::UnhandledCriticalExtension,
+    ),
+    (
+        "caliptra-dice",
+        "b160385b718f4973",
+        AnchorDefect::UnhandledCriticalExtension,
     ),
     (
         "cn-sm2",

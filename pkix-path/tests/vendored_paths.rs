@@ -101,8 +101,12 @@ type Row = (
 type Measured = (String, usize, usize, usize, usize, usize, usize, usize);
 
 const EXPECTED: &[Row] = &[
-    ("adobe-aatl", 80, 69, 9, 0, 2, 67, 2),
+    ("af-national", 2, 0, 0, 0, 2, 0, 0),
+    ("android-attest", 0, 0, 0, 0, 0, 0, 0),
+    ("apple-attest", 0, 0, 0, 0, 0, 0, 0),
+    ("attest-tee", 9, 9, 0, 0, 0, 9, 0),
     ("br-icpbrasil", 179, 176, 3, 0, 0, 176, 0),
+    ("caliptra-dice", 2, 0, 0, 2, 0, 0, 0),
     ("ch-admin", 9, 9, 0, 0, 0, 9, 0),
     ("cn-sm2", 93, 67, 20, 6, 0, 64, 3),
     ("codesign-apple", 20, 20, 0, 0, 0, 20, 0),
@@ -117,9 +121,10 @@ const EXPECTED: &[Row] = &[
     ("kr-npki", 6, 6, 0, 0, 0, 6, 0),
     ("matter-paa", 2, 0, 0, 0, 2, 0, 0),
     ("ru-national", 9, 1, 0, 0, 8, 1, 0),
+    ("tpm-ek-roots", 136, 136, 0, 0, 0, 136, 0),
     ("tr-kamusm", 30, 24, 6, 0, 0, 23, 1),
     ("uefi-secureboot", 10, 10, 0, 0, 0, 10, 0),
-    ("af-national", 2, 0, 0, 0, 2, 0, 0),
+    ("adobe-aatl", 80, 69, 9, 0, 2, 67, 2),
 ];
 
 fn corpus_root() -> PathBuf {
