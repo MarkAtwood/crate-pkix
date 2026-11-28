@@ -1,0 +1,5 @@
+index	sha256	depth	not_before	not_after	sigalg	policy_mappings	policy_oids	subject	issuer
+0	2aca8fea5d3ce48b01cc77076293c280e6c23ffe44034757ee7833ca9f45d633	0	1744095583	2059455583	ecdsa-with-SHA384	no		O = sigstore.dev, CN = sigstore-tsa-selfsigned	O = sigstore.dev, CN = sigstore-tsa-selfsigned
+1	3ba7b6cc4e95469d4d334b49cb257ad8537076fa84b0ca87ff4ecfe6a54680c1	0	1633615019	1948975018	ecdsa-with-SHA384	no		O = sigstore.dev, CN = sigstore	O = sigstore.dev, CN = sigstore
+2	15d795348226b4649f750f5802592c393bee7cc53c3b86982175b7ad087efe47	1	1649880375	1948975018	ecdsa-with-SHA384	no		O = sigstore.dev, CN = sigstore-intermediate	O = sigstore.dev, CN = sigstore
+3	85f927bc07ab62cac3b44356c10efc81b2c6883fda7ab9e6d870d9d13acd05b7	1	1744095583	2059455583	ecdsa-with-SHA384	no		O = sigstore.dev, CN = sigstore-tsa	O = sigstore.dev, CN = sigstore-tsa-selfsigned
