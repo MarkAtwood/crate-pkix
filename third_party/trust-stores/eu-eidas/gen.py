@@ -80,7 +80,7 @@ import sys
 # text output has to mean the same thing in every one of them. Isolated
 # mode drops this script's own directory from sys.path, hence the parent.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from tsvcommon import COLUMNS, has_policy_mappings, policy_oids
+from tsvcommon import COLUMNS, has_policy_mappings, policy_oids_from_der
 
 HERE = pathlib.Path(__file__).resolve().parent
 LOTL = "https://ec.europa.eu/tools/lotl/eu-lotl.xml"
@@ -195,7 +195,7 @@ def describe(der: bytes) -> dict | None:
         "not_after": stamps[1],
         "sigalg": sigalg.group(1) if sigalg else "",
         "mappings": has_policy_mappings(t),
-        "policies": policy_oids(t),
+        "policies": policy_oids_from_der(der),
         "subject": " ".join(subj.decode("utf-8", "replace").partition("=")[2].split()),
         "issuer": " ".join(issu.decode("utf-8", "replace").partition("=")[2].split()),
     }

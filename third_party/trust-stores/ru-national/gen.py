@@ -217,17 +217,21 @@ PROFILE NONCONFORMANCE TO EXPECT
   - certificatePolicies that OpenSSL prints by name, not by OID. Every
     GOST root here asserts the CryptoPro signing-tool classes --
     `Policy: Class of Signing Tool KC1`, KC2, KC3, KB1, KB2 -- which
-    live under 1.2.643.100.113.* and which OpenSSL renders as those
-    English names rather than as dotted OIDs. The shared
-    `policy_oids()` in `tsvcommon.py` matches a dotted OID or
-    `anyPolicy` by name, by design and after two fixed defects, so
-    those five policies do not reach the `policy_oids` column; what
-    reaches it is 2.5.29.32.0, because these certificates also assert
-    anyPolicy. The column is therefore correct about what it claims to
-    measure and silent about the rest, which is the right failure
-    mode. It is not patched around locally: a store that wanted those
-    OIDs would have to say so in `tsvcommon.py`, where every store
-    would get the same answer.
+    live under 1.2.643.100.113.1 through .5 and which OpenSSL renders
+    as those English names rather than as dotted OIDs.
+
+    This store is why `tsvcommon.policy_oids_from_der()` exists. The
+    older `policy_oids()` scrapes `openssl x509 -text`, and a text
+    scrape cannot represent an OID OpenSSL has a name for: which OIDs
+    those are is a property of the OpenSSL build rather than of the
+    certificate. It knew one name, `anyPolicy`, which made its silence
+    look like completeness. Thirty policy assertions were dropped here,
+    and two eIDAS certificates were reporting no policies at all while
+    asserting 1.3.6.1.5.5.7.2.1.
+
+    The DER reader has no name table. `policy_oids()` now raises on any
+    `Policy:` line that is neither a dotted OID nor anyPolicy, so no
+    store can drop one silently again.
   - anyPolicy in a root alongside five specific policies. Asserting
     2.5.29.32.0 and named policies together makes RFC 5280 §6.1.3(d)
     policy-set intersection trivially permissive from the anchor down.
@@ -382,7 +386,7 @@ import urllib.request
 # text output has to mean the same thing in every one of them. Isolated
 # mode drops this script's own directory from sys.path, hence the parent.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from tsvcommon import COLUMNS, has_policy_mappings, policy_oids
+from tsvcommon import COLUMNS, has_policy_mappings, policy_oids_from_der
 
 HERE = pathlib.Path(__file__).resolve().parent
 STORE = "ru-national"
@@ -703,7 +707,7 @@ def gather() -> tuple[dict[str, dict], list[tuple[str, str]]]:
             "subject": field(der, "-subject"),
             "issuer": field(der, "-issuer"),
             "mappings": has_policy_mappings(t),
-            "policies": policy_oids(t),
+            "policies": policy_oids_from_der(der),
             "not_before": not_before,
             "not_after": not_after,
             "sigalg": " ".join(sigalg.group(1).split()) if sigalg else "",
