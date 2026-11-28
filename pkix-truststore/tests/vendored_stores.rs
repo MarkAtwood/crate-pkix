@@ -52,8 +52,14 @@ use sha2::{Digest as _, Sha256};
 /// generators retry.
 const STORES: &[(&str, usize)] = &[
     ("adobe-aatl", 314),
+    ("af-national", 12),
     ("br-icpbrasil", 186),
     ("ch-admin", 14),
+    ("cn-sm2", 133),
+    ("codesign-apple", 24),
+    ("codesign-microsoft", 306),
+    ("codesign-sigstore", 4),
+    ("uefi-secureboot", 13),
     ("dod", 49),
     ("eca", 10),
     ("eu-eidas", 510),
@@ -220,6 +226,11 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         AnchorDefect::BasicConstraintsNotCritical,
     ),
     (
+        "af-national",
+        "9d5e86cb79b40537",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
         "br-icpbrasil",
         "12764307145d35b9",
         AnchorDefect::BasicConstraintsNotCritical,
@@ -263,6 +274,201 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "br-icpbrasil",
         "f5dba49351500b1b",
         AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "2c413b05b89ec4ed",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "3bffef10f54c62cb",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "5fc09a7db2b91e87",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "71661cce75ab00b9",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "7cd797792af20611",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "93e65ec762f055dc",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "9c28d3847414bfff",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "d9b74371966ad47a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "cn-sm2",
+        "f0f343bdd1e810eb",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "0771920c8cb874d5",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "08297a4047dba236",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "12d480c1a3c66478",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "1465fa205397b876",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "1a2512cda6744abe",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "507941c74460a0b4",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "6ccfd302fc44bf45",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "6ed99f7d1b562e46",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "74cb3a4ea791afb0",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "7600295eefe85b9e",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "7d8ce822222b90c0",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "83ce3c1229688a59",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "894ce6ddb012cb3f",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "92a9d9833fe1944d",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "93e65ec762f055dc",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "a1b2dbeb64e706c6",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "a1f05ccb80c2d710",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "a53125188d2110aa",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "ac1fae74b4e97106",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "ae4457b40d9eda96",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "b644d955fff29b74",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "c0a6f4dc63a24bfd",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "c3846bf24b9e93ca",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "c766a9bef2d4071c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "d41d829e8c165982",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-microsoft",
+        "e7685634efacf69a",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "eb04cf5eb1f39afa",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "f38406e540d7a9d9",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "codesign-microsoft",
+        "fd7cca48b7452134",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "codesign-sigstore",
+        "85f927bc07ab62ca",
+        AnchorDefect::BasicConstraintsMissing,
     ),
     (
         "eu-eidas",
@@ -605,6 +811,8 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "f999dd7ac45a6eb9",
         AnchorDefect::BasicConstraintsNotCritical,
     ),
+    ("uefi-secureboot", "2f569e8edaf9657d", AnchorDefect::NotCa),
+    ("uefi-secureboot", "cf6be0bd80cecae4", AnchorDefect::NotCa),
 ];
 
 fn corpus_root() -> PathBuf {

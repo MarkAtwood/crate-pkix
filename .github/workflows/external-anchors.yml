@@ -194,8 +194,14 @@ jobs:
           # unwanted, remove this one line and the store simply stops being
           # watched.
           - adobe-aatl
+          - af-national
           - br-icpbrasil
           - ch-admin
+          - cn-sm2
+          - codesign-apple
+          - codesign-microsoft
+          - codesign-sigstore
+          - uefi-secureboot
           - dod
           - eca
           - eu-eidas
