@@ -175,6 +175,14 @@ import urllib.error
 import urllib.request
 import zipfile
 
+# Shared with the other stores under this directory: a reader addresses
+# these columns by name across stores, so what is derived from OpenSSL's
+# text output has to mean the same thing in every one of them. Isolated
+# mode drops this script's own directory from sys.path, hence the parent.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from tsvcommon import has_policy_mappings, policy_oids
+
+
 HERE = pathlib.Path(__file__).resolve().parent
 STORE = "br-icpbrasil"
 ZIP_URL = "https://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactado.zip"
@@ -256,25 +264,6 @@ def pem_to_der(blob: bytes) -> bytes:
         raise RuntimeError("neither DER nor PEM")
     return base64.b64decode("".join(m.group(1).split()))
 
-
-ANY_POLICY = "2.5.29.32.0"
-
-
-def policy_oids(t: str) -> str:
-    """The certificatePolicies OIDs, with anyPolicy spelled as its OID.
-
-    OpenSSL's -text prints the anyPolicy OID by name ("Policy: X509v3 Any
-    Policy"), so a bare [0-9.]+ scan silently drops it and leaves the column
-    empty -- indistinguishable from a certificate carrying no
-    certificatePolicies at all. anyPolicy is load-bearing: RFC 5280
-    6.1.3(d)(2) treats it as matching every policy in the initial set, and
-    6.1.4 propagates it down. An empty policy_oids must therefore mean "no
-    certificatePolicies" and never "anyPolicy".
-    """
-    found = set()
-    for m in re.findall(r"Policy:\s*(X509v3 Any Policy|[0-9.]+)", t):
-        found.add(ANY_POLICY if m.startswith("X509v3") else m)
-    return ";".join(sorted(found))
 
 
 def to_pem(der: bytes) -> str:
@@ -363,7 +352,7 @@ def collect() -> list[dict]:
                 "issuer": field(der, "-issuer"),
                 "subject_hash": name_hash(der, "-subject_hash"),
                 "issuer_hash": name_hash(der, "-issuer_hash"),
-                "mappings": "yes" if "X509v3 Policy Mappings" in t else "no",
+                "mappings": has_policy_mappings(t),
                 "policies": policy_oids(t),
                 "not_before": not_before,
                 "not_after": not_after,
