@@ -1,8 +1,18 @@
 # Watches external publishers for trust-anchor rotation.
 #
-# One job per publisher. These are the artifacts this workspace ships as data
-# and therefore snapshots: IANA's DNSSEC root anchors, and Google's CT
-# log-list signing key.
+# One job per publisher, in two groups that fail for different reasons.
+#
+# The first group is data this workspace *ships*: IANA's DNSSEC root anchors
+# and Google's CT log-list signing key are compiled into crates, so drift
+# there means a published crate is stale and the fix ends in a release.
+#
+# The second group is the vendored trust stores under
+# `third_party/trust-stores/`, which no crate packages (see the header of
+# `pkix-truststore/tests/vendored_stores.rs`). Drift there means the corpus
+# a test measures against is no longer what its publisher serves. The fix is
+# a data refresh and a commit; nothing is released, and no consumer is
+# affected. The two groups are in one workflow because both watch a clock
+# rather than a diff, not because a failure means the same thing.
 #
 # Tracks PKIX-4bxy.
 #
@@ -57,6 +67,9 @@ on:
     paths:
       - "pkix-dnssec-anchor/**"
       - "pkix-ct-google/**"
+      - "third_party/trust-stores/**"
+      - "pkix-path/tests/fixtures/fpki/**"
+      - "pkix-truststore/tests/fixtures/**"
 
 concurrency:
   group: external-anchors-${{ github.workflow }}-${{ github.ref }}
@@ -152,5 +165,184 @@ jobs:
           publishes the key and the list together, so a rotation leaves them
           consistent. It means a bad, stale, or tampered fetch. Investigate
           before regenerating.
+          EOF
+          exit 1
+
+  vendored-trust-stores:
+    name: "vendored store matches its publisher: ${{ matrix.store }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Drift here is a data refresh nobody is waiting on, so a red run on
+      # the first of the month is the wrong notification: it is seen by
+      # whoever happens to look at the Actions tab. An issue is addressed to
+      # a person and survives until someone closes it.
+      issues: write
+    strategy:
+      # One publisher per job, and one publisher's outage must not hide
+      # another's rotation. With fail-fast the first national trust list to
+      # go down would cancel the other ten, which is the opposite of what
+      # this job is for.
+      fail-fast: false
+      matrix:
+        store:
+          # adobe-aatl is included like the rest: the corpus is committed
+          # and tested, so letting it rot unwatched would be the worse
+          # choice. Note that this does mean a scheduled monthly fetch of
+          # a publication point Adobe documents nowhere; if that posture is
+          # unwanted, remove this one line and the store simply stops being
+          # watched.
+          - adobe-aatl
+          - br-icpbrasil
+          - ch-admin
+          - dod
+          - eca
+          - eu-eidas
+          - in-cca
+          - jp-gpki
+          - kr-npki
+          - matter-paa
+          - tr-kamusm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show what is committed
+        run: |
+          d=third_party/trust-stores/${{ matrix.store }}
+          echo "committed: $(grep -c 'BEGIN CERTIFICATE' \
+            "$d/${{ matrix.store }}-cas.pem") certificates"
+
+      - name: Check for drift against the publisher
+        id: check
+        # Captured rather than streamed, because the body of the issue
+        # below has to say what actually differed. `continue-on-error` so
+        # the issue gets filed; the job is failed explicitly at the end.
+        continue-on-error: true
+        run: |
+          set +e
+          python3 -I "third_party/trust-stores/${{ matrix.store }}/gen.py" \
+            --check >check.log 2>&1
+          code=$?
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          cat check.log
+          exit 0
+
+      - name: Raise or update an issue
+        # Not on pull_request: a failing check is already visible there, and
+        # a fork's token cannot write issues. Scheduled and dispatched runs
+        # are the ones with nobody watching.
+        if: steps.check.outputs.code != '0' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STORE: ${{ matrix.store }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="trust store drift: $STORE"
+
+          # The label is created idempotently: `gh issue create --label`
+          # fails outright on a label that does not exist, and a first run
+          # in a fresh fork would otherwise file nothing.
+          gh label create trust-store-drift \
+            --description "A vendored trust store no longer matches its publisher" \
+            --color FBCA04 2>/dev/null || true
+
+          {
+            echo "\`third_party/trust-stores/$STORE\` no longer matches what its"
+            echo "publisher serves."
+            echo
+            echo "**Decide which of these it is before refreshing. They look"
+            echo "identical in the diff.**"
+            echo
+            echo "1. The publisher rotated, added or retired a CA. Real:"
+            echo
+            echo "   \`\`\`sh"
+            echo "   python3 -I third_party/trust-stores/$STORE/gen.py"
+            echo "   cargo test -p pkix-truststore --test vendored_stores"
+            echo "   \`\`\`"
+            echo
+            echo "   That test pins every refused certificate by fingerprint, so it"
+            echo "   fails and names any certificate whose profile verdict changed."
+            echo "   Read those before committing: a newly refused national root is"
+            echo "   the finding, not an inconvenience. Nothing is released -- no"
+            echo "   crate packages this directory."
+            echo
+            echo "2. A fetch failed and the corpus came back short. **Not drift.**"
+            echo "   The generators retry with backoff, which covers a blip but not"
+            echo "   an outage. For \`eu-eidas\`, \`fetch-status.tsv\` records which of"
+            echo "   the 43 territories answered and is deliberately excluded from"
+            echo "   the comparison for this reason. Re-run rather than committing a"
+            echo "   corpus with a territory missing."
+            echo
+            echo "Do not commit a refreshed corpus whose certificate count fell"
+            echo "without an identified publisher action behind it."
+            echo
+            echo "[Run log]($RUN_URL)"
+            echo
+            echo "<details><summary>\`gen.py --check\` output</summary>"
+            echo
+            echo '```'
+            # Capped: a store whose whole corpus changed would otherwise
+            # push a diff past the issue-body size limit and file nothing.
+            head -c 50000 check.log
+            echo '```'
+            echo "</details>"
+          } >body.md
+
+          existing=$(gh issue list --state open --label trust-store-drift \
+            --search "$title in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")] | .[0].number // empty")
+
+          if [ -n "$existing" ]; then
+            # One issue per store, commented on rather than reopened each
+            # month: a store left drifting for a quarter should be one
+            # thread with three notes, not three issues.
+            gh issue comment "$existing" --body-file body.md
+            echo "commented on #$existing"
+          else
+            gh issue create --title "$title" \
+              --label trust-store-drift --body-file body.md
+          fi
+
+      - name: Fail if the store drifted
+        # Separate from the check itself so the issue is always filed first.
+        if: steps.check.outputs.code != '0'
+        run: |
+          echo "::error::${{ matrix.store }} no longer matches its publisher"
+          exit 1
+
+  fpki-anchor-copies-agree:
+    name: the two Federal Common Policy CA G2 copies are identical
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # Two crates vendor this root separately, from the same URL
+      # (repo.fpki.gov/fcpca/fcpcag2.crt), because each crate's test suite
+      # has to stand on its own: `cargo package` ships only the crate's own
+      # directory, so a shared copy would leave one of them unable to run
+      # its tests from a published crate. The duplication is deliberate; two
+      # copies drifting apart would not be. Only a refresh of one generator
+      # can cause that, which is what this workflow watches.
+      - name: Compare the copies
+        run: |
+          cmp pkix-truststore/tests/fixtures/fpki-common-policy-g2.der \
+              pkix-path/tests/fixtures/fpki/fcpcag2.der
+
+      - name: Explain a failure
+        if: failure()
+        run: |
+          cat <<'EOF'
+          The two vendored copies of the Federal Common Policy CA G2 differ.
+
+          One generator was re-run and the other was not:
+
+            python3 -I pkix-truststore/tests/fixtures/gen_root_programs.py
+            python3 -I pkix-path/tests/fixtures/fpki/gen.py
+
+          Run both, or neither. If repo.fpki.gov really did reissue the root,
+          both crates' tests need re-reading, not just the one that fetched.
           EOF
           exit 1
