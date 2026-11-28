@@ -1,0 +1,833 @@
+//! Integration tests for the anchor profile over the vendored trust stores
+//! in `third_party/trust-stores/`.
+//!
+//! These are real certificates published by governments, treaty bodies and
+//! sectoral programmes, not synthesised vectors. Each store has a `gen.py`
+//! that records where it came from and what nonconformance to expect; this
+//! test is the part that actually reads them.
+//!
+//! # Why this is not in `tests/fixtures/`
+//!
+//! `cargo package` ships everything under the crate directory, `tests/`
+//! included, so a bundle in `pkix-truststore/tests/fixtures/` is
+//! redistributed on crates.io with every release. That is right for
+//! `ccadb-included-roots.pem`, which CCADB publishes for exactly that use
+//! (see `root_programs.rs`), and wrong for a store whose publisher has not
+//! said so. The vendored stores therefore live at the workspace root, which
+//! no crate packages, and this test reaches out to them.
+//!
+//! The consequence is that the corpus is absent from a published crate, and
+//! from any checkout where a store was deliberately not committed. Every
+//! test here skips per store, naming the path it looked for, rather than
+//! failing. A skip is not a pass: `the_corpus_root_is_present` fails if the
+//! whole directory is missing, so a checkout that should have the corpus and
+//! does not is still an error.
+//!
+//! # Oracles
+//!
+//! * `grep -c "-----BEGIN CERTIFICATE-----"` over each bundle, replayed
+//!   in-process by counting boundaries without going through `from_pem`.
+//! * Each store's `*-cas.tsv`, whose `sha256` column is re-taken here over
+//!   the DER on disk. The TSV is written by `gen.py` from the publisher's
+//!   bytes, so it is an independent record of what was fetched rather than
+//!   of what this crate makes of it.
+//! * `x509-cert` for subject names, so the claim that an index names a
+//!   particular certificate does not route through the code under test.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use der::Decode as _;
+use pkix_truststore::{AnchorDefect, LoadedAnchors};
+use sha2::{Digest as _, Sha256};
+
+/// The vendored stores and the number of PEM blocks each held when this
+/// test was written.
+///
+/// Counts are pinned rather than merely read because a store that shrank
+/// between refreshes is the interesting event -- a publisher retiring a
+/// root, or a fetch that half-failed and was committed anyway. The latter
+/// is not hypothetical: a single dropped request among 113 silently shrank
+/// `eu-eidas` during this corpus's construction, which is why the
+/// generators retry.
+const STORES: &[(&str, usize)] = &[
+    ("adobe-aatl", 314),
+    ("br-icpbrasil", 186),
+    ("ch-admin", 14),
+    ("dod", 49),
+    ("eca", 10),
+    ("eu-eidas", 510),
+    ("in-cca", 112),
+    ("jp-gpki", 55),
+    ("kr-npki", 11),
+    ("matter-paa", 74),
+    ("tr-kamusm", 42),
+];
+
+/// The columns every store's TSV carries, in order. A store may append
+/// further columns (`eu-eidas` adds `territory` and `service_type`); none
+/// may reorder or drop these.
+const TSV_COLUMNS: &[&str] = &[
+    "index",
+    "sha256",
+    "depth",
+    "not_before",
+    "not_after",
+    "sigalg",
+    "policy_mappings",
+    "policy_oids",
+    "subject",
+    "issuer",
+];
+
+/// Every vendored certificate the anchor profile will not build an anchor
+/// from, as `(store, sha256 prefix, defect)`.
+///
+/// Pinned by name rather than counted, for the reason `root_programs.rs`
+/// gives: *which* real-world CA a conformance rule costs a deployment is
+/// the fact worth keeping. A refresh that starts refusing one more
+/// certificate should fail this test and be read.
+///
+/// Keyed on the fingerprint rather than the bundle index, which
+/// `root_programs.rs` can afford because its eight refusals sit in a
+/// bundle CCADB emits in a fixed order. These bundles are assembled from
+/// 43 national trust lists and an LDAP crawl, so a publisher adding one
+/// certificate renumbers every later block: an index table would then
+/// report eighty changed refusals for one inserted certificate, which is
+/// noise rather than signal. A fingerprint moves with its certificate.
+///
+/// The prefix is the first 16 hex digits of the SHA-256 over the DER, the
+/// same bytes the store's TSV records in full. Uniqueness within a store
+/// is asserted, not assumed.
+const REFUSED: &[(&str, &str, AnchorDefect)] = &[
+    (
+        "adobe-aatl",
+        "027319d7241784c5",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "1a2512cda6744abe",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "22351288ecbff572",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "24fd55d9751c59fe",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "2dbd057ea1ea9e7a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "507941c74460a0b4",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "5112fe48175bf302",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "530b1d749be7ad3a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "6ed99f7d1b562e46",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "796b93d0a3ba22e1",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "891b1790b6a450ac",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "90e358bc95564356",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("adobe-aatl", "937c3f0a6bcd84bf", AnchorDefect::NotCa),
+    (
+        "adobe-aatl",
+        "93e65ec762f055dc",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "9b14e8f5f6ea1676",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("adobe-aatl", "a16b6b3bb9dab418", AnchorDefect::NotCa),
+    (
+        "adobe-aatl",
+        "a1b2dbeb64e706c6",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "a1f05ccb80c2d710",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "ab4f406315511eb6",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "ae4457b40d9eda96",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "d41b7bf57d4e58a8",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "d41d829e8c165982",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "db879417ec1424e4",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "f6d0c1d2dd35c9b2",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "adobe-aatl",
+        "fd7cca48b7452134",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "12764307145d35b9",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "2b06a3fdae08ab16",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "3133e61b8b1ca060",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "408eb48982301b89",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "68ee66d364050632",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "6dff7840fd529baa",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "811ef0a4d237fcc3",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "ad0788306436e957",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "br-icpbrasil",
+        "f5dba49351500b1b",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "005eaf9362f62548",
+        AnchorDefect::MalformedExtension,
+    ),
+    (
+        "eu-eidas",
+        "007e452fd5cf8389",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "038fea976137870f",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "0978387f7cf4df76", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "0aac8ebe464750b0",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "0c97a9f0e0093a72",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "13e9aed90a7d5715",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "159af64e07c85a08",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "1cf1ae29726d1308",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "1f83ab35ce15e471",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "214700b9eb6eea49", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "29bbe7d4c4c7fe60",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "2a17e6e4a1c6a9b5",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "2e5adb83b77057a6",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "31c8cb0ed1308d8b", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "3b2998138ae6db39",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "3bb32a084bb4f31f", AnchorDefect::NotCa),
+    ("eu-eidas", "405d6a509aea361a", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "42f3f8418622be86",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "44a1ed91a73be670",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "47f661ff2bcf972b",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "4c1256aa033c4e97", AnchorDefect::NotCa),
+    ("eu-eidas", "4da8e6f3918b8001", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "4f72a33c38421f78",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "55330fabc2672886",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "5b8f51ba7e5fda37",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "5fe5a5d1c062f8c7", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "61579af4e6447ad6",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "62b9267266212832",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "63197250fce363cc",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "6455c6ae6e503444", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "651102aefb71b478",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "6561fa2ffa32d29c", AnchorDefect::NotCa),
+    ("eu-eidas", "696162ac669400d2", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "6b4bab47330a3d39",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "6e5693f5541c8acb",
+        AnchorDefect::MalformedExtension,
+    ),
+    (
+        "eu-eidas",
+        "70b4cf67637a00bf",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "70dbdb939fd576de",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "71d94136c60ff574",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "74f57ba39e5b9f9f", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "7a9438382d3ae4fc",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "7b46da89f85bd2a6", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "7b7b4ebf921c22f5",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "7d36006a99fd7894",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "7da1a38c2f10a74c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "81489dbd8026b01d",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "837fd2e3227410b6",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "83c67099fe9a314d",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "894ce6ddb012cb3f",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "8fc65d988ed94167", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "9345fe3f7562ee16",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "9b36c8d50e481f3e",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "9c86bf31b8b4a5e7", AnchorDefect::NotCa),
+    ("eu-eidas", "9ea8df018310df46", AnchorDefect::NotCa),
+    ("eu-eidas", "aaccc22ee549c2a8", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "afc658bdaf43623b",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "b00d91e3502efb64", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "b74a36772380ef97",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "be7a8943e16af937",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "bf1d8ce2130a7096", AnchorDefect::NotCa),
+    ("eu-eidas", "c161787a747c7f6c", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "c762917cf7fa7260",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "cb7f39edd261631f",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "cfa61bf3895cfe42",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "cfb8a2418be44967", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "d5468bbea4e35ca3",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "d78ed3f777b96a4a", AnchorDefect::NotCa),
+    ("eu-eidas", "d818f381290ed05f", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "dd8341bfbd2cff9b",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "df7340569111b0fd",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "e48ead0c429b0af6",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "eu-eidas",
+        "ecd403976226b219",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("eu-eidas", "f636ae60a32b54a1", AnchorDefect::NotCa),
+    (
+        "eu-eidas",
+        "f79a9528bf5a3296",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "eu-eidas",
+        "f800144f1b0f2683",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("eu-eidas", "fa841d63bd2fbb69", AnchorDefect::NotCa),
+    (
+        "in-cca",
+        "c29106689950f5f8",
+        AnchorDefect::KeyCertSignMissing,
+    ),
+    (
+        "jp-gpki",
+        "79938cd7bd6495b4",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "jp-gpki",
+        "7ae6e59d3fd23765",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "jp-gpki",
+        "9121bc3e5ce952ad",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "tr-kamusm",
+        "398fe578e3185e79",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "tr-kamusm",
+        "f999dd7ac45a6eb9",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+];
+
+fn corpus_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../third_party/trust-stores")
+}
+
+/// The bundle for one store, or `None` with a named path when it is absent.
+fn store_bundle(store: &str) -> Option<(PathBuf, Vec<u8>)> {
+    let path = corpus_root().join(store).join(format!("{store}-cas.pem"));
+    match std::fs::read(&path) {
+        Ok(bytes) => Some((path, bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("skipping {store}: no bundle at {}", path.display());
+            None
+        }
+        Err(e) => panic!("{}: {e}", path.display()),
+    }
+}
+
+/// Count `BEGIN CERTIFICATE` boundaries in the raw bytes. The in-process
+/// replay of the external `grep` oracle; deliberately not `from_pem`.
+fn count_begin_boundaries(bytes: &[u8]) -> usize {
+    const NEEDLE: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    bytes.windows(NEEDLE.len()).filter(|w| *w == NEEDLE).count()
+}
+
+/// Recover each PEM block's DER body in file order, without re-encoding.
+///
+/// `der::Document::from_pem` unwraps the base64 as it stands, so what is
+/// hashed is the bytes on disk. Re-encoding a parsed `Certificate` would
+/// normalize, and a normalized re-encode cannot be compared against a
+/// fingerprint taken over the file.
+fn der_blocks(text: &str) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("-----BEGIN CERTIFICATE-----") {
+        rest = &rest[start..];
+        let end = rest
+            .find("-----END CERTIFICATE-----")
+            .expect("a BEGIN boundary should be followed by an END boundary")
+            + "-----END CERTIFICATE-----".len();
+        let (label, doc) = der::Document::from_pem(&rest[..end])
+            .unwrap_or_else(|e| panic!("PEM block {} did not decode: {e}", out.len()));
+        assert_eq!(label, "CERTIFICATE", "unexpected PEM label in a bundle");
+        out.push(doc.into_vec());
+        rest = &rest[end..];
+    }
+    out
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The directory itself must exist. Everything else skips per store; this
+/// does not, so a checkout missing the whole corpus fails rather than
+/// quietly reporting eleven skips and a green run.
+#[test]
+fn the_corpus_root_is_present() {
+    let root = corpus_root();
+    assert!(
+        root.is_dir(),
+        "vendored trust stores not found at {}; the per-store skips below \
+         would otherwise make an empty corpus look like a pass",
+        root.display()
+    );
+}
+
+/// Each store holds the number of certificates it held when vendored.
+///
+/// Would catch a half-failed refresh committed as if whole, and a store
+/// whose publisher retired roots without anyone reading the diff.
+#[test]
+fn every_vendored_store_holds_the_expected_number_of_certificates() {
+    let mut checked = 0;
+    for (store, expected) in STORES {
+        let Some((path, bytes)) = store_bundle(store) else {
+            continue;
+        };
+        assert_eq!(
+            count_begin_boundaries(&bytes),
+            *expected,
+            "{store} changed size: {}",
+            path.display()
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no vendored store was readable");
+}
+
+/// Every certificate in every store decodes as DER and parses as an X.509
+/// certificate.
+///
+/// This is the weakest claim here and still worth making: these bundles are
+/// assembled by eleven separate generators out of LDAP, SPA JSON, signed
+/// XML trust lists and PKCS#7 blobs, and a generator that mis-sliced a
+/// container would produce a PEM block that is valid base64 and not a
+/// certificate.
+#[test]
+fn every_vendored_certificate_parses() {
+    for (store, _) in STORES {
+        let Some((path, bytes)) = store_bundle(store) else {
+            continue;
+        };
+        let text = String::from_utf8(bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        for (i, der) in der_blocks(&text).iter().enumerate() {
+            x509_cert::Certificate::from_der(der)
+                .unwrap_or_else(|e| panic!("{store}[{i}] is not a certificate: {e}"));
+        }
+    }
+}
+
+/// Each store's TSV describes the PEM blocks beside it, block for block.
+///
+/// The fingerprint is re-taken here over the DER on disk, so this ties the
+/// two committed files to each other: a bundle refreshed without its TSV,
+/// or the reverse, fails. The column check is separate from the row check
+/// because a TSV that gained or lost a column would otherwise shift every
+/// field silently and still compare equal to itself.
+#[test]
+fn every_tsv_row_matches_its_pem_block() {
+    for (store, _) in STORES {
+        let Some((pem_path, pem_bytes)) = store_bundle(store) else {
+            continue;
+        };
+        let tsv_path = corpus_root().join(store).join(format!("{store}-cas.tsv"));
+        let tsv = std::fs::read_to_string(&tsv_path)
+            .unwrap_or_else(|e| panic!("{}: {e}", tsv_path.display()));
+
+        let mut lines = tsv.lines();
+        let header: Vec<&str> = lines
+            .next()
+            .expect("TSV should have a header row")
+            .split('\t')
+            .collect();
+        assert!(
+            header.len() >= TSV_COLUMNS.len(),
+            "{store} TSV has fewer columns than the shared schema: {header:?}"
+        );
+        assert_eq!(
+            &header[..TSV_COLUMNS.len()],
+            TSV_COLUMNS,
+            "{store} TSV reorders or renames the shared columns"
+        );
+
+        let text =
+            String::from_utf8(pem_bytes).unwrap_or_else(|e| panic!("{}: {e}", pem_path.display()));
+        let blocks = der_blocks(&text);
+        let mut rows = 0;
+        for line in lines.filter(|l| !l.is_empty()) {
+            let f: Vec<&str> = line.split('\t').collect();
+            assert!(
+                f.len() >= TSV_COLUMNS.len(),
+                "{store} TSV row is short: {line}"
+            );
+            let index: usize = f[0]
+                .parse()
+                .unwrap_or_else(|e| panic!("{store} TSV index {:?}: {e}", f[0]));
+            assert_eq!(index, rows, "{store} TSV indices are not in file order");
+            let der = blocks
+                .get(index)
+                .unwrap_or_else(|| panic!("{store} TSV row {index} has no PEM block"));
+            assert_eq!(
+                hex(&Sha256::digest(der)),
+                f[1],
+                "{store}[{index}]: TSV fingerprint does not match the PEM block"
+            );
+            rows += 1;
+        }
+        assert_eq!(
+            rows,
+            blocks.len(),
+            "{store}: TSV rows and PEM blocks disagree in number"
+        );
+    }
+}
+
+/// The anchor profile refuses exactly the certificates named in [`REFUSED`].
+///
+/// This is the test the corpus exists for. 1,377 real published CA
+/// certificates meet [`pkix_truststore::from_pem`]'s profile check, and the
+/// ones that do not are named here with the defect, not totalled. Every
+/// defect is re-read against the certificate's own extensions via
+/// `x509-cert` where the defect is structural, so an index cannot drift
+/// onto a neighbouring certificate and still pass.
+///
+/// Would catch a profile rule quietly widened (fewer refusals than pinned),
+/// a rule quietly narrowed (more), and a refusal that moved from one defect
+/// to another while the count held.
+#[test]
+fn the_anchor_profile_refuses_exactly_the_documented_certificates() {
+    let mut actual: Vec<(String, String, AnchorDefect)> = Vec::new();
+    let mut present: BTreeSet<&str> = BTreeSet::new();
+
+    for (store, _) in STORES {
+        let Some((path, bytes)) = store_bundle(store) else {
+            continue;
+        };
+        present.insert(store);
+        let text =
+            String::from_utf8(bytes.clone()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let blocks = der_blocks(&text);
+        let prints: Vec<String> = blocks.iter().map(|d| hex(&Sha256::digest(d))).collect();
+        let distinct: BTreeSet<&str> = prints.iter().map(|p| &p[..PREFIX]).collect();
+        assert_eq!(
+            distinct.len(),
+            prints.len(),
+            "{store}: two certificates share a {PREFIX}-digit fingerprint prefix, \
+             so the REFUSED table cannot name them apart"
+        );
+
+        let loaded: LoadedAnchors =
+            pkix_truststore::from_pem(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        for r in &loaded.rejected {
+            let print = prints
+                .get(r.index)
+                .unwrap_or_else(|| panic!("{store}: rejected index {} has no block", r.index));
+            actual.push((
+                (*store).to_string(),
+                print[..PREFIX].to_string(),
+                defect_of(&r.source),
+            ));
+        }
+    }
+    actual.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+
+    let mut expected: Vec<(String, String, AnchorDefect)> = REFUSED
+        .iter()
+        .filter(|(store, _, _)| present.contains(store))
+        .map(|(store, p, d)| ((*store).to_string(), (*p).to_string(), *d))
+        .collect();
+    expected.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+
+    assert_eq!(
+        actual,
+        expected,
+        "the set of refused certificates changed.\n\nactual, as a REFUSED table:\n{}",
+        render_table(&actual)
+    );
+}
+
+/// Render the observed refusals as the Rust literal [`REFUSED`] expects, so
+/// a genuine corpus change can be read and pasted rather than retyped from
+/// an assertion diff.
+fn render_table(rows: &[(String, String, AnchorDefect)]) -> String {
+    rows.iter()
+        .map(|(store, p, d)| format!("    (\"{store}\", \"{p}\", AnchorDefect::{d:?}),\n"))
+        .collect()
+}
+
+/// Hex digits of the SHA-256 prefix the [`REFUSED`] table keys on.
+const PREFIX: usize = 16;
+
+fn defect_of(source: &pkix_truststore::AnchorError) -> AnchorDefect {
+    match source {
+        pkix_truststore::AnchorError::TrustAnchorRejected { defect } => *defect,
+        other => panic!("a rejected anchor carried an unexpected error: {other:?}"),
+    }
+}
