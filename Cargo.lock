@@ -1834,6 +1834,7 @@ dependencies = [
  "pkix-path",
  "serde",
  "serde_json",
+ "sha2",
  "x509-cert",
 ]
 

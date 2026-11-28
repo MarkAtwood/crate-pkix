@@ -35,6 +35,11 @@ serde      = { workspace = true, optional = true }
 [dev-dependencies]
 serde      = { workspace = true }
 serde_json = { workspace = true }
+# tests/root_programs.rs ties each row of `ccadb-included-roots.tsv` to the
+# PEM block at the same index by re-taking the fingerprint the TSV records.
+# That correspondence is what the per-program accounting rests on, and
+# nothing else in the dependency graph hashes.
+sha2       = { workspace = true }
 
 [package.metadata.docs.rs]
 all-features = true
