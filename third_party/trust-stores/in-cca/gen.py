@@ -132,11 +132,19 @@ The older generations predate current profile norms, and it shows. All
     accept them -- section 6.1.4(n) only constrains the extension when
     present -- but a CA-profile check that insists on an explicit
     keyCertSign will reject all 31.
-  - 5 carry keyUsage that does not assert keyCertSign, including three
-    "SPL" CAs that are current (e-Mudhra CA SPL 2022, IDRBT CA SPL
-    2022) and the TCS Time Stamping Authority. These are the real
-    section 6.1.4(n) violations: a conformant validator must reject a
-    path through them.
+  - 1 carries keyUsage that does not assert keyCertSign: the Tata
+    Consultancy Services Time Stamping Authority, expired since
+    2010-07-03. That is the real section 6.1.4(n) violation -- a
+    conformant validator must reject a path through it -- and it is the
+    one certificate here the anchor profile in this workspace refuses.
+
+    This line previously said 5, and named three current "SPL" CAs
+    while listing two. Both halves were wrong: the census that produced
+    the 5 matched `Key Usage:` unanchored, so for four certificates it
+    read the `X509v3 Extended Key Usage` values instead and found no
+    "Certificate Sign" in a list of TLS key purposes. All four do assert
+    keyCertSign. The census is fixed; the number above is now 1 in both
+    places.
   - 45 of 112 are signed with sha1WithRSAEncryption; the other 67 with
     sha256WithRSAEncryption. No SHA-384 or SHA-512, and no elliptic
     curve anywhere -- CCA's hierarchy is RSA end to end.
@@ -145,6 +153,28 @@ The run prints that profile census so the numbers above can be checked
 rather than trusted, and prints any certificate with non-ASCII in its
 DN, so the claim that there are none stays honest as CCA licenses new
 CAs.
+
+WHO IS MISSING, AND NOT BECAUSE THE CRAWL MISSED THEM
+
+CCA's licensed-CA list has 23 entries; 19 of them have certificates
+here. The four that do not are withheld by CCA, not lost by this
+script, and the distinction is worth recording because a reader
+counting CAs would otherwise suspect the crawl:
+
+  https://cca.gov.in/indianArmy.html      HTTP 200
+  https://cca.gov.in/indianNavy.html      HTTP 200
+  https://cca.gov.in/indianAirForce.html  HTTP 200
+
+each render the CA's name and the words "Records are Prohibited to
+view", with no certificate link of any kind. The fourth, Assam Rifles,
+is list entry 23 and has no page at all -- its list entry links to
+`#.`, and `AssamRifles.html` is HTTP 404.
+
+So this corpus is 19 of India's 23 licensed CAs, and the four absent
+are the military and paramilitary ones. India publishes a licensed-CA
+register that deliberately omits the certificates of its armed forces'
+CAs, which is a policy choice rather than an oversight: a relying party
+outside those organisations is not meant to build paths to them.
 
 ENCODING
 
@@ -157,9 +187,11 @@ replacement characters.
 A VENDORED CORPUS OF REAL CERTIFICATES EXPIRES
 
 Every certificate here has a real validity window, and here most of
-them are already outside it by design -- four of seven root generations
-have expired. A test that validated against the system clock would be
-testing the calendar. So the TSV carries not_before and not_after as
+them are already outside it by design -- five of seven root generations
+have expired, the most recent being CCA India 2015 SPL on 2025-01-29.
+Only CCA India 2022 and CCA India 2022 SPL are current, both running to
+2042. A test that validated against the system clock would be testing
+the calendar. So the TSV carries not_before and not_after as
 Unix seconds and a test pins its own clock, partitioning the corpus by
 what is in window at that clock. It also carries sigalg, so a
 certificate signed with an algorithm this workspace does not implement
@@ -500,10 +532,23 @@ def census(certs: list[dict], unanchored: list[dict], undecodable: list[str]) ->
     no_bc = [c for c in certs if "X509v3 Basic Constraints" not in c["text"]]
     soft_bc = [c for c in certs if re.search(r"Basic Constraints: *\n", c["text"])]
     not_ca = [c for c in certs if "CA:FALSE" in c["text"]]
+    # Anchored to the full extension name, and scoped to that
+    # extension's own value. `Key Usage:` on its own also matches
+    # `X509v3 Extended Key Usage:`, and `re.search` takes the first hit,
+    # so a certificate whose EKU is printed before its keyUsage had its
+    # EKU values read instead -- which never contain "Certificate Sign".
+    # That counted four certificates asserting keyCertSign as lacking
+    # it, and this census reported 5 where the truth is 1. Same defect
+    # class as the unanchored `Policy:` regex that matched `Require
+    # Explicit Policy:0`; third time in this directory.
     no_sign = [
         c
         for c in certs
-        if (m := re.search(r"Key Usage:.*\n\s*(.+)", c["text"]))
+        if (m := re.search(
+            r"^\s*X509v3 Key Usage:.*\n((?:\s+\S.*\n)*)",
+            c["text"],
+            re.M,
+        ))
         and "Certificate Sign" not in m.group(1)
     ]
     no_ku = [c for c in certs if "X509v3 Key Usage" not in c["text"]]
