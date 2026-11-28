@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-2mof.18",
+  "title": "Treaty and international organisation PKIs: what exists and what is reachable",
+  "description": "Survey result. Of the bodies asked about -- UN, NATO, EU, ITU, maritime,\naviation -- four have real published roots, two do not, and one is\nalready vendored.\n\nREACHABLE, WORTH VENDORING\n\n  RPKI, the five RIRs. See the sibling bead: critical RFC 3779\n  extensions, verified, five TALs fetch 200. Highest value in this list.\n\n  IHO, maritime. The S-63 / S-100 Data Protection Scheme has a\n  self-signed Scheme Administrator root the IHO publishes on its own\n  site; the S-63 SA certificate's notAfter is February 2033, and S-100\n  Part 15 says the Ed.5 root \"shall be published on the IHO web site\".\n  A hydrographic data-protection root, so neither TLS nor document\n  signing. Not yet fetched; iho.int/en/enc-data-protection is the entry\n  point.\n\nPUBLISHED TERMS FORBID REDISTRIBUTION -- gen.py only, do not commit data\n\n  ICAO PKD, aviation, and this is the UN answer. The ICAO Master List\n  holds CSCA (Country Signing CA) certificates for ePassports, 450 of\n  them as of July 2024, and it is signed by an ICAO Master List Signer\n  certificate which is itself signed by the UNITED NATIONS CSCA. So the\n  UN does have a root, and it is this one.\n\n  But ICAO's download page states terms: use is limited to personal or\n  organizational non-commercial use, and \"copying, republishing, or\n  making it available to the public is not permitted\". That is a\n  PUBLISHED restriction attached to the download, not a second-hand\n  report of a private reply, which is what distinguishes it from Adobe\n  (see third_party/trust-stores/README.md and adobe-aatl/gen.py). The\n  README's reasoning about compilation copyright still applies to the\n  certificates, but the posture here is different and should not be\n  decided by analogy to the Adobe call. Maintainer decision.\n\n  Worth noting what is being passed up: CSCA certificates are a\n  genuinely distinct profile -- self-signed national roots, link\n  certificates for key rollover, and the ICAO private documentTypeList\n  extension.\n\nNOT PUBLICLY PUBLISHED\n\n  NATO. ia.nato.int/IdentityManagement/Certificates does offer \"NATO\n  Certificates Download\" with install steps for the NATO PKI Root CA and\n  Intermediate CA, and NCIA says it is working to get the root into the\n  Microsoft Root CA program. The page answered 403 to an automated\n  fetch, so nothing was verified and no URL was obtained. If that page\n  is reachable by hand, one NATO root is obtainable.\n\n  WHO GDHCN (successor to the EU DCC gateway). Trust lists exist and\n  carry participant key material, distributed through the Trust Network\n  Gateway API or as DID documents, but only to onboarded participants.\n  No public directory found.\n\n  ITU. Standardises X.509 itself; no public trust root found.\n\n  UN proper, outside the ICAO CSCA above: UNICC runs internal PKI,\n  nothing published.\n\nALREADY DONE\n\n  EU. The eIDAS LOTL is vendored as eu-eidas: 510 certificates across 31\n  member lists. That is the EU answer and it is the largest store here.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T22:45:47.815118602Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T22:45:47.815118602Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.18",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T22:45:47.972155364Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

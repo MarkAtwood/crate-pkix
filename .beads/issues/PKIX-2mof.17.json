@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-2mof.17",
+  "title": "RPKI: the five RIR trust anchors carry critical RFC 3779 extensions",
+  "description": "The strongest candidate found in a survey of treaty and international\norganisation PKIs, and it tests something nothing else in the corpus\ndoes.\n\nAll five Trust Anchor Locators fetch 200 and are published for exactly\nthis use (RFC 8630):\n\n  https://rpki.afrinic.net/tal/afrinic.tal\n  https://tal.apnic.net/tal-archive/apnic-rfc7730-https.tal\n  https://www.arin.net/resources/manage/rpki/arin.tal\n  https://www.lacnic.net/innovaportal/file/4983/1/lacnic.tal\n  https://tal.rpki.ripe.net/ripe-ncc.tal\n\nVerified against the RIPE NCC trust anchor itself\n(https://rpki.ripe.net/ta/ripe-ncc-ta.cer, 200, 1036 bytes):\n\n  sbgp-ipAddrBlock       CRITICAL   IPv4 0.0.0.0/0, IPv6 ::/0\n  sbgp-autonomousSysNum  CRITICAL   AS 0-4294967295\n  X509v3 Certificate Policies CRITICAL  Policy: ipAddr-asNumber\n  Subject Information Access: RPKI Manifest + CA Repository (rsync URIs)\n\nThe RFC 3779 extensions are critical and no generic X.509 validator\nrecognises them, so under RFC 5280 6.1.4 a conformant validator MUST\nreject these certificates. That makes them the first real-world,\nin-production anchors that exercise AnchorDefect::UnhandledCriticalExtension\n-- which until now had no fixture outside synthesised vectors. A critical\ncertificatePolicies is unusual on its own.\n\nVENDOR THE TAL, NOT THE CERTIFICATE. notBefore 2026-11-18, notAfter\n2027-02-18: a three-month root, reissued continuously. That is why the\nTAL indirection exists -- RFC 8630 keeps the locator stable while the\ncertificate rotates. A vendored .cer here would expire inside 90 days\nand the monthly drift job would fire every single run. The generator\nshould commit the five TALs (stable) and fetch the certificates on\ndemand, or commit them with the expiry understood as intentional.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-28T22:45:27.98843947Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-28T22:45:27.98843947Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-2mof.17",
+      "depends_on_id": "PKIX-2mof",
+      "type": "parent-child",
+      "created_at": "2026-11-28T22:45:28.144572719Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

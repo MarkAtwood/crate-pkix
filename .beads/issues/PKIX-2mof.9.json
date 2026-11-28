@@ -2,13 +2,15 @@
   "id": "PKIX-2mof.9",
   "title": "Test the anchor profile against the real root programs, not three repackagings of one",
   "description": "The three bundle fixtures in pkix-truststore are Debian, Alpine and Fedora ca-certificates, which are all repackagings of Mozilla NSS. So the anchor profile is measured against one root program seen three ways, and every refusal found so far is the same defect: BasicConstraints present but not critical.\n\nCCADB's RootCACertificatesIncludedByRSReportCSV carries 346 roots with a PEM column and an inclusion status per program: Apple 139 included, Google Chrome 95, Microsoft 316, Mozilla 167. Their intended uses go well past TLS -- S/MIME, code signing, time stamping, Adobe AATL and Microsoft document signing, EFS, IPsec -- so the roots exercise shapes a TLS-only store does not.\n\nThe US Federal PKI anchor is separately fetchable: repo.fpki.gov/fcpca/fcpcag2.crt, 1505 bytes. FPKI matters more than its size suggests, because it is the canonical heavy user of certificate policies, policy mapping, policy constraints and cross-certification -- PKITS was written by NIST for it. Browser roots barely exercise policy processing at all.\n\nThe EU eIDAS list of trusted lists is at ec.europa.eu/tools/lotl/eu-lotl.xml, 487 KB of XML, which then points at a trust list per member state.\n\nWhat this buys: a per-program accounting of what the anchor profile costs a real deployment, in the same blocks == anchors + refusals form the existing fixtures use, with every refusal named.",
-  "status": "open",
+  "status": "closed",
   "priority": 1,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-11-28T17:34:05.565555279Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-11-28T17:34:05.565555279Z",
+  "updated_at": "2026-11-28T22:45:03.460538609Z",
+  "closed_at": "2026-11-28T22:45:03.460538609Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-2mof.9",

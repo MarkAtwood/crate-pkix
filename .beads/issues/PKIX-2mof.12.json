@@ -2,13 +2,15 @@
   "id": "PKIX-2mof.12",
   "title": "Matter PAAs and Adobe AATL: the non-TLS trust stores",
   "description": "Matter, 74 certificates from the CSA Distributed Compliance Ledger REST API at on.dcl.csa-iot.org, which beats the SDK mirror because it is authoritative, does not lag an SDK release, and records revocation as state rather than as absence. 3 revoked PAAs excluded and counted, so a refresh sees a revocation as a lost block plus a higher revoked count.\n\nI expected minimally-profiled EC roots to yield profile violations. All 74 pass: critical basicConstraints with cA=TRUE, critical keyUsage with keyCertSign and cRLSign, valid serials. Matter certification enforces its own profile, so this corpus is a conformance baseline rather than a source of malformed CAs. All P-256 ECDSA-SHA256, zero RSA, zero expired.\n\nThe real findings are stranger. No extendedKeyUsage on any of the 74, because Matter 1.0 6.2.2 forbids it on a PAA -- the inverse of the browser-root shape, in bulk. notAfter in year 9999 on 35, of which 32 are exactly the RFC 5280 4.1.2.5 sentinel 99991231235959Z and two sit inside 9999-12-31 at non-midnight, so anyone special-casing the exact sentinel misses them; all 35 overflow a 32-bit time_t. Matter's vid DN attribute, OID 1.3.6.1.4.1.37244.2.1, on 56 of 74, nearly all UTF8String but at least one PrintableString, so a DN comparison normalising on one encoding gets it wrong. Five extension types in the whole store.\n\nAdobe AATL, 314 certificates, NOT committed. Adobe's position, reported in pkic/ltl issue 13 from a private reply, is that the list is copyrighted material restricted to distribution with Acrobat. Second-hand and a claim over the compilation rather than the member certificates, which their CAs publish independently, but unambiguous and the only statement that exists. Data held out of the repo; gen.py fetches on demand. Maintainer decision.\n\nIt is the richest negative material in the whole set, which is why holding it out costs something. Two certificates with cA=FALSE and no keyCertSign -- CERTUM QTSA timestamping end-entity certs sitting in a trust store, both failure modes in one certificate, twice. 23 with non-critical basicConstraints, 1 with no keyUsage at all, 28 with non-critical keyUsage, 7 missing SKI. Three serial violations: serial 0 on two roots where 4.1.2.2 requires positive, and a 21-octet serial where it caps at 20. 67 of 314 SHA-1 signed, one RSASSA-PSS, an RSA-2047 key that defeats a hardcoded 2048 check, RSA-8192, secp521r1. 84 of 314 expired, because the AATL is an archive as much as a trust store. Only 176 of 314 self-signed, so 62 are anchored without their parent -- the one store where anchor and self-signed come apart.\n\nAlso: adbe-pdfSigning 1.2.840.113583.1.1.5 on 11 and RFC 9336 id-kp-documentSigning on 1. Every DN is pure ASCII, measured not assumed, so this corpus does not exercise non-Latin DN handling.",
-  "status": "open",
+  "status": "closed",
   "priority": 1,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-11-28T18:30:49.646618567Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-11-28T18:30:49.646618567Z",
+  "updated_at": "2026-11-28T22:45:02.481985307Z",
+  "closed_at": "2026-11-28T22:45:02.481985307Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-2mof.12",
