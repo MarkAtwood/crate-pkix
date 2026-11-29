@@ -40,6 +40,26 @@ pub fn find_extension(
         .find(|e| e.extn_id == oid)
 }
 
+/// # RFC 6818 §2 on what is in scope at all
+///
+/// RFC 6818 added a paragraph to RFC 5280 §3.2:
+///
+/// > Consistent with Section 3.4.61 of X.509 (11/2008), we note that use
+/// > of self-issued certificates and self-signed certificates issued by
+/// > entities other than CAs are outside the scope of this
+/// > specification. Thus, for example, a web server or client might
+/// > generate a self-signed certificate to identify itself. These
+/// > certificates and how a relying party uses them to authenticate
+/// > asserted identities are both outside the scope of RFC 5280.
+///
+/// So this predicate answers a structural question and nothing more. It
+/// does not say a certificate is a trust anchor, that it may be used to
+/// identify anything, or that RFC 5280 has an opinion about it — for a
+/// self-signed certificate from something other than a CA, the profile
+/// explicitly does not. Callers that treat "self-issued" as "trusted"
+/// are reading more into it than either this function or the RFC
+/// provides.
+///
 /// Whether the certificate's issuer and subject are the same name.
 ///
 /// "Self-issued" in the RFC 5280 sense (§6.1): the issuer and subject

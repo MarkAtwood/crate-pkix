@@ -2455,6 +2455,195 @@ impl Lint for Rfc5280ExtensionSyntaxLint {
 }
 
 // ---------------------------------------------------------------------------
+// rfc5280.cert.policies.explicit_text_encoding
+// ---------------------------------------------------------------------------
+
+/// `id-qt-unotice`, the user notice policy qualifier — RFC 5280 §4.2.1.4.
+const ID_QT_UNOTICE: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.2.2");
+
+/// RFC 5280 §4.2.1.4 **as amended by [RFC 6818][rfc6818] §3**: a user
+/// notice's `explicitText` is not an `IA5String`.
+///
+/// RFC 6818 replaces §4.2.1.4's tenth paragraph outright, and the
+/// replacement inverts which encodings are allowed:
+///
+/// | encoding | RFC 5280 | RFC 6818 §3 |
+/// |---|---|---|
+/// | `utf8String` | SHOULD | SHOULD |
+/// | `ia5String` | MAY | **MUST NOT** |
+/// | `visibleString` | MUST NOT | acceptable, less preferred |
+/// | `bmpString` | MUST NOT | acceptable, less preferred |
+///
+/// So a CA that followed RFC 5280 to the letter and chose `IA5String`
+/// under its explicit MAY is now non-conforming, and the two encodings
+/// RFC 5280 forbade are now permitted. This lint reports the RFC 6818
+/// direction, because RFC 6818 is what updates the profile; RFC 5280
+/// unamended has not been the specification since January 2013.
+///
+/// Only the MUST NOT is reported. The preference for `utf8String` over
+/// `visibleString` and `bmpString` is a SHOULD, and this lint's
+/// [`Severity::Error`] is for the prohibition — same split as
+/// `rfc5280.cert.extensions.criticality` and for the same reason.
+///
+/// # The `DisplayText` tag is read directly
+///
+/// `x509_cert::ext::pkix::certpolicy::DisplayText` implements only the
+/// `ia5String` and `utf8String` alternatives of RFC 5280's four-way
+/// CHOICE as of x509-cert 0.3.1, so handing it a conforming
+/// RFC 6818-era notice — `visibleString` or `bmpString` — fails to
+/// decode, while the one encoding this lint exists to report decodes
+/// fine. Using it would make the lint silent on exactly the inputs that
+/// matter and noisy on the conforming ones.
+///
+/// `UserNotice` is unusable for a second reason: its `notice_ref` field
+/// is declared `Option<GeneralizedTime>` where RFC 5280 says
+/// `NoticeReference`, so a notice carrying a `noticeRef` does not decode
+/// either. Both defects are described at
+/// [`PolicyTreeNode::qualifiers`][ptn], which passes the qualifier
+/// through undecoded for the same reason.
+///
+/// So this walks the `UserNotice` SEQUENCE at the TLV level and reads the
+/// tag of the `DisplayText`, which is all the rule needs: the
+/// prohibition is about the encoding, and the encoding *is* the tag.
+///
+/// [ptn]: https://docs.rs/pkix-path/latest/pkix_path/struct.PolicyTreeNode.html
+///
+/// # Behavior
+///
+/// - No `certificatePolicies` extension → `NotApplicable`.
+/// - Extension present and not decodable → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode.
+/// - No `id-qt-unotice` qualifier → `Pass`.
+/// - Every `explicitText` is `utf8String`, `visibleString` or
+///   `bmpString` → `Pass`.
+/// - An `explicitText` encoded as `IA5String` → `Error`, naming the
+///   policy OID it hangs off.
+/// - A `UserNotice` whose SEQUENCE cannot be walked → `Pass`; a
+///   malformed qualifier is the syntax lint's finding, not this one's.
+///
+/// [rfc6818]: https://www.rfc-editor.org/rfc/rfc6818#section-3
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280ExplicitTextEncodingLint;
+
+impl Lint for Rfc5280ExplicitTextEncodingLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.policies.explicit_text_encoding"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.4 (as amended by RFC 6818 §3)"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "user notice explicitText must not be encoded as IA5String"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.4")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc6818#section-3")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_CERTIFICATE_POLICIES) else {
+            return LintResult::NotApplicable;
+        };
+        let Ok(policies) =
+            x509_cert::ext::pkix::CertificatePolicies::from_der(ext.extn_value.as_bytes())
+        else {
+            return LintResult::NotApplicable;
+        };
+
+        for info in &policies.0 {
+            for qualifier in info.policy_qualifiers.as_deref().unwrap_or(&[]) {
+                if qualifier.policy_qualifier_id != ID_QT_UNOTICE {
+                    continue;
+                }
+                let Some(any) = qualifier.qualifier.as_ref() else {
+                    continue;
+                };
+                if explicit_text_is_ia5(any) == Some(true) {
+                    return LintResult::error(format!(
+                        "the user notice on policy {} encodes explicitText as \
+                         IA5String; RFC 6818 §3 replaced RFC 5280 §4.2.1.4 and says \
+                         conforming CAs MUST NOT. utf8String is preferred; \
+                         visibleString and bmpString are acceptable",
+                        info.policy_identifier
+                    ));
+                }
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+/// Whether a `UserNotice` qualifier's `explicitText` is an `IA5String`.
+///
+/// `None` when the question cannot be answered — the qualifier is not a
+/// SEQUENCE, the walk runs off the end, or there is no `explicitText` at
+/// all, `explicitText` being OPTIONAL. A malformed qualifier is
+/// `rfc5280.cert.extensions.syntax`'s finding (PKIX-64rb), so `None`
+/// produces no report here.
+///
+/// Walked at the TLV level rather than decoded, because
+/// `x509_cert`'s `UserNotice` and `DisplayText` cannot represent two of
+/// the four `DisplayText` alternatives or a `noticeRef` at all. See the
+/// lint's rustdoc.
+///
+/// ```text
+/// UserNotice ::= SEQUENCE {
+///     noticeRef        NoticeReference OPTIONAL,   -- a SEQUENCE
+///     explicitText     DisplayText OPTIONAL }      -- a string CHOICE
+/// ```
+///
+/// Both fields are OPTIONAL and their tags are disjoint — `noticeRef` is
+/// constructed, every `DisplayText` alternative is a primitive string —
+/// so the first element bearing a string tag is the `explicitText`
+/// whatever precedes it.
+fn explicit_text_is_ia5(qualifier: &der::Any) -> Option<bool> {
+    use der::{Encode as _, Header, Reader as _, SliceReader, Tag};
+
+    // The qualifier's own TLV, so the SEQUENCE header is read here rather
+    // than assumed.
+    let bytes = qualifier.to_der().ok()?;
+    let mut reader = SliceReader::new(&bytes).ok()?;
+    if Header::decode(&mut reader).ok()?.tag() != Tag::Sequence {
+        return None;
+    }
+
+    while !reader.is_finished() {
+        let header = Header::peek(&reader).ok()?;
+        match header.tag() {
+            // A DisplayText alternative. The first one is explicitText:
+            // noticeRef is constructed and cannot be confused with it.
+            Tag::Ia5String => return Some(true),
+            Tag::Utf8String | Tag::VisibleString | Tag::BmpString => return Some(false),
+            // noticeRef, or anything else this rule has no opinion on.
+            _ => {
+                reader.tlv_bytes().ok()?;
+            }
+        }
+    }
+    // explicitText is OPTIONAL and absent.
+    None
+}
+
+// ---------------------------------------------------------------------------
 // rfc5280.crl.signature.algorithm_match
 // ---------------------------------------------------------------------------
 
@@ -4109,6 +4298,211 @@ mod tests {
                 LintResult::Pass
             );
         }
+    }
+
+    // --- rfc5280.cert.policies.explicit_text_encoding ------------------
+
+    /// DER for a `certificatePolicies` holding one policy whose user
+    /// notice carries an `explicitText` with the given tag.
+    ///
+    /// Hand-encoded because the point is the tag: `x509_cert`'s
+    /// `DisplayText` cannot represent `visibleString` or `bmpString` at
+    /// all, so the two encodings RFC 6818 newly permits are unreachable
+    /// through the typed API. `notice_ref` is omitted — it is OPTIONAL,
+    /// and the upstream type declares it as a `GeneralizedTime` anyway.
+    fn policies_with_explicit_text(tag: u8, body: &[u8]) -> Vec<u8> {
+        // DisplayText, the chosen alternative.
+        let mut display = vec![tag, u8::try_from(body.len()).expect("short body")];
+        display.extend_from_slice(body);
+        // UserNotice ::= SEQUENCE { noticeRef OPTIONAL, explicitText OPTIONAL }
+        let mut notice = vec![0x30, u8::try_from(display.len()).expect("short notice")];
+        notice.extend_from_slice(&display);
+        // PolicyQualifierInfo ::= SEQUENCE { id, qualifier }
+        // id-qt-unotice = 1.3.6.1.5.5.7.2.2
+        let oid = [0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x02, 0x02];
+        let mut qinfo_body = oid.to_vec();
+        qinfo_body.extend_from_slice(&notice);
+        let mut qinfo = vec![0x30, u8::try_from(qinfo_body.len()).expect("short qinfo")];
+        qinfo.extend_from_slice(&qinfo_body);
+        // policyQualifiers ::= SEQUENCE OF PolicyQualifierInfo
+        let mut quals = vec![0x30, u8::try_from(qinfo.len()).expect("short quals")];
+        quals.extend_from_slice(&qinfo);
+        // PolicyInformation ::= SEQUENCE { policyIdentifier, qualifiers }
+        // 2.23.140.1.2.1 (CABF domain-validated), as a recognisable OID.
+        let policy_oid = [0x06, 0x06, 0x67, 0x81, 0x0c, 0x01, 0x02, 0x01];
+        let mut info_body = policy_oid.to_vec();
+        info_body.extend_from_slice(&quals);
+        let mut info = vec![0x30, u8::try_from(info_body.len()).expect("short info")];
+        info.extend_from_slice(&info_body);
+        // CertificatePolicies ::= SEQUENCE OF PolicyInformation
+        let mut out = vec![0x30, u8::try_from(info.len()).expect("short policies")];
+        out.extend_from_slice(&info);
+        out
+    }
+
+    fn cert_with_policies(der: Vec<u8>) -> Certificate {
+        with_ext(
+            &load_cert("leaf-p256-365d-no-san.der"),
+            OID_CERTIFICATE_POLICIES,
+            false,
+            &der,
+        )
+    }
+
+    /// RFC 6818 §3: "Conforming CAs MUST NOT encode explicitText as
+    /// IA5String." Under unamended RFC 5280 this was an explicit MAY, so
+    /// a CA that chose it was following the specification at the time.
+    #[test]
+    fn explicit_text_faults_ia5string() {
+        let cert = cert_with_policies(policies_with_explicit_text(0x16, b"a notice"));
+        let detail =
+            error_detail(Rfc5280ExplicitTextEncodingLint.check_cert(&cert, SubjectKind::Any, 0));
+        assert!(detail.contains("IA5String"), "got {detail}");
+        assert!(detail.contains("6818"), "names what changed: {detail}");
+        assert!(
+            detail.contains("2.23.140.1.2.1"),
+            "names the policy it hangs off: {detail}"
+        );
+    }
+
+    /// The preferred encoding, unchanged by RFC 6818.
+    #[test]
+    fn explicit_text_accepts_utf8string() {
+        let cert = cert_with_policies(policies_with_explicit_text(0x0c, b"a notice"));
+        assert_eq!(
+            Rfc5280ExplicitTextEncodingLint.check_cert(&cert, SubjectKind::Any, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// **The cases RFC 6818 reversed.** `visibleString` and `bmpString`
+    /// were MUST NOT under RFC 5280 and are "acceptable but less
+    /// preferred alternatives" under RFC 6818 §3, so reporting either
+    /// would be enforcing the superseded text.
+    ///
+    /// These are also the two `x509_cert`'s `DisplayText` cannot decode,
+    /// which is why this lint reads the tag instead — a typed
+    /// implementation would report them as malformed rather than accept
+    /// them.
+    #[test]
+    fn explicit_text_accepts_what_rfc6818_unprohibited() {
+        for (tag, name) in [(0x1a_u8, "VisibleString"), (0x1e_u8, "BMPString")] {
+            let cert = cert_with_policies(policies_with_explicit_text(tag, b"hi"));
+            assert_eq!(
+                Rfc5280ExplicitTextEncodingLint.check_cert(&cert, SubjectKind::Any, 0),
+                LintResult::Pass,
+                "{name} is acceptable under RFC 6818 §3, which replaced RFC 5280's \
+                 MUST NOT"
+            );
+        }
+    }
+
+    /// A `noticeRef` precedes `explicitText` in the SEQUENCE and is
+    /// constructed, so the walk must step over it rather than mistake it
+    /// for the `DisplayText`.
+    ///
+    /// This is the case the upstream type cannot express at all:
+    /// `UserNotice::notice_ref` is declared `Option<GeneralizedTime>`
+    /// where RFC 5280 says `NoticeReference`.
+    #[test]
+    fn explicit_text_steps_over_a_notice_ref() {
+        // NoticeReference ::= SEQUENCE { organization DisplayText,
+        //                                noticeNumbers SEQUENCE OF INTEGER }
+        let notice_ref: &[u8] = &[
+            0x30, 0x0a, // SEQUENCE
+            0x0c, 0x03, b'A', b'C', b'M', // organization, UTF8String "ACM"
+            0x30, 0x03, 0x02, 0x01, 0x01, // noticeNumbers { 1 }
+        ];
+        let display: &[u8] = &[0x16, 0x02, b'h', b'i']; // IA5String "hi"
+
+        let mut notice_body = notice_ref.to_vec();
+        notice_body.extend_from_slice(display);
+        let mut notice = vec![0x30, u8::try_from(notice_body.len()).expect("short")];
+        notice.extend_from_slice(&notice_body);
+
+        let oid = [0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x02, 0x02];
+        let mut qinfo_body = oid.to_vec();
+        qinfo_body.extend_from_slice(&notice);
+        let mut qinfo = vec![0x30, u8::try_from(qinfo_body.len()).expect("short")];
+        qinfo.extend_from_slice(&qinfo_body);
+        let mut quals = vec![0x30, u8::try_from(qinfo.len()).expect("short")];
+        quals.extend_from_slice(&qinfo);
+        let policy_oid = [0x06, 0x06, 0x67, 0x81, 0x0c, 0x01, 0x02, 0x01];
+        let mut info_body = policy_oid.to_vec();
+        info_body.extend_from_slice(&quals);
+        let mut info = vec![0x30, u8::try_from(info_body.len()).expect("short")];
+        info.extend_from_slice(&info_body);
+        let mut der = vec![0x30, u8::try_from(info.len()).expect("short")];
+        der.extend_from_slice(&info);
+
+        let cert = cert_with_policies(der);
+        let detail =
+            error_detail(Rfc5280ExplicitTextEncodingLint.check_cert(&cert, SubjectKind::Any, 0));
+        assert!(
+            detail.contains("IA5String"),
+            "the explicitText after a noticeRef must still be read: {detail}"
+        );
+    }
+
+    /// A CPS qualifier is an `IA5String` by definition — `CPSuri ::=
+    /// IA5String` — and RFC 6818 §3 says nothing about it. Reporting one
+    /// would be the obvious way to get this lint wrong.
+    #[test]
+    fn explicit_text_ignores_a_cps_qualifier() {
+        // PolicyQualifierInfo { id-qt-cps (1.3.6.1.5.5.7.2.1), IA5String }
+        let oid = [0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x02, 0x01];
+        let uri: &[u8] = &[0x16, 0x05, b'h', b't', b't', b'p', b':'];
+        let mut qinfo_body = oid.to_vec();
+        qinfo_body.extend_from_slice(uri);
+        let mut qinfo = vec![0x30, u8::try_from(qinfo_body.len()).expect("short")];
+        qinfo.extend_from_slice(&qinfo_body);
+        let mut quals = vec![0x30, u8::try_from(qinfo.len()).expect("short")];
+        quals.extend_from_slice(&qinfo);
+        let policy_oid = [0x06, 0x06, 0x67, 0x81, 0x0c, 0x01, 0x02, 0x01];
+        let mut info_body = policy_oid.to_vec();
+        info_body.extend_from_slice(&quals);
+        let mut info = vec![0x30, u8::try_from(info_body.len()).expect("short")];
+        info.extend_from_slice(&info_body);
+        let mut der = vec![0x30, u8::try_from(info.len()).expect("short")];
+        der.extend_from_slice(&info);
+
+        assert_eq!(
+            Rfc5280ExplicitTextEncodingLint.check_cert(
+                &cert_with_policies(der),
+                SubjectKind::Any,
+                0
+            ),
+            LintResult::Pass,
+            "CPSuri is an IA5String by definition and is not explicitText"
+        );
+    }
+
+    #[test]
+    fn explicit_text_ignores_a_certificate_without_policies() {
+        assert_eq!(
+            Rfc5280ExplicitTextEncodingLint.check_cert(
+                &load_cert("leaf-p256-365d-no-san.der"),
+                SubjectKind::Any,
+                0
+            ),
+            LintResult::NotApplicable
+        );
+    }
+
+    #[test]
+    fn explicit_text_metadata_cites_rfc6818() {
+        let lint = Rfc5280ExplicitTextEncodingLint;
+        assert_eq!(lint.id(), "rfc5280.cert.policies.explicit_text_encoding");
+        assert_eq!(
+            lint.citation(),
+            "RFC 5280 §4.2.1.4 (as amended by RFC 6818 §3)"
+        );
+        assert_eq!(lint.severity(), Severity::Error);
+        assert_eq!(
+            lint.spec_url(),
+            Some("https://www.rfc-editor.org/rfc/rfc6818#section-3"),
+            "the URL points at what changed, not at the superseded paragraph"
+        );
     }
 
     // --- rfc5280.crl.extensions.criticality ----------------------------

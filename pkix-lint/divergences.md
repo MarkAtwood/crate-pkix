@@ -32,6 +32,7 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.signature.algorithm_match` | RFC 5280 §4.1.1.2 | Error | Any |
 | `rfc5280.cert.extensions.syntax` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.extensions.criticality` | RFC 5280 §4.2 | Error | Any |
+| `rfc5280.cert.policies.explicit_text_encoding` | RFC 5280 §4.2.1.4 (RFC 6818 §3) | Error | Any |
 | `rfc5280.crl.extensions.criticality` | RFC 5280 §5.2, §5.3 | Error | *(CRL)* |
 | `rfc5280.crl.signature.algorithm_match` | RFC 5280 §5.1.1.2 | Error | *(CRL)* |
 | `rfc5280.cert.aki.required` | RFC 5280 §4.2.1.1 | Error | Any |
@@ -298,6 +299,67 @@ CRL must not list a serial twice — the one that leaves x509-limbo's
 `crl::structure::crl-duplicate-revoked-serial` disagreeing — would now
 have somewhere to live, in `pkix-lint-cabf` with `Scope::Crl`. It has not
 been written.
+
+### RFC 6818 reversed §4.2.1.4's encoding rule, and the lint follows RFC 6818
+
+`rfc5280.cert.policies.explicit_text_encoding` reports an `explicitText`
+encoded as `IA5String`. Under **unamended** RFC 5280 that was an explicit
+`MAY`, so a CA that chose it was following the specification as written.
+RFC 6818 §3 replaced the paragraph:
+
+| encoding | RFC 5280 | RFC 6818 §3 |
+|---|---|---|
+| `utf8String` | SHOULD | SHOULD |
+| `ia5String` | MAY | **MUST NOT** |
+| `visibleString` | MUST NOT | acceptable, less preferred |
+| `bmpString` | MUST NOT | acceptable, less preferred |
+
+Both directions flipped. The lint reports the RFC 6818 reading, including
+*accepting* `visibleString` and `bmpString`, which unamended RFC 5280
+forbade — so on this rule the lint is deliberately looser than the base
+document in two places and stricter in one. RFC 6818 has been what
+updates the profile since January 2013; RFC 5280 unamended has not been
+the specification for that long.
+
+Only the `MUST NOT` is reported. The preference for `utf8String` over the
+other two is a SHOULD, and this lint's `Severity::Error` is for the
+prohibition.
+
+### The `explicitText` tag is read directly, not decoded
+
+`x509_cert::ext::pkix::certpolicy` cannot represent two of the four
+`DisplayText` alternatives — `visibleString` and `bmpString` are absent
+from the enum as of x509-cert 0.3.1, and the type's own documentation says
+so. It also declares `UserNotice::notice_ref` as
+`Option<GeneralizedTime>` where RFC 5280 says `NoticeReference`, which it
+defines correctly in the same module and never uses.
+
+Using the typed API would therefore invert the lint: the one encoding RFC
+6818 prohibits decodes cleanly, and the two it newly permits fail to
+decode and would be reported as malformed. So the lint walks the
+`UserNotice` SEQUENCE at the TLV level and reads the `DisplayText` tag,
+which is all the rule needs — the prohibition is about the encoding, and
+the encoding is the tag.
+
+A malformed qualifier produces no finding here;
+`rfc5280.cert.extensions.syntax` owns a malformed extension (PKIX-64rb).
+
+### RFC 6818 §5's domainComponent conversion is not a verifier rule
+
+RFC 6818 §5 replaced RFC 5280 §7.3's first paragraph, adding that the
+`ToASCII` conversion for an IDN label in a `domainComponent` attribute
+must be performed "with the UseSTD3ASCIIRules flag set".
+
+Nothing here implements it, and nothing should: §7.3 tells whoever
+*constructs* a distinguished name how to encode a label into it. This
+workspace compares distinguished names as DER — byte-wise, per RFC 5280
+§7.1's requirement — and performs no IDN conversion on a
+`domainComponent` anywhere. There is no conversion step for the flag to
+apply to.
+
+An implementation that did convert would need the flag. Recorded here so
+that if one is ever added, the requirement is already written down rather
+than rediscovered.
 
 ## Interpretations
 

@@ -1270,6 +1270,19 @@ pub struct TrustAnchor {
     /// issuer's statement about how long it may be used, and a trust
     /// store is exactly where an expired root sits unnoticed for years.
     ///
+    /// Retaining it is not merely permitted but named as an option.
+    /// [RFC 6818][rfc6818] §4 replaced §6.2's third paragraph, and the
+    /// replacement ends: "Implementations are free to make use of any
+    /// additional information that is included in a trust anchor
+    /// representation, or to ignore such information." The four fields
+    /// this type keeps from an anchor certificate — this one,
+    /// [`name_constraints`][Self::name_constraints],
+    /// [`extended_key_usage`][Self::extended_key_usage] and
+    /// [`crl_sign`][Self::crl_sign] — are that choice exercised, and
+    /// `PKIX-2mof` made it before anyone here had read RFC 6818.
+    ///
+    /// [rfc6818]: https://www.rfc-editor.org/rfc/rfc6818#section-4
+    ///
     /// [`validate_path`] compares [`ValidationPolicy::current_time_unix`] against
     /// this and reports [`AnchorDefect::Expired`] or
     /// [`AnchorDefect::NotYetValid`]. The structural requirements are
@@ -2346,15 +2359,45 @@ pub struct PolicyTreeNode {
 
     /// Policy qualifiers attached to this node, in the upstream
     /// `PolicyQualifierInfo` form: a `(policy_qualifier_id, qualifier)`
-    /// pair where `qualifier` is a raw `der::Any`. Decoding is left to
-    /// the caller because [the `x509-cert` 0.2.5 `UserNotice` type has
-    /// an upstream typo on `notice_ref`][1] — pass-through avoids the
-    /// buggy decoder. The two standard qualifier IDs are
-    /// `id-qt-cps` (1.3.6.1.5.5.7.2.1, qualifier is a `CPSuri` /
-    /// `IA5String`) and `id-qt-unotice` (1.3.6.1.5.5.7.2.2, qualifier
-    /// is a `UserNotice`).
+    /// pair where `qualifier` is a raw `der::Any`. The two standard
+    /// qualifier IDs are `id-qt-cps` (1.3.6.1.5.5.7.2.1, qualifier is a
+    /// `CPSuri` / `IA5String`) and `id-qt-unotice` (1.3.6.1.5.5.7.2.2,
+    /// qualifier is a `UserNotice`).
     ///
-    /// [1]: https://github.com/RustCrypto/formats/issues/x509-cert
+    /// # Why the qualifier is passed through undecoded
+    ///
+    /// `x509_cert::ext::pkix::certpolicy` cannot decode two of the shapes
+    /// RFC 5280 §4.2.1.4 defines, as of x509-cert 0.3.1:
+    ///
+    /// - `UserNotice::notice_ref` is declared `Option<GeneralizedTime>`.
+    ///   RFC 5280 says `NoticeReference`, which is a `SEQUENCE` of a
+    ///   `DisplayText` and a `SEQUENCE OF INTEGER`. The crate defines
+    ///   `NoticeReference` correctly in the same module and never uses
+    ///   it, so a `UserNotice` that actually carries a `noticeRef` fails
+    ///   to decode.
+    /// - `DisplayText` implements only the `ia5String` and `utf8String`
+    ///   alternatives of a four-way CHOICE; `visibleString` and
+    ///   `bmpString` are absent, and the type's own documentation says
+    ///   so. `der` has carried `Tag::VisibleString` and `Tag::BmpString`
+    ///   since RustCrypto/formats#160, so the tags are available.
+    ///
+    /// The second defect became the more consequential one with RFC 6818
+    /// §3, which replaced §4.2.1.4's encoding guidance: `visibleString`
+    /// and `bmpString` went from MUST NOT to "acceptable but less
+    /// preferred", and `ia5String` went from MAY to MUST NOT. So the
+    /// upstream `DisplayText` now decodes exactly the one encoding the
+    /// profile prohibits and neither of the two it newly permits.
+    ///
+    /// Passing the `Any` through costs a caller the decode and keeps both
+    /// defects out of this crate's results. `rfc5280.cert.policies.explicit_text_encoding`
+    /// reads the `DisplayText` tag directly for the same reason.
+    ///
+    /// An earlier version of this comment called the first defect a
+    /// "typo on `notice_ref`" and cited
+    /// `github.com/RustCrypto/formats/issues/x509-cert`, which is not an
+    /// issue URL. No upstream issue exists for either defect; searching
+    /// RustCrypto/formats for `UserNotice` and `NoticeReference` returns
+    /// nothing.
     #[cfg_attr(feature = "serde", serde(with = "crate::serde_der::vec"))]
     pub qualifiers: Vec<x509_cert::ext::pkix::certpolicy::PolicyQualifierInfo>,
 

@@ -46,6 +46,8 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # Every update to RFC 5280, read and dispositioned. An update in
 # neither list is reported.
 #
+# 6818  clarifications; the explicitText encoding reversal is
+#       implemented -- see [rfc6818] below
 # 8398  the internationalized-email otherName, obsoleted by 9598, which
 #       this workspace now implements -- see [rfc9598] below
 # 8399  Internationalization Updates to RFC 5280, obsoleted by 9549
@@ -55,11 +57,10 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # 9618  policy validation, already cited by pkix-path
 # 10007 the cRLSign presence check in 6.3.3(f); implemented -- see
 #       [rfc10007] below
-acknowledged_updates = ["8398", "8399", "9549", "9598", "9618", "10007"]
+acknowledged_updates = ["6818", "8398", "8399", "9549", "9598", "9618", "10007"]
 
 [rfc5280.tracked_updates]
 # Read, needs work here, and a bead says what.
-6818  = "PKIX-k1so"   # explicitText encoding, IDN label conversion, self-signed
 9608  = "PKIX-gslw"   # noRevAvail, for certificates with no revocation info
 9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
 
@@ -172,6 +173,25 @@ local-parts, which is why `matches_rfc822_name` serves both -- and the
 lint `rfc5280.cert.nc.rfc822_host_or_domain`, which reports the
 per-mailbox constraint form section 2.2 removed. Implemented under
 PKIX-z1o9.
+"""
+
+# Four clarifications to RFC 5280, one of which reverses a rule. Cited
+# nowhere here for thirteen years until PKIX-k1so read it.
+[rfc6818]
+disposition = "normative"
+title = "Updates to the Internet X.509 PKI Certificate and CRL Profile"
+why = """
+Section 3 replaces section 4.2.1.4's explicitText encoding paragraph,
+making IA5String a MUST NOT where RFC 5280 had it as a MAY and making
+VisibleString and BMPString acceptable where RFC 5280 forbade them --
+implemented as `rfc5280.cert.policies.explicit_text_encoding`. Section 4
+replaces section 6.2's third paragraph and explicitly permits an
+implementation to use information carried in a trust anchor
+representation, which is what `pkix_path::TrustAnchor` does. Section 2's
+scope note on self-issued and self-signed certificates is cited at
+`pkix_lint::cert::is_self_issued`. Section 5's domainComponent ToASCII
+flag applies to constructing a DN and there is no such step here -- see
+pkix-lint/divergences.md.
 """
 
 [rfc4985]

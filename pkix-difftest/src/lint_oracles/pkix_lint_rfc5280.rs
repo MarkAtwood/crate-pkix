@@ -43,11 +43,12 @@ use der::Decode as _;
 use pkix_lint::{
     rfc5280::{
         Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
-        Rfc5280EkuServerAuthLint, Rfc5280ExtensionCriticalityLint, Rfc5280ExtensionSyntaxLint,
-        Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
-        Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
-        Rfc5280SanDnsNameSyntaxLint, Rfc5280SanRequiredWhenSubjectEmptyLint,
-        Rfc5280SignatureAlgorithmMatchLint, Rfc5280SkiRequiredLint,
+        Rfc5280EkuServerAuthLint, Rfc5280ExplicitTextEncodingLint, Rfc5280ExtensionCriticalityLint,
+        Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint,
+        Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
+        Rfc5280NameConstraintsNonEmptyLint, Rfc5280SanDnsNameSyntaxLint,
+        Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
+        Rfc5280SkiRequiredLint,
     },
     Lint, LintRunner, SubjectKind,
 };
@@ -93,6 +94,7 @@ impl PkixLintRfc5280Oracle {
             // silent pass.
             Box::new(Rfc5280ExtensionSyntaxLint),
             Box::new(Rfc5280ExtensionCriticalityLint),
+            Box::new(Rfc5280ExplicitTextEncodingLint),
         ];
         Self {
             runner: LintRunner::new(lints),
@@ -180,6 +182,7 @@ mod tests {
                 "rfc5280.cert.nc.ca_only",
                 "rfc5280.cert.nc.dnsname_syntax",
                 "rfc5280.cert.nc.non_empty",
+                "rfc5280.cert.policies.explicit_text_encoding",
                 "rfc5280.cert.san.dnsname_syntax",
                 "rfc5280.cert.san.required_when_subject_empty",
                 "rfc5280.cert.serial_number.max_octets",
