@@ -261,7 +261,7 @@ import urllib.request
 # text output has to mean the same thing in every one of them. Isolated
 # mode drops this script's own directory from sys.path, hence the parent.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from tsvcommon import COLUMNS, has_policy_mappings, policy_oids
+from tsvcommon import COLUMNS, has_policy_mappings, policy_oids_from_der
 
 HERE = pathlib.Path(__file__).resolve().parent
 AGENT = "pkix-fixture-fetch"
@@ -551,7 +551,7 @@ def describe(der: bytes) -> dict:
         "subject": field(der, "-subject"),
         "issuer": field(der, "-issuer"),
         "mappings": has_policy_mappings(t),
-        "policies": policy_oids(t),
+        "policies": policy_oids_from_der(der),
         "not_before": not_before,
         "not_after": not_after,
         "sigalg": sigalg.group(1) if sigalg else "",

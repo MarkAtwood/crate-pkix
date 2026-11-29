@@ -279,7 +279,7 @@ import zipfile
 # text output has to mean the same thing in every one of them. Isolated
 # mode drops this script's own directory from sys.path, hence the parent.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from tsvcommon import COLUMNS, has_policy_mappings, policy_oids
+from tsvcommon import COLUMNS, has_policy_mappings, policy_oids_from_der
 
 HERE = pathlib.Path(__file__).resolve().parent
 STORE = "icao-csca"
@@ -523,7 +523,7 @@ def build() -> tuple[str, str]:
                     str(unix_secs(field(pem, "-enddate"))),
                     sigalg(text),
                     has_policy_mappings(text),
-                    policy_oids(text),
+                    policy_oids_from_der(der),
                     subject,
                     field(pem, "-issuer"),
                     country_of(subject),
