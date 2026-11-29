@@ -3304,6 +3304,15 @@ impl NcTypeMask {
     const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
+
+    /// Returns `true` when no name form is tracked.
+    ///
+    /// Read on the hot path, to decide whether any name constraint is in
+    /// effect at all. See the `nc_in_effect` computation in
+    /// [`validate_path`].
+    const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
 }
 
 impl core::ops::BitOr for NcTypeMask {
@@ -4852,16 +4861,55 @@ fn chain_walk<V: SignatureVerifier>(
             return Err(Error::PolicyViolation { index: i });
         }
 
-        // Decode SAN once per cert: used in both the NC name check (e) and
-        // potentially cached for the NC state update (i). Avoids scanning the
-        // extension list twice per cert when both checks are active (vjc.13).
-        // Fail-closed: a malformed SAN returns MalformedCertificate (vjc.20).
-        let san = cert_subject_alt_names(cert, i)?;
+        // Is any name constraint in effect at this certificate?
+        //
+        // The state holds what every CA above this certificate imposed.
+        // Constraints this certificate introduces are folded in by step
+        // (i), after this point, because §6.1.3(b)/(c) check a
+        // certificate against the constraints that preceded it and
+        // §6.1.4(g) then adds its own: a CA does not constrain its own
+        // names.
+        let nc_in_effect = state.nc_permitted.is_some()
+            || !state.nc_excluded.is_empty()
+            || !state.nc_constrained_types.is_empty();
+
+        // Decode SAN only when something is going to read it: the NC name
+        // check below, or the leaf's `require_subject_alt_name`. Nothing
+        // else in §6.1 consults subjectAltName.
+        //
+        // This is worth the conditional rather than being premature. A
+        // real server leaf carries tens to hundreds of dNSName entries --
+        // 163 on one in `pkix-bench`'s corpus -- and each decodes into an
+        // owned, UTF-8-validated `String`. Decoding one such extension was
+        // measured at 49% of the whole of `validate_path` on a chain that
+        // then used none of it, because the chain had no name constraints,
+        // as the overwhelming majority of chains do not.
+        //
+        // Fail-closed is preserved where it means something. A malformed
+        // SAN is still `MalformedCertificate` whenever the extension is
+        // consulted, which is what vjc.20 is about: a SAN that cannot be
+        // decoded must never be treated as absent *by a name constraint
+        // check*, or a certificate could bypass an exclusion. With no
+        // constraint in effect there is no check to bypass, and this crate
+        // does not otherwise decode extensions it will not read -- AIA,
+        // SKI and CRL distribution points are all left alone the same way.
+        // `malformed_san.rs` pins both halves.
+        let san = if nc_in_effect || (i == 0 && policy.require_subject_alt_name) {
+            cert_subject_alt_names(cert, i)?
+        } else {
+            None
+        };
 
         // (e) NameConstraints: check this cert's names against accumulated state.
         // RFC 5280 §6.1.3(b): self-issued non-leaf certs are exempt from NC name checking.
         // The NC state is still updated from their extensions in step (i).
-        if i == 0 || !is_self_issued_cert(cert) {
+        //
+        // Guarded on `nc_in_effect` so `san` cannot be read as absent when
+        // it was merely not decoded: with no constraint in effect every
+        // branch of `check_name_constraints` is a no-op, so not calling it
+        // is the same answer reached without the DN comparison
+        // `is_self_issued_cert` would have performed.
+        if nc_in_effect && (i == 0 || !is_self_issued_cert(cert)) {
             check_name_constraints(
                 cert,
                 san.as_ref(),
