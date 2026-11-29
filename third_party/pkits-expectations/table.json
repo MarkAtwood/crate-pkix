@@ -1,0 +1,4451 @@
+{
+  "columns": {
+    "aosp": {
+      "kind": "expectation",
+      "source": {
+        "component": "platform/external/nist-pkits",
+        "paths": [
+          "src/libcore/java/security/cert/X509CertificateNistPkitsTest.java",
+          "extract-pkits-tests.pl"
+        ],
+        "project": "AOSP",
+        "repository": "https://android.googlesource.com/platform/external/nist-pkits",
+        "version": "8dc2613fd7b87320915503751d8f0d95da6556b9"
+      },
+      "what_is_measured": "The platform CertPathValidator of the Android the generated tests were run against, via assertValidPath / assertInvalidPath. The generator skips sections 4.8 to 4.12 outright."
+    },
+    "bouncycastle": {
+      "kind": "expectation",
+      "source": {
+        "classes": {
+          "NistCertPathReviewerTest": "prov/src/test/java/org/bouncycastle/jce/provider/test/nist/NistCertPathReviewerTest.java",
+          "NistCertPathTest": "prov/src/test/java/org/bouncycastle/jce/provider/test/nist/NistCertPathTest.java"
+        },
+        "component": "bc-java, JCE provider tests",
+        "project": "BouncyCastle",
+        "repository": "https://github.com/bcgit/bc-java",
+        "version": "r1rv82"
+      },
+      "what_is_measured": "CertPathValidator for the primary column; PKIXCertPathReviewer is a separate API and is reported separately rather than merged."
+    },
+    "go": {
+      "kind": "expectation",
+      "source": {
+        "component": "crypto/x509",
+        "path": "src/crypto/x509/pkits_test.go",
+        "project": "Go",
+        "repository": "https://github.com/golang/go",
+        "url": "https://raw.githubusercontent.com/golang/go/go1.25.0/src/crypto/x509/pkits_test.go",
+        "version": "go1.25.0"
+      },
+      "what_is_measured": "policiesValid on a caller-supplied path, not Certificate.Verify. The harness asserts agreement with the suite's own ShouldValidate for every test in its allowlist."
+    },
+    "heimdal": {
+      "kind": "expectation",
+      "source": {
+        "component": "lib/hx509",
+        "paths": [
+          "lib/hx509/data/nist-data",
+          "lib/hx509/data/nist-data2",
+          "lib/hx509/test_nist.in",
+          "lib/hx509/test_nist2.in"
+        ],
+        "project": "Heimdal (as shipped by Apple)",
+        "repository": "https://github.com/apple-oss-distributions/Heimdal",
+        "version": "main"
+      },
+      "what_is_measured": "hxtool verify against data/nist-data2, which is the larger of the two tables and the one carrying hx509's reasons for declining a test. data/nist-data is reported beside it, not merged into it."
+    },
+    "openssl": {
+      "kind": "observation",
+      "source": {
+        "rows": 247,
+        "source": "pkix-difftest/baseline-pkits.json"
+      }
+    },
+    "pkix-path": {
+      "kind": "observation",
+      "source": {
+        "rows": 247,
+        "source": "pkix-difftest/baseline-pkits.json"
+      }
+    },
+    "pyca": {
+      "kind": "observation",
+      "source": {
+        "rows": 247,
+        "source": "pkix-difftest/baseline-pkits.json"
+      }
+    }
+  },
+  "comparable_tests": 249,
+  "corpus": {
+    "manifest": "pkix-path/tests/pkits/vectors.json",
+    "provenance": "Developed by NIST with BAE Systems and the NSA. Public domain: a United States Government work under 17 USC 105.",
+    "suite": "NIST PKITS, Path Validation Testing",
+    "tests": 249,
+    "version": "PKITS 1.0.1, posted 2011-04-14"
+  },
+  "declined_with_a_reason": {
+    "heimdal": {
+      "4.1.4 Valid DSA Signatures Test4": "Reject - Application can not process DSA signatures",
+      "4.11.2 Valid inhibitPolicyMapping Test2": "Reject - unrecognized critical extension",
+      "4.12.2 Valid inhibitAnyPolicy Test2": "Reject - unrecognized critical extension"
+    },
+    "pkix-path": {
+      "4.1.5 Valid DSA Parameter Inheritance Test5": "DSA is not implemented; the recorded stance is verify-only and opt-in, and RFC 3279 2.3.2 domain-parameter inheritance is the awkward half of this one",
+      "4.2.3 Valid pre2000 UTC notBefore Date Test3": "UTCTime before 1970 is out of scope: der 0.8 supports 1970-2049 and lifting the floor would mean forking the DER layer"
+    }
+  },
+  "disagreements": [
+    {
+      "ground_truth": true,
+      "pkits": "4.1.4 Valid DSA Signatures Test4",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "bouncycastle": "expects-pass",
+        "heimdal": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.2.4 Valid GeneralizedTime notBefore Date Test4",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "bouncycastle": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.3.3 Valid Name Chaining Whitespace Test3",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.3.4 Valid Name Chaining Whitespace Test4",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.3.5 Valid Name Chaining Capitalization Test5",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.3.10 Valid Rollover from PrintableString to UTF8String Test10",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.3.11 Valid UTF8String Case Insensitive Match Test11",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.1 Missing CRL Test1",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.4 Invalid Bad CRL Signature Test4",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.5 Invalid Bad CRL Issuer Name Test5",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.6 Invalid Wrong CRL Test6",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.10 Invalid Unknown CRL Extension Test10",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "bouncycastle": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.11 Invalid Old CRL nextUpdate Test11",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.12 Invalid pre2000 CRL nextUpdate Test12",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.4.19 Valid Separate Certificate and CRL Keys Test19",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "bouncycastle": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.4.21 Invalid Separate Certificate and CRL Keys Test21",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.5.4 Valid Basic Self-Issued New With Old Test4",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.5.6 Valid Basic Self-Issued CRL Signing Key Test6",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.6.4 Valid basicConstraints Not Critical Test4",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.6.15 Valid Self-Issued pathLenConstraint Test15",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.6.17 Valid Self-Issued pathLenConstraint Test17",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.7.4 Invalid keyUsage Critical cRLSign False Test4",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "heimdal": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.7.5 Invalid keyUsage Not Critical cRLSign False Test5",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "heimdal": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.1 All Certificates Same Policy Test1 (Subpart 3)",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.2 All Certificates No Policies Test2 (Subpart 2)",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.3 Different Policies Test3 (Subpart 2)",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.3 Different Policies Test3 (Subpart 3)",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.4 Different Policies Test4",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.5 Different Policies Test5",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.6 Overlapping Policies Test6 (Subpart 3)",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.7 Different Policies Test7",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.8 Different Policies Test8",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.9 Different Policies Test9",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.12 Different Policies Test12",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.8.14 AnyPolicy Test14 (Subpart 2)",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.9.1 Valid RequireExplicitPolicy Test1",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.9.2 Valid RequireExplicitPolicy Test2",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.9.3 Invalid RequireExplicitPolicy Test3",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.9.4 Valid RequireExplicitPolicy Test4",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.9.5 Invalid RequireExplicitPolicy Test5",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.9.6 Valid Self-Issued requireExplicitPolicy Test6",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.9.7 Invalid Self-Issued requireExplicitPolicy Test7",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.9.8 Invalid Self-Issued requireExplicitPolicy Test8",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.1.2 Valid Policy Mapping Test1 (Subpart 2)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.1.3 Valid Policy Mapping Test1 (Subpart 3)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.2 Invalid Policy Mapping Test2 (Subpart 1)",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.3 Valid Policy Mapping Test3 (Subpart 1)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.4 Invalid Policy Mapping Test4",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.5 Valid Policy Mapping Test5 (Subpart 2)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.6 Valid Policy Mapping Test6 (Subpart 2)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.7 Invalid Mapping From anyPolicy Test7",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.8 Invalid Mapping To anyPolicy Test8",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.10.9 Valid Policy Mapping Test9",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.10 Invalid Policy Mapping Test10",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.10.11 Valid Policy Mapping Test11",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.10.13 Valid Policy Mapping Test13 (Subpart 1)",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.10.13 Valid Policy Mapping Test13 (Subpart 3)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.10.14 Valid Policy Mapping Test14",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.1 Invalid inhibitPolicyMapping Test1",
+      "verdicts": {
+        "bouncycastle": "expects-fail",
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.11.2 Valid inhibitPolicyMapping Test2",
+      "verdicts": {
+        "go": "expects-pass",
+        "heimdal": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.3 Invalid inhibitPolicyMapping Test3",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.11.4 Valid inhibitPolicyMapping Test4",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.5 Invalid inhibitPolicyMapping Test5",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.6 Invalid inhibitPolicyMapping Test6",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.11.7 Valid Self-Issued inhibitPolicyMapping Test7",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.8 Invalid Self-Issued inhibitPolicyMapping Test8",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.9 Invalid Self-Issued inhibitPolicyMapping Test9",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.10 Invalid Self-Issued inhibitPolicyMapping Test10",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.11.11 Invalid Self-Issued inhibitPolicyMapping Test11",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.1 Invalid inhibitAnyPolicy Test1",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.12.2 Valid inhibitAnyPolicy Test2",
+      "verdicts": {
+        "go": "expects-pass",
+        "heimdal": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.12.3 inhibitAnyPolicy Test3 (Subpart 1)",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.3 inhibitAnyPolicy Test3 (Subpart 2)",
+      "verdicts": {
+        "go": "expects-fail",
+        "pkix-path": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.4 Invalid inhibitAnyPolicy Test4",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.5 Invalid inhibitAnyPolicy Test5",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.6 Invalid inhibitAnyPolicy Test6",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.12.7 Valid Self-Issued inhibitAnyPolicy Test7",
+      "verdicts": {
+        "bouncycastle": "expects-pass",
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.8 Invalid Self-Issued inhibitAnyPolicy Test8",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.12.9 Valid Self-Issued inhibitAnyPolicy Test9",
+      "verdicts": {
+        "go": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.12.10 Invalid Self-Issued inhibitAnyPolicy Test10",
+      "verdicts": {
+        "go": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.1 Valid DN nameConstraints Test1",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.4 Valid DN nameConstraints Test4",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.5 Valid DN nameConstraints Test5",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.6 Valid DN nameConstraints Test6",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.11 Valid DN nameConstraints Test11",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.14 Valid DN nameConstraints Test14",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.18 Valid DN nameConstraints Test18",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.19 Valid Self-Issued DN nameConstraints Test19",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.27 Valid DN and RFC822 nameConstraints Test27",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.34 Valid URI nameConstraints Test34",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.13.36 Valid URI nameConstraints Test36",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.3 Invalid distributionPoint Test3",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "bouncycastle": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.8 Invalid distributionPoint Test8",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "bouncycastle": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.9 Invalid distributionPoint Test9",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "bouncycastle": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.11 Invalid onlyContainsUserCerts CRL Test11",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.12 Invalid onlyContainsCACerts CRL Test12",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.14 Invalid onlyContainsAttributeCerts Test14",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.17 Invalid onlySomeReasons Test17",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "bouncycastle": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.18 Valid onlySomeReasons Test18",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.19 Valid onlySomeReasons Test19",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.22 Valid IDP with indirectCRL Test22",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.24 Valid IDP with indirectCRL Test24",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.25 Valid IDP with indirectCRL Test25",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.26 Invalid IDP with indirectCRL Test26",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.27 Invalid cRLIssuer Test27",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.28 Valid cRLIssuer Test28",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.29 Valid cRLIssuer Test29",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.30 Valid cRLIssuer Test30",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.31 Invalid cRLIssuer Test31",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.32 Invalid cRLIssuer Test32",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.14.33 Valid cRLIssuer Test33",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.14.35 Invalid cRLIssuer Test35",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-fail",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.15.1 Invalid deltaCRLIndicator No Base Test1",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.15.3 Invalid delta-CRL Test3",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.15.5 Valid delta-CRL Test5",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": true,
+      "pkits": "4.15.7 Valid delta-CRL Test7",
+      "verdicts": {
+        "aosp": "expects-pass",
+        "heimdal": "expects-pass",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-pass",
+        "pyca": "expects-fail"
+      }
+    },
+    {
+      "ground_truth": false,
+      "pkits": "4.15.10 Invalid delta-CRL Test10",
+      "verdicts": {
+        "aosp": "expects-fail",
+        "openssl": "expects-pass",
+        "pkix-path": "expects-fail",
+        "pyca": "expects-pass"
+      }
+    }
+  ],
+  "not_comparable_initial_state": {
+    "openssl": 35,
+    "pyca": 35
+  },
+  "rows": [
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.1.1 Valid Signatures Test1",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.1.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.1.2 Invalid CA Signature Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.1.2"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.1.3 Invalid EE Signature Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.1.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-fail",
+      "openssl": "expects-pass",
+      "pkits": "4.1.4 Valid DSA Signatures Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.1.4"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "not-attempted",
+      "pkits": "4.1.5 Valid DSA Parameter Inheritance Test5",
+      "pkix-path": "declined",
+      "pyca": "not-attempted",
+      "section": "4.1.5"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.1.6 Invalid DSA Signature Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.1.6"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.2.1 Invalid CA notBefore Date Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.2.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.2.2 Invalid EE notBefore Date Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.2.2"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "not-attempted",
+      "pkits": "4.2.3 Valid pre2000 UTC notBefore Date Test3",
+      "pkix-path": "declined",
+      "pyca": "not-attempted",
+      "section": "4.2.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.2.4 Valid GeneralizedTime notBefore Date Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.2.4"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.2.5 Invalid CA notAfter Date Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.2.5"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.2.6 Invalid EE notAfter Date Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.2.6"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.2.7 Invalid pre2000 UTC EE notAfter Date Test7",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.2.7"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.2.8 Valid GeneralizedTime notAfter Date Test8",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.2.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.3.1 Invalid Name Chaining EE Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.3.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.3.2 Invalid Name Chaining Order Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.3.2"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.3.3 Valid Name Chaining Whitespace Test3",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.3.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.3.4 Valid Name Chaining Whitespace Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.3.4"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.3.5 Valid Name Chaining Capitalization Test5",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.3.5"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.3.6 Valid Name Chaining UIDs Test6",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.3.6"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.3.7 Valid RFC3280 Mandatory Attribute Types Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.3.7"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.3.8 Valid RFC3280 Optional Attribute Types Test8",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.3.8"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.3.9 Valid UTF8String Encoded Names Test9",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.3.9"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.3.10 Valid Rollover from PrintableString to UTF8String Test10",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.3.10"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.3.11 Valid UTF8String Case Insensitive Match Test11",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.3.11"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.1 Missing CRL Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.2 Invalid Revoked CA Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.2"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.3 Invalid Revoked EE Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.3"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.4.4 Invalid Bad CRL Signature Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.4"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.5 Invalid Bad CRL Issuer Name Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.5"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.6 Invalid Wrong CRL Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.6"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.4.7 Valid Two CRLs Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.4.7"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.8 Invalid Unknown CRL Entry Extension Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.9 Invalid Unknown CRL Extension Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.9"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.10 Invalid Unknown CRL Extension Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.10"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.11 Invalid Old CRL nextUpdate Test11",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.11"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.12 Invalid pre2000 CRL nextUpdate Test12",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.12"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.4.13 Valid GeneralizedTime CRL nextUpdate Test13",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.4.13"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.4.14 Valid Negative Serial Number Test14",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.4.14"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.15 Invalid Negative Serial Number Test15",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.15"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.4.16 Valid Long Serial Number Test16",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.4.16"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.4.17 Valid Long Serial Number Test17",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.4.17"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.18 Invalid Long Serial Number Test18",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.18"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-fail",
+      "pkits": "4.4.19 Valid Separate Certificate and CRL Keys Test19",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.4.19"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.20 Invalid Separate Certificate and CRL Keys Test20",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.4.20"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.4.21 Invalid Separate Certificate and CRL Keys Test21",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.4.21"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.5.1 Valid Basic Self-Issued Old With New Test1",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.5.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.5.2 Invalid Basic Self-Issued Old With New Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.5.2"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.5.3 Valid Basic Self-Issued New With Old Test3",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.5.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-fail",
+      "pkits": "4.5.4 Valid Basic Self-Issued New With Old Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.5.4"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.5.5 Invalid Basic Self-Issued New With Old Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.5.5"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-fail",
+      "pkits": "4.5.6 Valid Basic Self-Issued CRL Signing Key Test6",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.5.6"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.5.7 Invalid Basic Self-Issued CRL Signing Key Test7",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.5.7"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.5.8 Invalid Basic Self-Issued CRL Signing Key Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.5.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.1 Invalid Missing basicConstraints Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.2 Invalid cA False Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.2"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.3 Invalid cA False Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.4 Valid basicConstraints Not Critical Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.6.4"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.5 Invalid pathLenConstraint Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.5"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.6 Invalid pathLenConstraint Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.6"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.7 Valid pathLenConstraint Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.6.7"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.8 Valid pathLenConstraint Test8",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.6.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.9 Invalid pathLenConstraint Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.9"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.10 Invalid pathLenConstraint Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.10"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.11 Invalid pathLenConstraint Test11",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.11"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.12 Invalid pathLenConstraint Test12",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.12"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.13 Valid pathLenConstraint Test13",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.6.13"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.14 Valid pathLenConstraint Test14",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.6.14"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.15 Valid Self-Issued pathLenConstraint Test15",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.6.15"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.6.16 Invalid Self-Issued pathLenConstraint Test16",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.6.16"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.6.17 Valid Self-Issued pathLenConstraint Test17",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.6.17"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.7.1 Invalid keyUsage Critical keyCertSign False Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.7.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.7.2 Invalid keyUsage Not Critical keyCertSign False Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.7.2"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.7.3 Valid keyUsage Not Critical Test3",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.7.3"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.7.4 Invalid keyUsage Critical cRLSign False Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.7.4"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.7.5 Invalid keyUsage Not Critical cRLSign False Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.7.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.1 All Certificates Same Policy Test1 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.1 All Certificates Same Policy Test1 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.1 All Certificates Same Policy Test1 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.1 All Certificates Same Policy Test1 (Subpart 4)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.2 All Certificates No Policies Test2 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.2 All Certificates No Policies Test2 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.3 Different Policies Test3 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.3 Different Policies Test3 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.3 Different Policies Test3 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.4 Different Policies Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.8.4"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.5 Different Policies Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.8.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.6 Overlapping Policies Test6 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.6 Overlapping Policies Test6 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.6 Overlapping Policies Test6 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.7 Different Policies Test7",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.8.7"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.8 Different Policies Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.8.8"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.9 Different Policies Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.8.9"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.10 All Certificates Same Policies Test10 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.10"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.10 All Certificates Same Policies Test10 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.10"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.10 All Certificates Same Policies Test10 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.10"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.11 All Certificates AnyPolicy Test11 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.11"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.11 All Certificates AnyPolicy Test11 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.11"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.12 Different Policies Test12",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.8.12"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.13 All Certificates Same Policies Test13 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.13"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.13 All Certificates Same Policies Test13 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.13"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.13 All Certificates Same Policies Test13 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.13"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.14 AnyPolicy Test14 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.14"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.14 AnyPolicy Test14 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.14"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.15 User Notice Qualifier Test15",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.15"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.16 User Notice Qualifier Test16",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.16"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.17 User Notice Qualifier Test17",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.17"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.18 User Notice Qualifier Test18 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.18"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.18 User Notice Qualifier Test18 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.18"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.8.19 User Notice Qualifier Test19",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.8.19"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.8.20 CPS Pointer Qualifier Test20",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.8.20"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.1 Valid RequireExplicitPolicy Test1",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.9.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.2 Valid RequireExplicitPolicy Test2",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.9.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.3 Invalid RequireExplicitPolicy Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.9.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.4 Valid RequireExplicitPolicy Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.9.4"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.5 Invalid RequireExplicitPolicy Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.9.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.6 Valid Self-Issued requireExplicitPolicy Test6",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.9.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.7 Invalid Self-Issued requireExplicitPolicy Test7",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.9.7"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.9.8 Invalid Self-Issued requireExplicitPolicy Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.9.8"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.1.1 Valid Policy Mapping Test1 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.1.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.1.2 Valid Policy Mapping Test1 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.1.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.1.3 Valid Policy Mapping Test1 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.1.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.2 Invalid Policy Mapping Test2 (Subpart 1)",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.10.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.2 Invalid Policy Mapping Test2 (Subpart 2)",
+      "pkix-path": "expects-fail",
+      "pyca": "not-comparable",
+      "section": "4.10.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.3 Valid Policy Mapping Test3 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.3 Valid Policy Mapping Test3 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.4 Invalid Policy Mapping Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.10.4"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.5 Valid Policy Mapping Test5 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.5 Valid Policy Mapping Test5 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.6 Valid Policy Mapping Test6 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.6 Valid Policy Mapping Test6 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.7 Invalid Mapping From anyPolicy Test7",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.10.7"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.8 Invalid Mapping To anyPolicy Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.10.8"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.9 Valid Policy Mapping Test9",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.10.9"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.10 Invalid Policy Mapping Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.10.10"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.11 Valid Policy Mapping Test11",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.10.11"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.12 Valid Policy Mapping Test12 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.12"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.12 Valid Policy Mapping Test12 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.12"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.13 Valid Policy Mapping Test13 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.10.13"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.13 Valid Policy Mapping Test13 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.13"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.10.13 Valid Policy Mapping Test13 (Subpart 3)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.10.13"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.10.14 Valid Policy Mapping Test14",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.10.14"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-fail",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.1 Invalid inhibitPolicyMapping Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "expects-fail",
+      "openssl": "expects-pass",
+      "pkits": "4.11.2 Valid inhibitPolicyMapping Test2",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.11.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.3 Invalid inhibitPolicyMapping Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.4 Valid inhibitPolicyMapping Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.11.4"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.5 Invalid inhibitPolicyMapping Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.6 Invalid inhibitPolicyMapping Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.7 Valid Self-Issued inhibitPolicyMapping Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.11.7"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.8 Invalid Self-Issued inhibitPolicyMapping Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.8"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.9 Invalid Self-Issued inhibitPolicyMapping Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.9"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.10 Invalid Self-Issued inhibitPolicyMapping Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.10"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.11.11 Invalid Self-Issued inhibitPolicyMapping Test11",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.11.11"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.1 Invalid inhibitAnyPolicy Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.12.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "expects-fail",
+      "openssl": "expects-pass",
+      "pkits": "4.12.2 Valid inhibitAnyPolicy Test2",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.12.2"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.3 inhibitAnyPolicy Test3 (Subpart 1)",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.12.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "not-comparable",
+      "pkits": "4.12.3 inhibitAnyPolicy Test3 (Subpart 2)",
+      "pkix-path": "expects-pass",
+      "pyca": "not-comparable",
+      "section": "4.12.3"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.4 Invalid inhibitAnyPolicy Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.12.4"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.5 Invalid inhibitAnyPolicy Test5",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.12.5"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.6 Invalid inhibitAnyPolicy Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.12.6"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "expects-pass",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.7 Valid Self-Issued inhibitAnyPolicy Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.12.7"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.8 Invalid Self-Issued inhibitAnyPolicy Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.12.8"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-pass",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.9 Valid Self-Issued inhibitAnyPolicy Test9",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.12.9"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "expects-fail",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-pass",
+      "pkits": "4.12.10 Invalid Self-Issued inhibitAnyPolicy Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.12.10"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.1 Valid DN nameConstraints Test1",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.2 Invalid DN nameConstraints Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.2"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.3 Invalid DN nameConstraints Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.4 Valid DN nameConstraints Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.4"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.5 Valid DN nameConstraints Test5",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.5"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.6 Valid DN nameConstraints Test6",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.6"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.7 Invalid DN nameConstraints Test7",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.7"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.8 Invalid DN nameConstraints Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.9 Invalid DN nameConstraints Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.9"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.10 Invalid DN nameConstraints Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.10"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.11 Valid DN nameConstraints Test11",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.11"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.12 Invalid DN nameConstraints Test12",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.12"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.13 Invalid DN nameConstraints Test13",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.13"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.14 Valid DN nameConstraints Test14",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.14"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.15 Invalid DN nameConstraints Test15",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.15"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.16 Invalid DN nameConstraints Test16",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.16"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.17 Invalid DN nameConstraints Test17",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.17"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.18 Valid DN nameConstraints Test18",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.18"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.19 Valid Self-Issued DN nameConstraints Test19",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.19"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.20 Invalid Self-Issued DN nameConstraints Test20",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.20"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.21 Valid RFC822 nameConstraints Test21",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.13.21"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.22 Invalid RFC822 nameConstraints Test22",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.22"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.23 Valid RFC822 nameConstraints Test23",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.13.23"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.24 Invalid RFC822 nameConstraints Test24",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.24"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.25 Valid RFC822 nameConstraints Test25",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.13.25"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.26 Invalid RFC822 nameConstraints Test26",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.26"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.27 Valid DN and RFC822 nameConstraints Test27",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.27"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.28 Invalid DN and RFC822 nameConstraints Test28",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.28"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.29 Invalid DN and RFC822 nameConstraints Test29",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.29"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.30 Valid DNS nameConstraints Test30",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.13.30"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.31 Invalid DNS nameConstraints Test31",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.31"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.32 Valid DNS nameConstraints Test32",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.13.32"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.33 Invalid DNS nameConstraints Test33",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.33"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.34 Valid URI nameConstraints Test34",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.34"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.35 Invalid URI nameConstraints Test35",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.35"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.13.36 Valid URI nameConstraints Test36",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.13.36"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.37 Invalid URI nameConstraints Test37",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.37"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.13.38 Invalid DNS nameConstraints Test38",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.13.38"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.14.1 Valid distributionPoint Test1",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.1"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.2 Invalid distributionPoint Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.2"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.3 Invalid distributionPoint Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.3"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.14.4 Valid distributionPoint Test4",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.4"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "expects-pass",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.14.5 Valid distributionPoint Test5",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.5"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.6 Invalid distributionPoint Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.6"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.14.7 Valid distributionPoint Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.7"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.8 Invalid distributionPoint Test8",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.9 Invalid distributionPoint Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.9"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.14.10 Valid No issuingDistributionPoint Test10",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.10"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.11 Invalid onlyContainsUserCerts CRL Test11",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.11"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.12 Invalid onlyContainsCACerts CRL Test12",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.12"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.14.13 Valid onlyContainsCACerts CRL Test13",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.13"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.14 Invalid onlyContainsAttributeCerts Test14",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.14"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.15 Invalid onlySomeReasons Test15",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.15"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.16 Invalid onlySomeReasons Test16",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.16"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "expects-fail",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.17 Invalid onlySomeReasons Test17",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.17"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-fail",
+      "pkits": "4.14.18 Valid onlySomeReasons Test18",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.18"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-fail",
+      "pkits": "4.14.19 Valid onlySomeReasons Test19",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.19"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.20 Invalid onlySomeReasons Test20",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.20"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.21 Invalid onlySomeReasons Test21",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.21"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.22 Valid IDP with indirectCRL Test22",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.22"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.23 Invalid IDP with indirectCRL Test23",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.23"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.14.24 Valid IDP with indirectCRL Test24",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.24"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.25 Valid IDP with indirectCRL Test25",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.25"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.26 Invalid IDP with indirectCRL Test26",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.26"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.27 Invalid cRLIssuer Test27",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.27"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.28 Valid cRLIssuer Test28",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.28"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.29 Valid cRLIssuer Test29",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.29"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.30 Valid cRLIssuer Test30",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.30"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.31 Invalid cRLIssuer Test31",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.31"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.32 Invalid cRLIssuer Test32",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.32"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.33 Valid cRLIssuer Test33",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.14.33"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.34 Invalid cRLIssuer Test34",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.14.34"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "not-attempted",
+      "openssl": "expects-fail",
+      "pkits": "4.14.35 Invalid cRLIssuer Test35",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.14.35"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-pass",
+      "pkits": "4.15.1 Invalid deltaCRLIndicator No Base Test1",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.15.1"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.15.2 Valid delta-CRL Test2",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.15.2"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-pass",
+      "pkits": "4.15.3 Invalid delta-CRL Test3",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.15.3"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.15.4 Invalid delta-CRL Test4",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.15.4"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.15.5 Valid delta-CRL Test5",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.15.5"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.15.6 Invalid delta-CRL Test6",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.15.6"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.15.7 Valid delta-CRL Test7",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-fail",
+      "section": "4.15.7"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.15.8 Valid delta-CRL Test8",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.15.8"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-fail",
+      "pkits": "4.15.9 Invalid delta-CRL Test9",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.15.9"
+    },
+    {
+      "aosp": "expects-fail",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "attempted-and-skipped",
+      "openssl": "expects-pass",
+      "pkits": "4.15.10 Invalid delta-CRL Test10",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-pass",
+      "section": "4.15.10"
+    },
+    {
+      "aosp": "expects-pass",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": true,
+      "heimdal": "expects-pass",
+      "openssl": "expects-pass",
+      "pkits": "4.16.1 Valid Unknown Not Critical Certificate Extension Test1",
+      "pkix-path": "expects-pass",
+      "pyca": "expects-pass",
+      "section": "4.16.1"
+    },
+    {
+      "aosp": "not-attempted",
+      "bouncycastle": "not-attempted",
+      "go": "not-attempted",
+      "ground_truth": false,
+      "heimdal": "expects-fail",
+      "openssl": "expects-fail",
+      "pkits": "4.16.2 Invalid Unknown Critical Certificate Extension Test2",
+      "pkix-path": "expects-fail",
+      "pyca": "expects-fail",
+      "section": "4.16.2"
+    }
+  ],
+  "sections_attempted": {
+    "aosp": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.13",
+      "4.14",
+      "4.15",
+      "4.16"
+    ],
+    "bouncycastle": [
+      "4.1",
+      "4.2",
+      "4.4",
+      "4.6",
+      "4.8",
+      "4.11",
+      "4.12",
+      "4.14"
+    ],
+    "go": [
+      "4.8",
+      "4.9",
+      "4.10",
+      "4.11",
+      "4.12"
+    ],
+    "heimdal": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.11",
+      "4.12",
+      "4.13",
+      "4.14",
+      "4.15",
+      "4.16"
+    ],
+    "openssl": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.8",
+      "4.9",
+      "4.10",
+      "4.11",
+      "4.12",
+      "4.13",
+      "4.14",
+      "4.15",
+      "4.16"
+    ],
+    "pkix-path": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.8",
+      "4.9",
+      "4.10",
+      "4.11",
+      "4.12",
+      "4.13",
+      "4.14",
+      "4.15",
+      "4.16"
+    ],
+    "pyca": [
+      "4.1",
+      "4.2",
+      "4.3",
+      "4.4",
+      "4.5",
+      "4.6",
+      "4.7",
+      "4.8",
+      "4.9",
+      "4.10",
+      "4.11",
+      "4.12",
+      "4.13",
+      "4.14",
+      "4.15",
+      "4.16"
+    ]
+  },
+  "summary": {
+    "aosp": {
+      "attempted-and-skipped": 0,
+      "declined": 0,
+      "expects-fail": 91,
+      "expects-pass": 69,
+      "not-attempted": 89,
+      "not-comparable": 0
+    },
+    "bouncycastle": {
+      "attempted-and-skipped": 0,
+      "declined": 0,
+      "expects-fail": 26,
+      "expects-pass": 30,
+      "not-attempted": 193,
+      "not-comparable": 0
+    },
+    "go": {
+      "attempted-and-skipped": 0,
+      "declined": 0,
+      "expects-fail": 43,
+      "expects-pass": 45,
+      "not-attempted": 161,
+      "not-comparable": 0
+    },
+    "heimdal": {
+      "attempted-and-skipped": 39,
+      "declined": 0,
+      "expects-fail": 50,
+      "expects-pass": 56,
+      "not-attempted": 104,
+      "not-comparable": 0
+    },
+    "openssl": {
+      "attempted-and-skipped": 0,
+      "declined": 0,
+      "expects-fail": 101,
+      "expects-pass": 111,
+      "not-attempted": 2,
+      "not-comparable": 35
+    },
+    "pkix-path": {
+      "attempted-and-skipped": 0,
+      "declined": 2,
+      "expects-fail": 123,
+      "expects-pass": 124,
+      "not-attempted": 0,
+      "not-comparable": 0
+    },
+    "pyca": {
+      "attempted-and-skipped": 0,
+      "declined": 0,
+      "expects-fail": 129,
+      "expects-pass": 83,
+      "not-attempted": 2,
+      "not-comparable": 35
+    }
+  }
+}
