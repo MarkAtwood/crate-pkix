@@ -114914,25 +114914,25 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "crl::issuer-missing-crlsign",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 1 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": true,
+      "ground_truth_agreement": false,
       "name": "crl::issuer-no-keyusage-extension",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 1 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
         }
       ]
     },
@@ -117137,12 +117137,12 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": false,
-      "name": "crl::issuer-missing-crlsign",
+      "name": "crl::issuer-no-keyusage-extension",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 1 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
         }
       ]
     },

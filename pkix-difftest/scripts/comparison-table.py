@@ -141,8 +141,12 @@ PKIX_FAILS: list[Cause] = [
           "declines to parse -- see the CRL support table"),
     Cause(r"revocation: .*(undetermined|status of cert)", "undetermined revocation status", "harness",
           "pkix-path could not determine a status and fails closed; the "
-          "harness runs webpki with UnknownStatusPolicy::Allow, because a "
-          "chain's CRLs need not cover every certificate in it"),
+          "harness runs webpki with UnknownStatusPolicy::Allow. Two "
+          "reasons reach this row and only one is about coverage: a "
+          "chain's CRLs need not cover every certificate in it, and "
+          "separately pkix-path refuses a CRL outright under RFC 5280 "
+          "6.3.3(f) when its issuer is not certified to sign CRLs "
+          "(PKIX-4ech, PKIX-1y95) -- a refusal webpki does not make"),
     Cause(r"path length exceeds", "pathLenConstraint accounting", "both, differently",
           "basicConstraints pathLenConstraint accounting"),
     Cause(r"signature invalid", "path building", "both, differently",

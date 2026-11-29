@@ -23,10 +23,14 @@
 
 #![cfg(feature = "crl")]
 
-use der::Decode as _;
-use pkix_path::{DefaultVerifier, TrustAnchor};
+use der::{Decode as _, Encode as _};
+use pkix_path::{AnchorCrlSign, DefaultVerifier, TrustAnchor};
 use pkix_revocation::{CrlChecker, Error, RevocationChecker as _};
 use x509_cert::Certificate;
+
+mod support {
+    pub mod raw_cert;
+}
 
 const NOW: u64 = 1_780_272_000;
 const DIR: &str = "tests/fixtures/indirect-crl-crlsign";
@@ -143,4 +147,159 @@ fn a_discovered_signer_on_an_indirect_crl_is_not_a_domain_violation() {
     checker
         .check_revocation_against_anchor(&load("leaf.der"), &anchor())
         .expect("an indirect CRL's issuer is expected to differ from the certificate's");
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5280 §6.3.3(f) for a CRL signed by the anchor itself (PKIX-4ech,
+// PKIX-1y95)
+// ---------------------------------------------------------------------------
+//
+// A root that anchors a path very commonly also signs the CRL covering
+// what it issued, and then it IS the CRL issuer step (f) asks about.
+// `check_revocation_against_anchor` asserted nothing here until
+// PKIX-1y95, on the reasoning that "anchors are trusted by construction"
+// -- true of RFC 5280 §6.1, which never examines the anchor, and not true
+// of §6.3.3(f), which is not part of §6.1.
+//
+// The determination cannot be read from a certificate at check time
+// because a `TrustAnchor` may not have one: §6.1.1 permits a name, a key
+// and an algorithm. So it travels as `TrustAnchor::crl_sign`, computed by
+// `from_cert`, and these tests drive all four reachable values.
+//
+// `AnchorCrlSign::Exempt` (a v1 or v2 anchor, which RFC 10007 §4 exempts
+// because those versions have no extensions field) has no test because it
+// is unreachable through `from_cert`: `check_anchor_profile` requires
+// basicConstraints present and critical, which a certificate with no
+// extensions field cannot carry, so every anchor built from a certificate
+// is v3. The variant stays because the carve-out is the RFC's and because
+// collapsing it would make a v1 anchor read as `KeyUsageMissing` if that
+// profile check ever loosened.
+
+/// Build an anchor from `ca.der` with its `KeyUsage` replaced, or removed
+/// when `flags` is empty.
+///
+/// The CA's subject DN and key are left alone, so `direct-crl.der` still
+/// verifies under the result and the `KeyUsage` is the only thing that
+/// differs between these cases. The edited certificate's own signature
+/// stops verifying, which does not matter: `TrustAnchor::from_cert` reads
+/// fields and checks the anchor profile, and nothing on this path verifies
+/// a trust anchor's self-signature.
+fn anchor_with_key_usage(flags: &[x509_cert::ext::pkix::KeyUsages]) -> TrustAnchor {
+    const OID_KEY_USAGE: der::asn1::ObjectIdentifier =
+        der::asn1::ObjectIdentifier::new_unwrap("2.5.29.15");
+
+    let edited = support::raw_cert::edit_cert(&load("ca.der"), |raw| {
+        let exts = raw
+            .tbs_certificate
+            .extensions
+            .as_mut()
+            .expect("fixture CA carries extensions");
+        exts.retain(|e| e.extn_id != OID_KEY_USAGE);
+        if let Some((first, rest)) = flags.split_first() {
+            let mut set = (*first).into();
+            for flag in rest {
+                set |= *flag;
+            }
+            let der = x509_cert::ext::pkix::KeyUsage(set)
+                .to_der()
+                .expect("encode KeyUsage");
+            exts.push(x509_cert::ext::Extension {
+                extn_id: OID_KEY_USAGE,
+                critical: true,
+                extn_value: der::asn1::OctetString::new(der).expect("wrap KeyUsage"),
+            });
+        }
+    });
+    TrustAnchor::from_cert(edited).expect("edited CA is still a usable trust anchor")
+}
+
+/// `CrlChecker::new` over the CA's own direct CRL, checked against
+/// `anchor` — the shape where the anchor is the CRL issuer.
+fn check_direct_crl_against(anchor: &TrustAnchor) -> pkix_revocation::Result<()> {
+    let checker = CrlChecker::new(fixture("direct-crl.der"), NOW, DefaultVerifier)
+        .expect("fixture is a valid DER-encoded CRL");
+    checker.check_revocation_against_anchor(&load("leaf.der"), anchor)
+}
+
+/// The control. `ca.der` asserts `cRLSign`, so its own CRL is usable and
+/// the refusals below are attributable to the `KeyUsage` bit.
+#[test]
+fn an_anchor_asserting_crl_sign_may_sign_its_own_crl() {
+    let a = anchor();
+    assert_eq!(a.crl_sign, AnchorCrlSign::Asserted);
+    check_direct_crl_against(&a).expect("an anchor asserting cRLSign may sign its own CRL");
+}
+
+/// RFC 5280 §6.3.3(f): `KeyUsage` present and `cRLSign` withheld.
+///
+/// `keyCertSign` is kept because `check_anchor_profile` requires it --
+/// without it the anchor is refused at construction for a different
+/// reason and this test would prove nothing about step (f).
+#[test]
+fn an_anchor_withholding_crl_sign_may_not_sign_its_own_crl() {
+    let a = anchor_with_key_usage(&[x509_cert::ext::pkix::KeyUsages::KeyCertSign]);
+    assert_eq!(a.crl_sign, AnchorCrlSign::Withheld);
+    match check_direct_crl_against(&a) {
+        Err(Error::CrlSignMissing) => {}
+        other => panic!("expected CrlSignMissing, got: {other:?}"),
+    }
+}
+
+/// RFC 10007 §4: a v3 CRL issuer must *carry* `KeyUsage`, not merely be
+/// consistent with it. This is the x509-limbo divergence —
+/// `crl::issuer-no-keyusage-extension` expects SUCCESS and quotes the
+/// superseded wording of step (f).
+#[test]
+fn a_v3_anchor_with_no_key_usage_may_not_sign_its_own_crl() {
+    let a = anchor_with_key_usage(&[]);
+    assert_eq!(a.crl_sign, AnchorCrlSign::KeyUsageMissing);
+    match check_direct_crl_against(&a) {
+        Err(Error::CrlSignerKeyUsageMissing) => {}
+        other => panic!("expected CrlSignerKeyUsageMissing, got: {other:?}"),
+    }
+}
+
+/// An anchor built from a name and a key, which RFC 5280 §6.1.1 allows,
+/// states no restriction — the same way it states no validity window and
+/// no name constraints. Refusing its CRLs would make `TrustAnchor::new`
+/// unusable with revocation checking.
+#[test]
+fn an_anchor_with_no_certificate_is_not_refused() {
+    let ca = load("ca.der");
+    let a = TrustAnchor::new(
+        ca.tbs_certificate().subject().clone(),
+        ca.tbs_certificate().subject_public_key_info().clone(),
+    );
+    assert_eq!(a.crl_sign, AnchorCrlSign::Unknown);
+    check_direct_crl_against(&a)
+        .expect("an anchor with no certificate states no restriction on CRL signing");
+}
+
+/// The step-(f) refusals must not be reachable by accident from the
+/// permissive value: `Unknown` and `Asserted` agree, and the two refusing
+/// values are distinguishable from each other.
+#[test]
+fn the_four_reachable_values_map_to_three_outcomes() {
+    use x509_cert::ext::pkix::KeyUsages::{CRLSign, KeyCertSign};
+    let outcomes: Vec<(AnchorCrlSign, bool)> = vec![
+        (
+            anchor_with_key_usage(&[KeyCertSign, CRLSign]).crl_sign,
+            true,
+        ),
+        (anchor_with_key_usage(&[KeyCertSign]).crl_sign, false),
+        (anchor_with_key_usage(&[]).crl_sign, false),
+    ];
+    assert_eq!(
+        outcomes.iter().map(|(v, _)| *v).collect::<Vec<_>>(),
+        vec![
+            AnchorCrlSign::Asserted,
+            AnchorCrlSign::Withheld,
+            AnchorCrlSign::KeyUsageMissing
+        ]
+    );
+    assert_ne!(
+        AnchorCrlSign::Withheld,
+        AnchorCrlSign::KeyUsageMissing,
+        "the two refusals are different errors because the remediation differs"
+    );
 }

@@ -48,7 +48,7 @@
 //! `name-constraint-dn` produced no disagreements at all across its five
 //! chains: `directoryName` subtrees were already right.
 //!
-//! ## A note for whoever fixes `PKIX-1y95`
+//! ## The one deliberate divergence among the CRL cases
 //!
 //! `crl::issuer-no-keyusage-extension` expects SUCCESS and quotes the
 //! pre-RFC-10007 wording of §6.3.3(f) in its own description: "If a key
@@ -57,12 +57,15 @@
 //! v3 CRL issuer must now carry the extension, not merely be consistent
 //! with it — and `pkix-revocation` implements the amended step.
 //!
-//! It agrees today only because step (f) is not reached on this chain
-//! shape. Making step (f) run for an anchor-issued CRL will fix
-//! `crl::issuer-missing-crlsign` and at the same time turn
-//! `crl::issuer-no-keyusage-extension` into a deliberate divergence from
-//! the corpus. Both are correct; the second wants classifying rather than
-//! reading as a regression.
+//! So this chain is a `corpus-expectation` entry in
+//! `disagreements.toml`: the corpus cites a superseded sentence, and the
+//! document that superseded it is a Proposed Standard updating the profile
+//! this workspace implements. It is not a regression and not a gap.
+//!
+//! Its sibling `crl::issuer-missing-crlsign` agrees, and the two moved
+//! together: `PKIX-1y95` made step (f) reach the anchor-issued case these
+//! testcases are built on, which fixed the second and created the first.
+//! One left the disagreement set and one joined it.
 //!
 //! # `validation_time` handling
 //!

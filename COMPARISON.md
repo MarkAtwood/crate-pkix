@@ -63,10 +63,10 @@ itself.
 
 | corpus | in corpus | attempted | webpki abstained | verdict agreement | pkix-path stricter | pkix-path looser |
 |---|---:|---:|---:|---:|---:|---:|
-| x509-limbo | 235 | 187 | 0 | **165** (88.24%) | 13 | 9 |
+| x509-limbo | 235 | 187 | 0 | **163** (87.17%) | 15 | 9 |
 | BetterTLS | 9,572 | 9,572 | 0 | **9,566** (99.94%) | 6 | 0 |
 | NIST PKITS | 249 | 213 | 35 | **129** (60.56%) | 39 | 45 |
-| **all three** | **10,056** | **9,972** | **35** | **9,860** (98.88%) | **58** | **54** |
+| **all three** | **10,056** | **9,972** | **35** | **9,858** (98.86%) | **60** | **54** |
 
 BetterTLS is counted separately because it is vendored *inside*
 x509-limbo: 9,572 of limbo's 9,807 testcases are `bettertls::*`. A
@@ -99,12 +99,12 @@ Grouped by the design decision behind it. `owner` says whose decision
 it was — which is the column to read, because most of these are two
 libraries being deliberately different rather than one being wrong.
 
-**x509-limbo** — 22 of 187: 8 webpki, deliberately, 8 pkix-path, deliberately, 5 harness, 1 both, differently.
+**x509-limbo** — 24 of 187: 8 webpki, deliberately, 8 pkix-path, deliberately, 7 harness, 1 both, differently.
 
 | n | cause | owner | what it is |
 |---:|---|---|---|
 | 8 | the trust anchor itself | pkix-path, deliberately | pkix-path validates the trust anchor's own certificate (PKIX-2mof); webpki keeps only an anchor's SPKI, subject and name constraints, so it structurally cannot see an expired or malformed root |
-| 5 | undetermined revocation status | harness | pkix-path could not determine a status and fails closed; the harness runs webpki with UnknownStatusPolicy::Allow, because a chain's CRLs need not cover every certificate in it |
+| 7 | undetermined revocation status | harness | pkix-path could not determine a status and fails closed; the harness runs webpki with UnknownStatusPolicy::Allow. Two reasons reach this row and only one is about coverage: a chain's CRLs need not cover every certificate in it, and separately pkix-path refuses a CRL outright under RFC 5280 6.3.3(f) when its issuer is not certified to sign CRLs (PKIX-4ech, PKIX-1y95) -- a refusal webpki does not make |
 | 4 | a CA certificate as the leaf | webpki, deliberately | webpki refuses a CA certificate in the leaf position; pkix-path leaves that issuance rule to its lint layer as rfc5280.cert.bc.leaf_not_ca (PKIX-148k) |
 | 3 | a key below webpki's floor | webpki, deliberately | webpki's algorithm statics carry key-size and curve floors, so a weak key is a signature failure rather than a policy one |
 | 1 | an empty EKU | webpki, deliberately | an empty EKU SEQUENCE; pkix-path leaves it to the lint layer |
@@ -122,7 +122,7 @@ libraries being deliberately different rather than one being wrong.
 
 | n | cause | owner | what it is |
 |---:|---|---|---|
-| 20 | undetermined revocation status | harness | pkix-path could not determine a status and fails closed; the harness runs webpki with UnknownStatusPolicy::Allow, because a chain's CRLs need not cover every certificate in it |
+| 20 | undetermined revocation status | harness | pkix-path could not determine a status and fails closed; the harness runs webpki with UnknownStatusPolicy::Allow. Two reasons reach this row and only one is about coverage: a chain's CRLs need not cover every certificate in it, and separately pkix-path refuses a CRL outright under RFC 5280 6.3.3(f) when its issuer is not certified to sign CRLs (PKIX-4ech, PKIX-1y95) -- a refusal webpki does not make |
 | 15 | an unimplemented critical extension | webpki, deliberately | a critical extension webpki does not implement, which section 6.1 then requires it to reject -- correct, and the mechanism by which declining policy processing becomes a rejection |
 | 13 | name constraints | both, differently | name constraints, which both implement and read differently |
 | 13 | a CRL webpki declines to parse | webpki, deliberately | pkix-path read a revocation from a CRL whose features webpki declines to parse -- see the CRL support table |

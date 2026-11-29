@@ -304,39 +304,49 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         ["rfc5280::nc::nc-forbids-same-chain-ica"],
     ),
     (
-        "bug",
-        "step (f) is skipped when the CRL issuer is the trust anchor",
+        "corpus-expectation",
+        "the corpus encodes the pre-RFC-10007 wording of step (f)",
         """
-        `PKIX-1y95`. RFC 5280 6.3.3(f) requires the CRL issuer's
-        certificate to assert `cRLSign`, and `pkix-revocation` does
-        implement it -- `check_crl_sign`, with the RFC 10007 presence
-        requirement added under `PKIX-4ech`. It is simply not reached
-        here: `check_revocation_against_anchor` skips step (f) on the
-        reasoning that an anchor is trusted by construction, and in these
-        testcases the CRL's issuer *is* the root, so the leaf's issuer is
-        the anchor and the check never runs.
+        `crl::issuer-no-keyusage-extension` ships a CA whose certificate
+        carries no `keyUsage` extension at all, and expects the chain to
+        validate. Its own description says why, quoting RFC 5280
+        6.3.3(f):
 
-        The corpus disagrees with that reasoning, and this is the entry
-        where it shows. `crl::issuer-missing-crlsign` ships a CA whose
-        `keyUsage` asserts `keyCertSign` and not `cRLSign`, and expects
-        the chain rejected.
+            If a key usage extension is present in the CRL issuer's
+            certificate, verify that the cRLSign bit is set.
 
-        There is a real question underneath, which is why this is a
-        `bug` with a bead rather than a one-line fix: RFC 5280 6.1 does
-        not process a trust anchor's own extensions, and plenty of
-        implementations therefore ignore an anchor's `keyUsage`
-        altogether. But 6.3.3(f) is not 6.1 -- it asks about the
-        certificate that signed a CRL, and when that certificate is in
-        hand its version and `keyUsage` are readable whether or not it
-        is the anchor. The bead is to settle which reading wins and then
-        make the code say so deliberately.
+        That sentence no longer stands. RFC 10007 (2026) section 4
+        replaced it, because 4.2.1.3 had always required a CRL issuer to
+        carry the extension while 6.3.3 only checked the bit when it
+        happened to be there -- so a CA could violate 4.2.1.3 and have
+        its CRLs accepted by a conforming implementation of 6.3.3. The
+        amended step reads "if the version of the CRL issuer's
+        certificate is version 3 (v3), then verify that the key usage
+        extension is present and verify that the cRLSign bit is set."
 
-        Not visible before `PKIX-ady7.3` lifted the `has-crl` filter,
-        which is the point of having lifted it: `PKIX-4ech`'s work was
-        unobservable from any corpus while these 22 testcases were
-        dropped at load time.
+        `pkix-revocation` implements the amended step (`PKIX-4ech`), and
+        since `PKIX-1y95` it reaches the anchor-issued case these
+        testcases are built on, so it returns
+        `CrlSignerKeyUsageMissing` here.
+
+        This is `corpus-expectation` rather than `bug` because the
+        expectation is disputed on the record, not merely inconvenient:
+        the corpus cites a superseded sentence verbatim, and the document
+        that superseded it is a Proposed Standard updating the profile
+        this workspace implements. RFC 10007 section 5 anticipates
+        exactly this disagreement and answers it by telling CAs to fix
+        the profile rather than by relaxing the check.
+
+        Worth reporting upstream; limbo's description predates RFC 10007.
+
+        THE TRADE IS DELIBERATE AND WORTH SEEING. The same change made
+        `crl::issuer-missing-crlsign` -- a CA asserting `keyCertSign`
+        and withholding `cRLSign`, which the corpus expects rejected --
+        agree, where it had been a `bug` entry. One disagreement left the
+        set and one joined it; the composition changed and the count did
+        not.
         """,
-        ["crl::issuer-missing-crlsign"],
+        ["crl::issuer-no-keyusage-extension"],
     ),
     (
         "bug",

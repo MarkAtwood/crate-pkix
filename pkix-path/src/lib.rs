@@ -500,6 +500,62 @@ const _: () = {
     }
 };
 
+/// What RFC 5280 §6.3.3(f) can be determined about a trust anchor that
+/// also signs CRLs.
+///
+/// Step (f) of the CRL validation algorithm asks whether the CRL
+/// issuer's certificate is certified for CRL signing. When the CRL
+/// issuer is a certificate in the path, the answer is read from that
+/// certificate. When it is the trust anchor, there may be no certificate
+/// to read: RFC 5280 §6.1.1 permits an anchor to be supplied as a name,
+/// a key and an algorithm, and [`TrustAnchor::new`] does exactly that.
+///
+/// So the question has five answers rather than two, and collapsing them
+/// into `Option<bool>` loses the one that matters —
+/// [`KeyUsageMissing`](Self::KeyUsageMissing) is a *violation* under RFC
+/// 10007 while [`Unknown`](Self::Unknown) is silence. Mapping them onto
+/// one `None` is how an anchor with no certificate and an anchor whose
+/// certificate omits a required extension come to look alike.
+///
+/// Retained on [`TrustAnchor`] for the same reason as
+/// [`name_constraints`][TrustAnchor::name_constraints],
+/// [`validity_unix`][TrustAnchor::validity_unix] and
+/// [`extended_key_usage`][TrustAnchor::extended_key_usage]: RFC 5280
+/// §6.1 never examines the anchor, so if the anchor does not carry what
+/// its certificate said, nothing downstream can ask.
+///
+/// `pkix-revocation` is the consumer. See `PKIX-1y95`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum AnchorCrlSign {
+    /// The anchor was built from a name and a key, with no certificate,
+    /// so step (f) has nothing to read.
+    ///
+    /// Treated as permission rather than refusal: a caller who supplied
+    /// no certificate has stated no restriction, exactly as
+    /// [`TrustAnchor::new`] states no validity window and no name
+    /// constraints. Refusing every such anchor's CRLs would break the
+    /// §6.1.1 anchor form the RFC explicitly allows.
+    Unknown,
+    /// The anchor's certificate is X.509 v1 or v2.
+    ///
+    /// RFC 10007 §4 exempts these outright, because those versions "do
+    /// not have an extensions field where the key usage extension can be
+    /// included". The exemption is the document's, not this crate's.
+    Exempt,
+    /// The anchor's certificate is v3 and carries no `KeyUsage`
+    /// extension at all.
+    ///
+    /// A violation of RFC 5280 §4.2.1.3 for a CA that issues CRLs, and
+    /// since RFC 10007 §4 a violation step (f) is required to catch.
+    KeyUsageMissing,
+    /// `KeyUsage` is present and asserts `cRLSign`.
+    Asserted,
+    /// `KeyUsage` is present and withholds `cRLSign`.
+    Withheld,
+}
+
 /// Why a trust anchor certificate was refused.
 ///
 /// See [`Error::TrustAnchorRejected`] for why the anchor is examined at
@@ -1241,6 +1297,20 @@ pub struct TrustAnchor {
     /// [`from_cert`]: Self::from_cert
     #[cfg_attr(feature = "serde", serde(with = "crate::serde_der::option_vec"))]
     pub extended_key_usage: Option<Vec<der::asn1::ObjectIdentifier>>,
+
+    /// What the anchor's certificate says about signing CRLs — RFC 5280
+    /// §6.3.3(f) as amended by RFC 10007 §4.
+    ///
+    /// A root that anchors a path commonly also signs the CRL covering
+    /// the certificates it issued, and then it *is* the CRL issuer that
+    /// step (f) asks about. Nothing else can answer: §6.1 does not
+    /// examine the anchor, and by the time a revocation checker holds a
+    /// [`TrustAnchor`] the certificate is gone.
+    ///
+    /// [`AnchorCrlSign::Unknown`] for an anchor built by
+    /// [`new`](Self::new), which has no certificate to read; computed
+    /// from the certificate by [`from_cert`](Self::from_cert).
+    pub crl_sign: AnchorCrlSign,
 }
 
 impl TrustAnchor {
@@ -1259,6 +1329,9 @@ impl TrustAnchor {
             validity_unix: (0, u64::MAX),
             name_constraints: None,
             extended_key_usage: None,
+            // No certificate, so nothing to read. See AnchorCrlSign::Unknown
+            // for why that is permission and not refusal.
+            crl_sign: AnchorCrlSign::Unknown,
         }
     }
 
@@ -1440,6 +1513,7 @@ impl TrustAnchor {
                 time_to_unix_secs(&v.not_after),
             ),
             extended_key_usage,
+            crl_sign: anchor_crl_sign(cert),
         })
     }
 }
@@ -1534,6 +1608,48 @@ fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
     }
 
     Ok(())
+}
+
+/// Read RFC 5280 §6.3.3(f)'s input out of an anchor certificate.
+///
+/// Mirrors `pkix_revocation::crl::check_crl_sign`, which does the same
+/// reading for a CRL issuer that is a path certificate. The duplication
+/// is deliberate and small: `pkix-path` cannot depend on
+/// `pkix-revocation` (the dependency runs the other way), and the
+/// alternative is for `TrustAnchor` to retain the whole certificate so
+/// that the other crate can re-read it — which is the thing this type
+/// exists not to do.
+///
+/// A malformed `KeyUsage` reports `Withheld` rather than erroring.
+/// `check_anchor_profile` has already run by the time this is called and
+/// rejects a malformed `KeyUsage` with `AnchorDefect::MalformedExtension`,
+/// so this branch is unreachable through `from_cert_ref`; reporting the
+/// refusing value keeps it fail-closed if a future caller reorders that.
+fn anchor_crl_sign(cert: &Certificate) -> AnchorCrlSign {
+    use der::Decode as _;
+    use x509_cert::certificate::Version;
+    use x509_cert::ext::pkix::KeyUsage;
+
+    let ku_ext = cert
+        .tbs_certificate()
+        .extensions()
+        .map_or(&[][..], |v| v.as_slice())
+        .iter()
+        .find(|e| e.extn_id == OID_KEY_USAGE);
+
+    match ku_ext {
+        // RFC 10007 §4 scopes the presence requirement to v3, because v1
+        // and v2 have no extensions field to put KeyUsage in. Matching on
+        // the version and not on "are there any extensions" is the point:
+        // a v3 certificate with an empty extensions list is still v3.
+        None if cert.tbs_certificate().version() == Version::V3 => AnchorCrlSign::KeyUsageMissing,
+        None => AnchorCrlSign::Exempt,
+        Some(ext) => match KeyUsage::from_der(ext.extn_value.as_bytes()) {
+            Ok(ku) if ku.crl_sign() => AnchorCrlSign::Asserted,
+            Ok(_) => AnchorCrlSign::Withheld,
+            Err(_) => AnchorCrlSign::Withheld,
+        },
+    }
 }
 
 // No infallible `From<&Certificate>`: it would be a door into a trust

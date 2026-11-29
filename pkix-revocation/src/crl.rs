@@ -4,7 +4,7 @@
 
 use crate::{Error, RevocationChecker};
 use der::{Decode as _, Encode as _};
-use pkix_path::{names_match, SignatureVerifier, TrustAnchor};
+use pkix_path::{names_match, AnchorCrlSign, SignatureVerifier, TrustAnchor};
 use spki::der::referenced::OwnedToRef as _;
 use x509_cert::{
     crl::{CertificateList, RevokedCert},
@@ -837,8 +837,12 @@ impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
             (None, false) => {
                 signer_subject = &anchor.subject;
                 signer_spki = anchor.subject_public_key_info.owned_to_ref();
-                // Trust anchors have no KeyUsage extension accessible; the
-                // cRLSign check is skipped — anchors are trusted by construction.
+                // The anchor itself is the CRL issuer, so step (f) is about
+                // the anchor. There is no `Certificate` to hand to
+                // `check_crl_sign` -- a TrustAnchor may have been built from
+                // a name and a key with no certificate at all (RFC 5280
+                // §6.1.1) -- so the determination travels on the anchor as
+                // `TrustAnchor::crl_sign` and is applied below (PKIX-1y95).
                 signer_for_crlsign_check = None;
             }
         }
@@ -871,12 +875,14 @@ impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
             return Err(Error::CrlIssuerMismatch);
         }
 
-        // (3) cRLSign check on the cRLIssuer cert in the indirect case;
-        //     skipped for the anchor itself in the direct case (anchors
-        //     are trusted by construction; see signer_for_crlsign_check
-        //     above).
+        // (3) RFC 5280 §6.3.3(f), amended by RFC 10007 §4. Two routes to
+        //     the same rule, because the CRL issuer is a certificate in
+        //     the indirect and discovery cases and the trust anchor in the
+        //     direct one.
         if let Some(signer_cert) = signer_for_crlsign_check {
             check_crl_sign(signer_cert)?;
+        } else {
+            check_anchor_crl_sign(anchor)?;
         }
 
         // (4) Check CRL validity window before verifying the signature.
@@ -1508,6 +1514,63 @@ fn check_crl_sign(cert: &Certificate) -> crate::Result<()> {
         Ok(())
     } else {
         Err(Error::CrlSignMissing)
+    }
+}
+
+/// Step (f) for a CRL signed by the trust anchor itself.
+///
+/// The certificate route is [`check_crl_sign`]; this is the same rule
+/// read from [`TrustAnchor::crl_sign`], which `pkix-path` computes when
+/// the anchor is built from a certificate.
+///
+/// # This used to be skipped, and why it no longer is
+///
+/// Until `PKIX-1y95` the anchor case asserted nothing, on the stated
+/// reasoning that "anchors are trusted by construction". The reasoning is
+/// sound about RFC 5280 §6.1 — the algorithm takes the anchor as an input
+/// and never examines it — and unsound about §6.3.3(f), which is not part
+/// of §6.1. Step (f) asks about *the certificate that signed this CRL*,
+/// and when a root both anchors the path and signs the CRL covering what
+/// it issued, that certificate is the anchor. "Trusted to be a CA" and
+/// "certified to sign CRLs" are different statements; RFC 5280 §4.2.1.3
+/// is the one that requires the second, and RFC 10007 §3 describes what
+/// goes wrong when nobody checks it.
+///
+/// Trusting an anchor to issue certificates is a decision the operator
+/// made by putting it in the trust store. Trusting it to sign CRLs is a
+/// claim its own certificate either makes or does not. This reads the
+/// claim.
+///
+/// # What an anchor without a certificate gets
+///
+/// Permission. [`AnchorCrlSign::Unknown`] means the anchor was built from
+/// a name and a key, which RFC 5280 §6.1.1 explicitly allows, and a
+/// caller who supplied no certificate has stated no restriction — the
+/// same way such an anchor states no validity window and no name
+/// constraints. Refusing those CRLs would make `TrustAnchor::new`
+/// unusable with revocation checking, which is a cost the RFC does not
+/// ask anyone to pay.
+///
+/// # Divergence from x509-limbo
+///
+/// `crl::issuer-no-keyusage-extension` expects SUCCESS, and quotes the
+/// pre-RFC-10007 wording of step (f) in its own description. This
+/// function returns [`Error::CrlSignerKeyUsageMissing`] for an anchor
+/// whose v3 certificate carries no `KeyUsage`, so the disagreement is
+/// deliberate and classified in `pkix-difftest/disagreements.toml`.
+///
+/// # Errors
+///
+/// - [`Error::CrlSignMissing`] — `KeyUsage` present, `cRLSign` withheld.
+/// - [`Error::CrlSignerKeyUsageMissing`] — v3 certificate, no `KeyUsage`.
+fn check_anchor_crl_sign(anchor: &TrustAnchor) -> crate::Result<()> {
+    match anchor.crl_sign {
+        AnchorCrlSign::Asserted | AnchorCrlSign::Exempt | AnchorCrlSign::Unknown => Ok(()),
+        AnchorCrlSign::Withheld => Err(Error::CrlSignMissing),
+        AnchorCrlSign::KeyUsageMissing => Err(Error::CrlSignerKeyUsageMissing),
+        // `AnchorCrlSign` is #[non_exhaustive]: a variant added upstream
+        // must not silently become permission here.
+        _ => Err(Error::CrlSignMissing),
     }
 }
 

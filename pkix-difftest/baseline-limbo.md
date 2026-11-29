@@ -29,12 +29,12 @@
 * Verdicts:
   * pkix-path: Pass
 
-### `crl::issuer-missing-crlsign`
+### `crl::issuer-no-keyusage-extension`
 
 * Ground truth: DISAGREES
 * Class: `Agreement`
 * Verdicts:
-  * pkix-path: Pass
+  * pkix-path: Fail(pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 1 checker(s) built from the 1 applicable CRL(s) produced a verdict)
 
 ### `crl::structure::crl-duplicate-revoked-serial`
 
