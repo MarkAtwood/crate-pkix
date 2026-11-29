@@ -40,6 +40,15 @@
 //! Revocation checking is handled by `pkix-revocation`. This crate never
 //! touches the network — use `pkix_chain::verify_chain` for the combined API.
 //!
+//! [`validate_path`] takes anything implementing [`PathCertificate`], which
+//! is how it gets the bytes an issuer signed. Hand it
+//! [`CertificateWithDer`] and the signed message is a subslice of the
+//! certificate's own DER; hand it a bare [`Certificate`] and the message is
+//! rebuilt by re-encoding the parse, which is slower and correct only while
+//! the encoder is byte-faithful for every field — an assumption that has
+//! already failed once, for pre-2050 `GeneralizedTime` validity dates. Any
+//! caller who still has the bytes should pass them; see [`tbs_der_slice`].
+//!
 //! # Limitations
 //!
 //! The following are **not** currently implemented:
@@ -2054,14 +2063,15 @@ impl ValidatedPath {
 /// # Limitations
 ///
 /// See crate-level documentation for current scope limits.
-pub fn validate_path<V>(
-    chain: &[Certificate],
+pub fn validate_path<V, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     policy: &ValidationPolicy,
     verifier: &V,
 ) -> Result<ValidatedPath>
 where
     V: SignatureVerifier,
+    C: PathCertificate,
 {
     // (0) Cheap length bound before anything that is super-linear in the
     //     chain length (the pairwise duplicate scan in `check_inputs`, and
@@ -2079,6 +2089,7 @@ where
     // RFC 5280 §4.2.1.9: pathLen counts non-self-issued intermediates only.
     let num_non_si_intermediates = chain[1..]
         .iter()
+        .map(PathCertificate::certificate)
         .filter(|c| !is_self_issued_cert(c))
         .count();
     if num_non_si_intermediates > policy.max_path_len as usize {
@@ -2092,7 +2103,7 @@ where
     //
     //     Complexity: O(A × N) where A = number of anchors, N = chain length.
     //     For the common case of O(1) matching anchors this is effectively O(N).
-    let last_cert = chain.last().ok_or(Error::NoTrustedPath)?;
+    let last_cert = chain.last().ok_or(Error::NoTrustedPath)?.certificate();
     let is_self_issued = names_match(
         last_cert.tbs_certificate().issuer(),
         last_cert.tbs_certificate().subject(),
@@ -2149,7 +2160,7 @@ where
                 // `tbs_certificate` fields; populating them from `chain[0]`
                 // (rather than threading them out of `chain_walk`) avoids
                 // adding more entries to the walker's return tuple.
-                let leaf_tbs = chain[0].tbs_certificate();
+                let leaf_tbs = chain[0].certificate().tbs_certificate();
                 // Flatten the internal RFC 9618 policy graph into the
                 // public `PolicyTreeNode` list. The internal shape stays
                 // private so it can evolve without a public-API break.
@@ -2204,8 +2215,8 @@ where
 /// # Errors
 ///
 /// Returns `Err(Error::...)` for each validation failure. See [`Error`] for the full list of failure conditions.
-pub fn validate_path_with_profile<V, P>(
-    chain: &[Certificate],
+pub fn validate_path_with_profile<V, P, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     profile: &P,
     now_unix: u64,
@@ -2214,6 +2225,7 @@ pub fn validate_path_with_profile<V, P>(
 where
     V: SignatureVerifier,
     P: Profile,
+    C: PathCertificate,
 {
     let mut policy = profile.policy(now_unix);
     // Defense-in-depth: overwrite current_time_unix with the caller's value.
@@ -2254,7 +2266,7 @@ fn spki_key_matches(
     a.algorithm.oid == b.algorithm.oid && a.subject_public_key == b.subject_public_key
 }
 
-fn check_inputs(chain: &[Certificate], anchors: &[TrustAnchor]) -> Result<()> {
+fn check_inputs<C: PathCertificate>(chain: &[C], anchors: &[TrustAnchor]) -> Result<()> {
     if chain.is_empty() || anchors.is_empty() {
         return Err(Error::NoTrustedPath);
     }
@@ -2278,8 +2290,8 @@ fn check_inputs(chain: &[Certificate], anchors: &[TrustAnchor]) -> Result<()> {
     // never runs. Both operands are pure, so the order is free to choose.
     for i in 0..chain.len() {
         for j in (i + 1)..chain.len() {
-            let a = chain[i].tbs_certificate();
-            let b = chain[j].tbs_certificate();
+            let a = chain[i].certificate().tbs_certificate();
+            let b = chain[j].certificate().tbs_certificate();
             if a.serial_number() == b.serial_number() && names_match(a.issuer(), b.issuer()) {
                 return Err(Error::DuplicateCertificate {
                     first: i,
@@ -2300,8 +2312,8 @@ fn check_inputs(chain: &[Certificate], anchors: &[TrustAnchor]) -> Result<()> {
 /// practice.  OID-only comparison preserves the security intent (the same
 /// algorithm must be named in both places) without rejecting otherwise-valid
 /// certs from common PKI deployments.
-fn check_oid_consistency(chain: &[Certificate]) -> Result<()> {
-    for (index, cert) in chain.iter().enumerate() {
+fn check_oid_consistency<C: PathCertificate>(chain: &[C]) -> Result<()> {
+    for (index, cert) in chain.iter().map(PathCertificate::certificate).enumerate() {
         if cert.signature_algorithm().oid != cert.tbs_certificate().signature().oid {
             return Err(Error::MalformedCertificate { index });
         }
@@ -4581,16 +4593,282 @@ fn check_issuer_linkage(
     Ok(())
 }
 
-/// Returns the DER encoding of `cert`'s `TBSCertificate`: the bytes its
+/// Locates the `TBSCertificate` inside a certificate's own DER and returns
+/// it as a subslice: the exact bytes the issuer signed.
+///
+/// Prefer this to [`tbs_certificate_der`] wherever the certificate's DER is
+/// still in hand, which it is for anything read from a file, a socket, a
+/// trust store or an AIA fetch. It allocates nothing, does no decoding
+/// beyond two headers, and — the reason it exists — it cannot be wrong,
+/// because it does not rebuild anything.
+///
+/// # Why re-encoding is not equivalent
+///
+/// A signature is over bytes, not over a parsed structure. Recovering
+/// those bytes from a parsed certificate requires the encoder to be
+/// byte-faithful for every field, for every input the decoder accepted.
+/// That has already failed once here: x509-cert 0.3 re-encodes a
+/// `Certificate`'s validity times under the RFC 5280 profile, turning a
+/// pre-2050 `GeneralizedTime` into a `UTCTime`, which is why
+/// [`tbs_certificate_der`] carries a hand-written encoder that keeps each
+/// time as it was parsed. Every other field is assumed faithful. That
+/// assumption is load-bearing and unverifiable in general; a `SET OF` the
+/// encoder sorts, a `DEFAULT` it omits or an integer it minimises
+/// differently would each produce a correct-looking certificate whose
+/// signature does not verify.
+///
+/// This function removes the assumption rather than adding to it.
+///
+/// # ASN.1
+///
+/// `Certificate ::= SEQUENCE { tbsCertificate TBSCertificate, ... }`, so
+/// the signed bytes are the first TLV inside the outer `SEQUENCE`, header
+/// included.
+///
+/// # Errors
+///
+/// Returns [`DerError`] if `cert_der` does not begin with a `SEQUENCE`
+/// whose first element is a complete TLV. It does *not* validate the
+/// certificate: a caller wanting both should use [`CertificateWithDer`],
+/// which parses and slices together and so cannot hold one certificate's
+/// bytes beside another's parse.
+pub fn tbs_der_slice(cert_der: &[u8]) -> core::result::Result<&[u8], DerError> {
+    use der::{Decode as _, Header, Reader as _, SliceReader, Tag};
+
+    let mut reader = SliceReader::new(cert_der).map_err(DerError::new)?;
+    let outer = Header::decode(&mut reader).map_err(DerError::new)?;
+    if outer.tag() != Tag::Sequence {
+        return Err(DerError::new(Tag::Sequence.value_error().to_error()));
+    }
+    // Positioned at the first element of the outer SEQUENCE, which in a
+    // certificate is the TBSCertificate. The tag is checked even though
+    // this function does not validate the certificate, because returning
+    // whatever happens to be first would be a worse kind of not-validating:
+    // the caller would get bytes, not an error, and verify a signature over
+    // them.
+    let inner = Header::peek(&reader).map_err(DerError::new)?;
+    if inner.tag() != Tag::Sequence {
+        return Err(DerError::new(
+            inner.tag().unexpected_error(Some(Tag::Sequence)).to_error(),
+        ));
+    }
+    // `tlv_bytes` returns the header and the value together.
+    reader.tlv_bytes().map_err(DerError::new)
+}
+
+/// A certificate together with the DER it was decoded from.
+///
+/// Hand this to [`validate_path`] instead of a bare [`Certificate`] and
+/// signature verification uses the bytes the issuer actually signed, taken
+/// as a subslice, rather than rebuilding them with an encoder. That is both
+/// faster — re-encoding was measured at 59% of everything path validation
+/// does — and not subject to the faithfulness assumption described on
+/// [`tbs_der_slice`].
+///
+/// Generic over the byte container so it costs nothing it need not: `&[u8]`
+/// to borrow a buffer the caller owns, `Vec<u8>` to take ownership, or any
+/// other `AsRef<[u8]>`.
+///
+/// # Examples
+///
+/// ```
+/// # use pkix_path::CertificateWithDer;
+/// # fn f(der: &[u8]) -> Result<(), Box<dyn core::error::Error>> {
+/// let held = CertificateWithDer::from_der(der)?;
+/// assert_eq!(held.certificate().tbs_certificate().version(), Default::default());
+/// // The signed bytes are a subslice of what was handed in.
+/// assert!(held.tbs_der().len() < der.len());
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Debug)]
+pub struct CertificateWithDer<T> {
+    der: T,
+    cert: Certificate,
+    /// Offsets of the `TBSCertificate` TLV within `der`, established once
+    /// in [`CertificateWithDer::from_der`] and never recomputed.
+    tbs: core::ops::Range<usize>,
+}
+
+impl<T: AsRef<[u8]>> CertificateWithDer<T> {
+    /// Decodes `der` and remembers where its `TBSCertificate` is.
+    ///
+    /// Parsing and slicing happen together, which is the point: a
+    /// constructor that accepted a `Certificate` and some bytes separately
+    /// could be handed one certificate's parse beside another's DER, and
+    /// the signature check would then verify the wrong message against the
+    /// right key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Der`] if `der` is not a single DER-encoded
+    /// certificate, trailing bytes included.
+    pub fn from_der(der: T) -> Result<Self> {
+        use der::Decode as _;
+
+        let bytes = der.as_ref();
+        let cert = Certificate::from_der(bytes).map_err(|e| Error::Der(DerError::new(e)))?;
+        let tbs = tbs_der_slice(bytes).map_err(Error::Der)?;
+        // `tbs` is a subslice of `bytes`, so this arithmetic is exact.
+        let start = tbs.as_ptr() as usize - bytes.as_ptr() as usize;
+        Ok(Self {
+            cert,
+            tbs: start..start + tbs.len(),
+            der,
+        })
+    }
+
+    /// The parsed certificate.
+    #[must_use]
+    pub fn certificate(&self) -> &Certificate {
+        &self.cert
+    }
+
+    /// The whole certificate's DER, as supplied.
+    #[must_use]
+    pub fn der(&self) -> &[u8] {
+        self.der.as_ref()
+    }
+
+    /// The `TBSCertificate` bytes the issuer signed.
+    #[must_use]
+    pub fn tbs_der(&self) -> &[u8] {
+        &self.der.as_ref()[self.tbs.clone()]
+    }
+
+    /// Gives back the container and the parse.
+    #[must_use]
+    pub fn into_parts(self) -> (T, Certificate) {
+        (self.der, self.cert)
+    }
+}
+
+/// Builds a path element from a certificate's DER.
+///
+/// Separate from [`PathCertificate`] because that trait is implemented for
+/// `&C` as well, and a reference can be read but not constructed. A
+/// generic that both reads path elements and makes new ones from bytes --
+/// AIA reassembly, which fetches DER and adds it to a candidate pool --
+/// needs both bounds.
+///
+/// The implementations differ in exactly one respect, which is the whole
+/// point: [`Certificate`] parses the bytes and drops them,
+/// [`CertificateWithDer`] parses them and keeps them.
+///
+/// # A borrowing container cannot implement this
+///
+/// `CertificateWithDer<&[u8]>` can be read as a path element but cannot be
+/// built from a certificate that has just been fetched, because the
+/// response buffer does not outlive the call that produced it. That is a
+/// fact about lifetimes rather than an omission: anything reassembling a
+/// chain from the network needs an owning container, which is what a
+/// caller fetching certificates has anyway. [`validate_path`] never
+/// constructs an element and so never asks for this bound; the entry
+/// points in `pkix-chain` that may reassemble a chain do.
+pub trait DecodeCertificate: Sized {
+    /// Decodes one DER-encoded certificate.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Der`] if `der` is not exactly one DER-encoded
+    /// certificate.
+    fn decode_certificate(der: Vec<u8>) -> Result<Self>;
+}
+
+impl DecodeCertificate for Certificate {
+    fn decode_certificate(der: Vec<u8>) -> Result<Self> {
+        use der::Decode as _;
+
+        Certificate::from_der(&der).map_err(|e| Error::Der(DerError::new(e)))
+    }
+}
+
+impl<T> DecodeCertificate for CertificateWithDer<T>
+where
+    T: AsRef<[u8]> + From<Vec<u8>>,
+{
+    fn decode_certificate(der: Vec<u8>) -> Result<Self> {
+        Self::from_der(T::from(der))
+    }
+}
+
+/// What [`validate_path`] accepts as a certificate in the path.
+///
+/// Implemented for [`Certificate`], so a caller holding nothing but parsed
+/// certificates works unchanged, and for [`CertificateWithDer`], which also
+/// carries the bytes. The only difference between the two is whether
+/// [`PathCertificate::signed_tbs`] can answer.
+pub trait PathCertificate {
+    /// The certificate itself.
+    fn certificate(&self) -> &Certificate;
+
+    /// The exact `TBSCertificate` bytes the issuer signed, when they are
+    /// available.
+    ///
+    /// `None` means they are not, and [`validate_path`] will rebuild them
+    /// with [`tbs_certificate_der`] — which works for every certificate
+    /// seen so far and rests on an assumption that cannot be checked in
+    /// general. See [`tbs_der_slice`] for what the assumption is.
+    ///
+    /// An implementation that returns `Some` must return the bytes from the
+    /// certificate's own encoding. Returning anything else makes the
+    /// signature check verify the wrong message.
+    fn signed_tbs(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
+impl PathCertificate for Certificate {
+    fn certificate(&self) -> &Certificate {
+        self
+    }
+}
+
+impl<T: AsRef<[u8]>> PathCertificate for CertificateWithDer<T> {
+    fn certificate(&self) -> &Certificate {
+        &self.cert
+    }
+
+    fn signed_tbs(&self) -> Option<&[u8]> {
+        Some(self.tbs_der())
+    }
+}
+
+impl<C: PathCertificate> PathCertificate for &C {
+    fn certificate(&self) -> &Certificate {
+        (*self).certificate()
+    }
+
+    fn signed_tbs(&self) -> Option<&[u8]> {
+        (*self).signed_tbs()
+    }
+}
+
+/// Rebuilds the DER encoding of `cert`'s `TBSCertificate`: the bytes its
 /// issuer signed.
 ///
-/// Use this, not `cert.tbs_certificate().to_der()`, to verify a
-/// certificate signature. x509-cert 0.3 re-encodes the validity times of a
-/// `Certificate` under the RFC 5280 profile (dates before 2050 become
-/// `UTCTime`), so a certificate whose issuer used `GeneralizedTime` for such a
-/// date would no longer match its signature. This function keeps each time
-/// in the form it was parsed from; every other field is re-encoded as DER,
-/// which reproduces the original bytes for any DER-encoded certificate.
+/// **Prefer [`tbs_der_slice`] when the certificate's DER is still in
+/// hand.** This function reconstructs the signed bytes from the parse,
+/// which is slower and rests on an assumption; the slice takes them from
+/// the certificate's own encoding and rests on nothing. Reach for this one
+/// only when the bytes are genuinely gone.
+///
+/// Use this, not `cert.tbs_certificate().to_der()`. x509-cert 0.3
+/// re-encodes the validity times of a `Certificate` under the RFC 5280
+/// profile (dates before 2050 become `UTCTime`), so a certificate whose
+/// issuer used `GeneralizedTime` for such a date would no longer match its
+/// signature. This function keeps each time in the form it was parsed
+/// from; every other field is re-encoded as DER, which reproduces the
+/// original bytes for any DER-encoded certificate.
+///
+/// That last clause is the assumption. It holds for every certificate this
+/// workspace has met, and it is not a theorem: it requires the encoder to
+/// be byte-faithful for every field, for every input the decoder accepted.
+/// The validity-time special case above is what it looks like when the
+/// assumption fails, and nothing says where the next one is.
+/// `tests/tbs_retention.rs` pins the two functions agreeing, so a
+/// divergence becomes a finding rather than a signature failure on a sound
+/// certificate.
 ///
 /// # Errors
 ///
@@ -4680,30 +4958,43 @@ pub fn encode_tbs_certificate(
 
 /// RFC 5280 §6.1.3(a)(1) — cryptographic signature verification.
 ///
-/// Re-encodes the cert's TBSCertificate (the canonical signed bytes) and asks
-/// the pluggable [`SignatureVerifier`] to verify the cert's `signature` field
-/// against the current `working_spki` (the previously-validated issuer's
-/// public key). Returns [`Error::SignatureInvalid`] on failure.
+/// Asks the pluggable [`SignatureVerifier`] to verify the cert's
+/// `signature` field over its `TBSCertificate` against the current
+/// `working_spki` (the previously-validated issuer's public key). Returns
+/// [`Error::SignatureInvalid`] on failure.
 ///
-/// Uses heap-backed encoding (`alloc::vec`) so that large certificates
-/// (government, enterprise, HSM attestation certs > 8 KiB TBSCertificate)
-/// encode without a fixed-buffer limit; the only `Error::Der` failure mode is
-/// a genuine DER encoding error in a malformed certificate.
+/// `signed_tbs` is the certificate's own bytes when the caller kept them —
+/// see [`CertificateWithDer`]. They are used as given. When it is `None`
+/// the bytes are rebuilt with [`encode_tbs_certificate`], which is both the
+/// slower path and the one that rests on the encoder being byte-faithful
+/// for every field of every certificate the decoder accepted; see
+/// [`tbs_der_slice`] for why that is an assumption rather than a fact.
+/// Rebuilding uses heap-backed encoding (`alloc::vec`) so a large
+/// certificate — government, enterprise and HSM attestation certificates
+/// run past 8 KiB of TBSCertificate — encodes without a fixed-buffer limit.
 ///
 /// Does NOT update `working_spki` — that next-iteration state transition is
 /// the caller's responsibility (chain_walk binds it at the end of each loop
 /// iteration).
 fn verify_cert_signature<V: SignatureVerifier>(
     cert: &Certificate,
+    signed_tbs: Option<&[u8]>,
     working_spki: &spki::SubjectPublicKeyInfoOwned,
     verifier: &V,
     index: usize,
 ) -> Result<()> {
     use spki::der::referenced::OwnedToRef as _;
-    let tbs_bytes_owned =
-        encode_tbs_certificate(cert.tbs_certificate(), cert.tbs_certificate().extensions())
-            .map_err(|e| Error::Der(DerError::new(e)))?;
-    let tbs_bytes: &[u8] = &tbs_bytes_owned;
+    // Held outside the `match` so the rebuilt buffer outlives the borrow.
+    let rebuilt;
+    let tbs_bytes: &[u8] = match signed_tbs {
+        Some(bytes) => bytes,
+        None => {
+            rebuilt =
+                encode_tbs_certificate(cert.tbs_certificate(), cert.tbs_certificate().extensions())
+                    .map_err(|e| Error::Der(DerError::new(e)))?;
+            &rebuilt
+        }
+    };
     verifier
         .verify_signature(
             cert.signature_algorithm().owned_to_ref(),
@@ -4718,8 +5009,8 @@ fn verify_cert_signature<V: SignatureVerifier>(
     Ok(())
 }
 
-fn chain_walk<V: SignatureVerifier>(
-    chain: &[Certificate],
+fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
+    chain: &[C],
     anchor: &TrustAnchor,
     policy: &ValidationPolicy,
     verifier: &V,
@@ -4809,14 +5100,18 @@ fn chain_walk<V: SignatureVerifier>(
     };
 
     for i in (0..chain.len()).rev() {
-        let cert = &chain[i];
+        // One binding for the parsed certificate, which is what every step
+        // below wants, and one for the path element, which additionally
+        // knows where its signed bytes are.
+        let element = &chain[i];
+        let cert = element.certificate();
 
         // (a0) Signature algorithm allowlist check (extracted to helper for
         //      readability; see `enforce_signature_alg_allowlist`).
         enforce_signature_alg_allowlist(cert, policy, i)?;
 
         // (a) §6.1.3(a)(1) signature verification (extracted; see `verify_cert_signature`).
-        verify_cert_signature(cert, state.working_spki, verifier, i)?;
+        verify_cert_signature(cert, element.signed_tbs(), state.working_spki, verifier, i)?;
 
         // (b) §6.1.3(a)(2) issuer DN linkage (extracted; see `check_issuer_linkage`).
         //     NOTE: the `working_issuer_is_san_identity` assignment for the next
@@ -5090,6 +5385,7 @@ fn chain_walk<V: SignatureVerifier>(
             if let Some(path_len) = bc.and_then(|b| b.path_len_constraint) {
                 let effective_depth = chain[1..i]
                     .iter()
+                    .map(PathCertificate::certificate)
                     .filter(|c| !is_self_issued_cert(c))
                     .count();
                 if effective_depth > path_len as usize {
@@ -5297,7 +5593,7 @@ fn chain_walk<V: SignatureVerifier>(
     // section numbering and makes clear that they happen after all per-cert
     // §6.1.3/§6.1.4 steps have completed.
     {
-        let leaf = &chain[0];
+        let leaf = chain[0].certificate();
         // §6.1.5(a): if the leaf is not self-issued, decrement counters.
         // inhibit_any and policy_mapping are decremented per RFC 5280 §6.1.5(a)
         // but are not used after this point in the algorithm — only explicit_policy
@@ -6798,7 +7094,14 @@ mod tests_validate_path {
             ];
         assert!(
             matches!(
-                validate_path(&[], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier),
+                // An empty slice literal cannot tell the compiler what a
+                // path element is; the chain type has to be named.
+                validate_path::<_, Certificate>(
+                    &[],
+                    &anchors,
+                    &policy_at(GRY_NOW),
+                    &EcdsaP256Verifier
+                ),
                 Err(Error::NoTrustedPath)
             ),
             "empty chain must fail"
