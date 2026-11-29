@@ -337,7 +337,11 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         exactly this disagreement and answers it by telling CAs to fix
         the profile rather than by relaxing the check.
 
-        Worth reporting upstream; limbo's description predates RFC 10007.
+        Reported upstream as C2SP/x509-limbo#692, which quotes #538's own
+        note about the ambiguity and the RFC 10007 text that settled it.
+        If limbo flips the expectation this entry goes away; if it keeps a
+        case documenting the pre-10007 reading, this stays and the
+        rationale above is the reason.
 
         THE TRADE IS DELIBERATE AND WORTH SEEING. The same change made
         `crl::issuer-missing-crlsign` -- a CA asserting `keyCertSign`

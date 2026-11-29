@@ -221,6 +221,10 @@ places, and the lint is silent on every one:
 
 Mixing them in would make a finding's weight ambiguous, because the
 lint's `Severity::Error` would then cover a MUST and a preference alike.
+That split is not idiosyncratic: `pkilint` reports RFC 5280 §4.2's
+criticality MUSTs at `ERROR` and its SHOULDs at `WARNING`, and `zlint`
+carries lints for all six preferences separately from the MUSTs. Adding
+the `Warn` half is `PKIX-tl42`.
 The precedent for splitting on strength rather than on subject is
 `rfc9525.cert.san.identifier_required` (`Error`, §4.1 rule 1) beside
 `rfc9525.cert.san.dns_id_baseline` (`Warn`, §4.1 rule 2). A
