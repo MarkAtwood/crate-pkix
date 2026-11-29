@@ -305,13 +305,42 @@ cargo run --release -p pkix-difftest --features lint-oracles -- \
 whether or not it exists — and the result is a table in
 `disagreement-classification.md`.
 
-**4 of 32 are covered.** 27 name a rule no lint in this workspace
-implements and 1 names a lint that exists and misses the case, out of a
-total implemented catalogue of 15 lints. `PKIX-9kag` tracks the 12 that
-are missing.
+**32 of 32 are covered**, out of a total implemented catalogue of 26
+lints.
+
+It was 4 of 32 when PKIX-x2gx first measured it: 27 entries named a
+rule no lint in this workspace implemented, and 1 named a lint that
+existed and missed its case. `PKIX-9kag` wrote the missing ones — eight
+RFC 5280 lints, three CA/B Forum TLS BR lints, and the widening of
+`cabf.br.tls.rsa.min_key_size` to BR 6.1.5's second bullet (the modulus
+bit length being a multiple of 8, which the RSA-2052 root of
+`webpki::forbidden-rsa-not-divisible-by-8-in-root` is not).
+
+Three of the ids PKIX-9kag planned are not the lints that got written,
+because the plan had the owning document or the reachability wrong. Two
+of them turned out to be one lint, which is why twelve planned items
+became eleven lints and a widening:
+
+- The four `webpki::aki::root-with-aki-*` entries were filed against an
+  `rfc5280.cert.aki.fields` lint. RFC 5280 §4.2.1.1 marks all three AKI
+  fields OPTIONAL and adds no pairing rule, so two of those four shapes
+  are RFC-legal; what forbids them is CA/B Forum BR §7.1.2.1.3's Root CA
+  field table, which all four descriptions quote.
+- `webpki::aki::root-with-aki-ski-mismatch` was recorded as out of
+  reach for a certificate-scope lint, needing the issuer's SKI. For a
+  *root* the issuer is the certificate itself, so the comparison is an
+  ordinary single-certificate check. All five AKI entries are therefore
+  one lint, `cabf.br.tls.aki.root_fields`. BR §7.1.2.11.1 says the same
+  thing about non-roots and genuinely is out of reach; that is the one
+  the lint declines.
+- `webpki::san::san-critical-with-nonempty-subject` was filed against
+  `rfc5280.cert.san.criticality`. RFC 5280 §4.2.1.6 states that half as
+  a SHOULD, so an `rfc5280` lint at `Error` severity would assert a MUST
+  the RFC does not contain; BR §7.1.2.7.12 states it as a MUST NOT, and
+  the lint is `cabf.br.tls.san.criticality`.
 
 Two things that had to be got right before the number meant anything,
-both of which first produced "32 of 32 covered":
+both of which first produced a vacuous "32 of 32 covered":
 
 - **Position.** `LintOracle::lint_cert` has no chain context and assumes
   `SubjectKind::Leaf`, so every intermediate was being asked a leaf's
@@ -325,11 +354,32 @@ both of which first produced "32 of 32 covered":
   join is against the lint that owns the rule in question, and
   `UNIVERSAL_LINTS` excludes that one by name.
 
-`zlint` would catch most of the 27 and is not installed here, so the
-measurement is `pkix-lint` plus `pkix-lint-cabf`. That is the right
-scope for the question being asked — whether *this* workspace owns the
-rule — but it means the figure is not a statement about what a consumer
-running zlint would catch.
+The second guard matters more now than it did, because the vacuous
+reading and the honest one give the same number. 32 of 32 here means
+each entry's *own* owning lint fires on it, with the owner named per
+entry in `OWNING_LINT`; `lint-coverage.json` records the whole finding
+set per certificate, so the claim is re-derivable rather than taken on
+faith.
+
+`zlint` is not installed here, so the measurement is `pkix-lint` plus
+`pkix-lint-cabf`. That is the right scope for the question being asked
+— whether *this* workspace owns the rule — but it means the figure is
+not a statement about what a consumer running zlint would catch, in
+either direction.
+
+One lint was deliberately not written, and it is worth knowing which.
+Every lint that decodes an extension in order to check its contents
+reports a decode failure as an `Error`, so one malformed
+`subjectAltName` draws a finding from each lint that reads it.
+`rfc5280.cert.san.dnsname_syntax` records 567 findings over
+x509-limbo's 39,975 certificates; an independent DER walker attributes
+506 of those to a `GeneralName` tag `x509-cert` has no variant for and
+50 to a genuinely malformed `dNSName`, and cannot classify 11. So the
+large majority of what that lint reports here is "could not evaluate",
+not "bad dNSName". The fix is an `rfc5280.cert.san.syntax` lint owning
+the decode and `NotApplicable` from the rest, which is a change to a
+convention two pre-existing lints already follow and should be made for
+the whole crate at once. `PKIX-64rb` holds it.
 
 ### The 2,902, and why it is 42
 

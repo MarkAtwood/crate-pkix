@@ -10,14 +10,15 @@
 //!
 //! [`PkixLintCabfOracle`]: super::pkix_lint_cabf::PkixLintCabfOracle
 //!
-//! # The catalogue is five lints, and that is the point
+//! # The catalogue, and why it is built by hand
 //!
-//! `pkix-lint` implements `rfc5280.cert.bc.ca_false_for_leaf`,
-//! `rfc5280.cert.eku.server_auth_required`,
-//! `rfc5280.cert.san.required_when_subject_empty`,
-//! `rfc5280.cert.serial_number.max_octets` and
-//! `rfc5280.cert.signature_algorithm_match`. That is the whole RFC 5280
-//! lint surface in this workspace.
+//! `pkix-lint` implements thirteen RFC 5280 lints, enumerated in
+//! [`PkixLintRfc5280Oracle::new`]. Five of them predate PKIX-9kag; the
+//! other eight were written for it, because PKIX-x2gx measured the
+//! stance in `pkix-path`'s crate docs — "those rules belong to the lint
+//! layer" — against the lint layer and found that for 28 of the 32
+//! limbo ground-truth disagreements it covered, the rule belonged to a
+//! lint that did not exist.
 //!
 //! Four further identifiers — `rfc5280.aki.required`,
 //! `rfc5280.ski.required`, `rfc5280.keyusage.required` and
@@ -41,8 +42,12 @@
 use der::Decode as _;
 use pkix_lint::{
     rfc5280::{
-        Rfc5280BasicConstraintsCaLeafLint, Rfc5280EkuServerAuthLint, Rfc5280MaxSerialLengthLint,
+        Rfc5280AiaSyntaxLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
+        Rfc5280EkuServerAuthLint, Rfc5280KeyCertSignRequiresCaLint, Rfc5280MaxSerialLengthLint,
+        Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
+        Rfc5280NameConstraintsNonEmptyLint, Rfc5280SanDnsNameSyntaxLint,
         Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
+        Rfc5280SkiRequiredLint,
     },
     Lint, LintRunner, SubjectKind,
 };
@@ -73,6 +78,14 @@ impl PkixLintRfc5280Oracle {
             // RFC 5280 4.1.2.2's own cap; the lint has no Default.
             Box::new(Rfc5280MaxSerialLengthLint::with_max_octets(20)),
             Box::new(Rfc5280SignatureAlgorithmMatchLint),
+            Box::new(Rfc5280AkiRequiredLint),
+            Box::new(Rfc5280SkiRequiredLint),
+            Box::new(Rfc5280NameConstraintsCaOnlyLint),
+            Box::new(Rfc5280NameConstraintsNonEmptyLint),
+            Box::new(Rfc5280NameConstraintsDnsNameSyntaxLint),
+            Box::new(Rfc5280SanDnsNameSyntaxLint),
+            Box::new(Rfc5280KeyCertSignRequiresCaLint),
+            Box::new(Rfc5280AiaSyntaxLint),
         ];
         Self {
             runner: LintRunner::new(lints),
@@ -130,24 +143,32 @@ impl LintOracle for PkixLintRfc5280Oracle {
 mod tests {
     use super::*;
 
-    /// The catalogue is five lints, and the oracle must expose exactly
-    /// those. Pinned because the stance in `pkix-path`'s crate docs cites
-    /// a count, and because `LintRunner::new` panics on duplicate ids —
-    /// a copy-paste in the list above would be a panic at first use
-    /// rather than a compile error.
+    /// The oracle must expose exactly the RFC 5280 catalogue. Pinned
+    /// because the stance in `pkix-path`'s crate docs cites a count, and
+    /// because `LintRunner::new` panics on duplicate ids — a copy-paste
+    /// in the list above would be a panic at first use rather than a
+    /// compile error.
     #[test]
-    fn the_runner_holds_the_five_rfc5280_lints() {
+    fn the_runner_holds_the_rfc5280_catalogue() {
         let oracle = PkixLintRfc5280Oracle::new();
         let mut ids: Vec<_> = oracle.runner.lints().iter().map(|l| l.id()).collect();
         ids.sort_unstable();
         assert_eq!(
             ids,
             [
+                "rfc5280.cert.aia.syntax",
+                "rfc5280.cert.aki.required",
                 "rfc5280.cert.bc.ca_false_for_leaf",
                 "rfc5280.cert.eku.server_auth_required",
+                "rfc5280.cert.keyusage.keycertsign_requires_ca",
+                "rfc5280.cert.nc.ca_only",
+                "rfc5280.cert.nc.dnsname_syntax",
+                "rfc5280.cert.nc.non_empty",
+                "rfc5280.cert.san.dnsname_syntax",
                 "rfc5280.cert.san.required_when_subject_empty",
                 "rfc5280.cert.serial_number.max_octets",
                 "rfc5280.cert.signature_algorithm_match",
+                "rfc5280.cert.ski.required",
             ]
         );
     }

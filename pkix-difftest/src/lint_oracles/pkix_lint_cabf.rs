@@ -26,12 +26,18 @@
 //!
 //! # Subject kind handling
 //!
-//! Every cert is linted as `SubjectKind::Leaf`. The PKIX-hbzo.1 corpus
-//! (the dependent .1.3 child) is end-entity-shaped CA/B Forum TLS BR test
-//! vectors — none of the BR lints in scope today need a CA-kind
-//! discriminator. If the corpus grows to include intermediates, this
-//! adapter will need a per-cert kind input and the caller (reconciliation
-//! layer) will need to thread chain position through.
+//! [`LintOracle::lint_cert_at`] takes the certificate's chain position
+//! and passes it through; [`LintOracle::lint_cert`] assumes `Leaf`,
+//! which is the only defensible guess for a bare certificate with no
+//! chain around it.
+//!
+//! Callers with a chain must use the former. Four of the nine bundled
+//! lints are position-sensitive, and the two that ask a CA's questions
+//! produce the reverse error on a leaf: linting a whole chain as `Leaf`
+//! made `cabf.br.tls.eku.server_auth` report an `Error` on all 31
+//! intermediates and roots of the PKIX-x2gx measurement corpus, each of
+//! which was correctly declining to assert `id-kp-serverAuth`. That is
+//! how the first run of that measurement came back 32 of 32 covered.
 
 use der::Decode as _;
 use pkix_lint::{LintProfile as _, LintRunner, SubjectKind};
@@ -41,11 +47,11 @@ use x509_cert::Certificate;
 use super::{result_to_severity, LintOracle, LintOracleResult, NormalizedFinding, OracleSource};
 
 /// In-process lint oracle backed by `pkix_profiles_cabf::WebPkiProfile`'s
-/// `pkix_lint::LintProfile` impl (which bundles the six CA/B Forum TLS BR
+/// `pkix_lint::LintProfile` impl (which bundles the CA/B Forum TLS BR
 /// lint types defined in `pkix_lint_cabf::cabf_tls_br`).
 ///
-/// Constructs one `LintRunner` per oracle instance (six lints today) and
-/// reuses it across calls. The runner is `Sync` thanks to pkix-lint's
+/// Constructs one `LintRunner` per oracle instance and reuses it across
+/// calls. The runner is `Sync` thanks to pkix-lint's
 /// `Box<dyn Lint>` being `Send + Sync` by the trait's bounds.
 ///
 /// # Evaluation mode

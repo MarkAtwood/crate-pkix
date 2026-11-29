@@ -73,24 +73,35 @@
 //! certificate is non-conforming in a way that does not affect whether
 //! the chain is valid". Those want different responses.
 //!
-//! ## "Belongs to the lint layer" is where it belongs, not where it is
+//! ## "Belongs to the lint layer" is now also where it is
 //!
 //! Stated plainly, because the sentence above is easy to read as a
-//! promise that something else here catches these: **mostly nothing
-//! does, yet.** Of the 32 disagreements classified this way, 4 are
-//! caught by a lint in this workspace. 27 name a rule no lint here
-//! implements, and 1 names a lint that exists and does not catch the
-//! case. The whole implemented catalogue is 15 lints across `pkix-lint`
-//! and `pkix-lint-cabf`; `PKIX-9kag` tracks the 12 missing ones.
+//! promise that something else here catches these: **it now does, for
+//! all 32.** Each of the 32 disagreements classified this way has an
+//! owning lint in `pkix-lint` or `pkix-lint-cabf` that fires on it, out
+//! of an implemented catalogue of 26 lints.
 //!
-//! That does not change which layer the rules belong to, and it is not a
-//! path-validation gap — zlint and pkilint catch most of them today, and
-//! a consumer who needs CA/B Forum conformance should run one. But a
-//! reader deciding whether this workspace checks a given issuance rule
-//! deserves the real answer. The measurement is
-//! `pkix-difftest/lint-coverage.json`, re-derivable with
-//! `pkix-difftest lint-limbo --features lint-oracles`, and the per-entry
-//! table is in `pkix-difftest/disagreement-classification.md`.
+//! It was 4 of 32 when the claim was first measured, under `PKIX-x2gx`.
+//! 27 entries named a rule no lint here implemented and 1 named a lint
+//! that existed and missed its case; `PKIX-9kag` wrote the missing ones.
+//! The gap is recorded rather than quietly closed, because the stance
+//! above was asserted for some time before anyone checked it, and the
+//! check is the only reason it is true.
+//!
+//! Two things this still does not mean. It is not a claim about CA/B
+//! Forum conformance in general: 32 entries of one corpus is not the
+//! Baseline Requirements, and a consumer who needs that should run zlint
+//! or pkilint. And it is not a claim that every issuance rule has a
+//! lint — one was deliberately left unwritten, and
+//! `pkix-lint`'s `rfc5280` module docs name it and say why.
+//!
+//! The measurement is `pkix-difftest/lint-coverage.json`, re-derivable
+//! with `pkix-difftest lint-limbo --features lint-oracles`, and the
+//! per-entry table is in
+//! `pkix-difftest/disagreement-classification.md`. Three of the twelve
+//! lints are not the ones `PKIX-9kag` planned, because the plan named
+//! the wrong owning document or called a check unreachable that is not;
+//! the corrections are recorded next to the entries they apply to.
 //!
 //! This is measured, not asserted. Of the 35 chains where this crate
 //! currently disagrees with x509-limbo's expected result, 32 are this —

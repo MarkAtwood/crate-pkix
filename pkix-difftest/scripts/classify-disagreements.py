@@ -338,11 +338,19 @@ OWNING_LINT: dict[str, str] = {
     "rfc5280::aki::leaf-missing-aki": "rfc5280.cert.aki.required",
     "rfc5280::ski::intermediate-missing-ski": "rfc5280.cert.ski.required",
     "rfc5280::ski::root-missing-ski": "rfc5280.cert.ski.required",
-    # RFC 5280 4.2.1.6: SAN criticality and syntax.
+    # RFC 5280 4.2.1.6 / CABF 7.1.2.7.12: SAN criticality and syntax.
+    #
+    # The criticality entry was filed against an `rfc5280.*` id in
+    # PKIX-9kag's plan and is a CABF one. RFC 5280 4.2.1.6 states the
+    # empty-subject half as a MUST and the other half as a SHOULD
+    # ("conforming CAs SHOULD mark the subjectAltName extension as
+    # non-critical"); CABF 7.1.2.7.12 states both as MUSTs, and the
+    # testcase is a webpki:: one quoting CABF. An rfc5280 lint at Error
+    # severity would be asserting a MUST the RFC does not contain.
     "rfc5280::san::noncritical-with-empty-subject": (
         "rfc5280.cert.san.required_when_subject_empty"
     ),
-    "webpki::san::san-critical-with-nonempty-subject": "rfc5280.cert.san.criticality",
+    "webpki::san::san-critical-with-nonempty-subject": "cabf.br.tls.san.criticality",
     "rfc5280::san::underscore-dns": "rfc5280.cert.san.dnsname_syntax",
     # RFC 5280 4.2.1.10: nameConstraints placement, syntax and shape.
     "rfc5280::nc::invalid-dnsname-leading-period": "rfc5280.cert.nc.dnsname_syntax",
@@ -355,19 +363,47 @@ OWNING_LINT: dict[str, str] = {
         "rfc5280.cert.nc.non_empty"
     ),
     # Leaf keyUsage and basicConstraints profile rules.
-    "rfc5280::leaf-ku-keycertsign": "rfc5280.cert.keyusage.leaf_no_keycertsign",
+    #
+    # PKIX-9kag's plan called this one `keyusage.leaf_no_keycertsign`.
+    # RFC 5280 4.2.1.9 states the rule over cA, not over chain position
+    # -- "If the cA boolean is not asserted, then the keyCertSign bit in
+    # the key usage extension MUST NOT be asserted" -- and the cases
+    # worth catching are the ones where position and cA disagree, so the
+    # lint is named and scoped for the rule as written.
+    "rfc5280::leaf-ku-keycertsign": "rfc5280.cert.keyusage.keycertsign_requires_ca",
     "webpki::ca-as-leaf": "rfc5280.cert.bc.ca_false_for_leaf",
     "webpki::ee-basicconstraints-ca": "rfc5280.cert.bc.ca_false_for_leaf",
     # AKI content, and AIA syntax.
-    "webpki::aki::root-with-aki-all-fields": "rfc5280.cert.aki.fields",
-    "webpki::aki::root-with-aki-authoritycertissuer": "rfc5280.cert.aki.fields",
-    "webpki::aki::root-with-aki-authoritycertserialnumber": "rfc5280.cert.aki.fields",
-    "webpki::aki::root-with-aki-missing-keyidentifier": "rfc5280.cert.aki.fields",
-    "webpki::aki::root-with-aki-ski-mismatch": "rfc5280.cert.aki.matches_ski",
+    #
+    # All five AKI entries are one CABF lint, not the `rfc5280.cert.aki.
+    # fields` plus `rfc5280.cert.aki.matches_ski` split PKIX-9kag's plan
+    # assumed, and the plan was wrong twice.
+    #
+    # Wrong about the spec: RFC 5280 4.2.1.1 marks all three AKI fields
+    # OPTIONAL and adds no pairing rule, so authorityCertIssuer present
+    # alone is RFC-legal and `root-with-aki-all-fields` -- both fields
+    # present -- is RFC-legal too. What forbids them is CABF 7.1.2.1.3's
+    # Root CA field table, which every one of the five descriptions
+    # quotes.
+    #
+    # Wrong about reachability: the plan recorded `matches_ski` as out
+    # of reach for a Scope::Certificate lint because it needs the
+    # issuer's SKI. For a ROOT the issuer is the certificate itself, so
+    # the SKI the BR points at is in the same certificate and the
+    # comparison is an ordinary single-cert check. CABF 7.1.2.11.1 says
+    # the same thing about non-roots and IS out of reach; that is the
+    # one the lint declines.
+    "webpki::aki::root-with-aki-all-fields": "cabf.br.tls.aki.root_fields",
+    "webpki::aki::root-with-aki-authoritycertissuer": "cabf.br.tls.aki.root_fields",
+    "webpki::aki::root-with-aki-authoritycertserialnumber": (
+        "cabf.br.tls.aki.root_fields"
+    ),
+    "webpki::aki::root-with-aki-missing-keyidentifier": "cabf.br.tls.aki.root_fields",
+    "webpki::aki::root-with-aki-ski-mismatch": "cabf.br.tls.aki.root_fields",
     "webpki::malformed-aia": "rfc5280.cert.aia.syntax",
 }
 
-#: Every lint implemented in this workspace, as of PKIX-x2gx. Written
+#: Every lint implemented in this workspace, as of PKIX-9kag. Written
 #: out so the report can tell "no lint owns this rule" from "a lint owns
 #: it and does not catch this case" -- a different problem with a
 #: different fix. Enumerated from the `Lint::id` of each implementation
@@ -375,18 +411,37 @@ OWNING_LINT: dict[str, str] = {
 #: `pkix-lint/src/oscal/parse.rs`, which parses a control catalogue and
 #: names four RFC 5280 lints (`rfc5280.aki.required`,
 #: `rfc5280.ski.required`, `rfc5280.keyusage.required`,
-#: `rfc5280.serial.unique`) that nothing implements.
+#: `rfc5280.serial.unique`) that nothing implements. Note that
+#: `rfc5280.cert.aki.required` below is NOT the first of those: the
+#: implemented ids all take the <spec>.cert.<area>.<rule> shape, and a
+#: grep against the OSCAL catalogue's names would read as coverage that
+#: is not there.
+#:
+#: Eleven of these arrived under PKIX-9kag, which existed because
+#: PKIX-x2gx measured 28 of the 32 scope-classified entries as owned by
+#: a lint that did not exist.
 IMPLEMENTED_LINTS = frozenset(
     {
+        "rfc5280.cert.aia.syntax",
+        "rfc5280.cert.aki.required",
         "rfc5280.cert.bc.ca_false_for_leaf",
         "rfc5280.cert.eku.server_auth_required",
+        "rfc5280.cert.keyusage.keycertsign_requires_ca",
+        "rfc5280.cert.nc.ca_only",
+        "rfc5280.cert.nc.dnsname_syntax",
+        "rfc5280.cert.nc.non_empty",
+        "rfc5280.cert.san.dnsname_syntax",
         "rfc5280.cert.san.required_when_subject_empty",
         "rfc5280.cert.serial_number.max_octets",
         "rfc5280.cert.signature_algorithm_match",
+        "rfc5280.cert.ski.required",
+        "cabf.br.tls.aki.root_fields",
         "cabf.br.tls.alg.sha1_prohibited",
         "cabf.br.tls.bc.ca_flag",
+        "cabf.br.tls.cn.matches_san",
         "cabf.br.tls.eku.server_auth",
         "cabf.br.tls.rsa.min_key_size",
+        "cabf.br.tls.san.criticality",
         "cabf.br.tls.san.required",
         "cabf.br.tls.validity.max",
         "rfc6125.cert.san.tls_server_dns_or_ip_required",
@@ -675,6 +730,18 @@ def render(path, entries, assigned, probe, corpus) -> str:
         "not — and `lint-coverage.json` records which lints actually fire,\n"
         "per certificate, at each certificate's real position in the chain.\n"
     )
+    w(
+        "PKIX-x2gx measured 4 of 32. The answer the stance assumed was 32;\n"
+        "27 entries named a rule no lint here implemented and 1 named a\n"
+        "lint that existed and missed its case. PKIX-9kag wrote the\n"
+        "missing ones: eight RFC 5280 lints, three CA/B Forum TLS BR\n"
+        "lints, and one widening of `cabf.br.tls.rsa.min_key_size` to the\n"
+        "second bullet of BR 6.1.5. Three of the ids below are not the\n"
+        "ones PKIX-9kag planned, because the plan had the owning\n"
+        "document or the reachability wrong; `OWNING_LINT` in\n"
+        "`classify-disagreements.py` records each correction next to the\n"
+        "entry it applies to.\n"
+    )
     if not LINT_COVERAGE.is_file():
         w(
             f"**`{LINT_COVERAGE.name}` is absent**, so coverage is unknown\n"
@@ -735,13 +802,28 @@ def render(path, entries, assigned, probe, corpus) -> str:
                 w(f"- `{m}`")
             w("")
         w(
+            "### The two ways to read 32 of 32, only one of which is this one\n"
+        )
+        w(
             "`cabf.br.tls.validity.max` fires on all 32 and is excluded from\n"
             "the join: x509-limbo mints certificates well past the CA/B\n"
             "Forum's 398-day cap, so its firing is a fact about the corpus\n"
             "rather than evidence that anything here owns the rule in\n"
-            "question. Counting it would have reported 32 of 32 covered,\n"
-            "which is how this section read before the owning lint was named\n"
-            "per entry.\n"
+            "question.\n"
+        )
+        w(
+            "That exclusion is still load-bearing, and more confusing now\n"
+            "that the honest answer and the vacuous one are the same number.\n"
+            "This section read 32 of 32 once before, on the join \"did any\n"
+            "lint fire\", which was true of every entry the day it was\n"
+            "written and would have stayed true if every lint named below\n"
+            "had never been written. It reads 32 of 32 now because each\n"
+            "entry's own owning lint fires on it, named per entry in\n"
+            "`OWNING_LINT` and checked against `lint-coverage.json` — which\n"
+            "records the whole finding set per certificate, so the claim can\n"
+            "be re-derived rather than taken on faith. Remove the\n"
+            "`UNIVERSAL_LINTS` guard and the number stops meaning the second\n"
+            "thing without changing.\n"
         )
 
     w("## The CN-as-dNSName attribution, withdrawn\n")

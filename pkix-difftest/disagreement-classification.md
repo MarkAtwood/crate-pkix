@@ -189,69 +189,74 @@ entry below names the lint that would own its rule — existing or
 not — and `lint-coverage.json` records which lints actually fire,
 per certificate, at each certificate's real position in the chain.
 
-**4 of 32 are covered.** 27 name a rule no lint in this workspace implements, and 1 name one that exists and does not catch the case.
+PKIX-x2gx measured 4 of 32. The answer the stance assumed was 32;
+27 entries named a rule no lint here implemented and 1 named a
+lint that existed and missed its case. PKIX-9kag wrote the
+missing ones: eight RFC 5280 lints, three CA/B Forum TLS BR
+lints, and one widening of `cabf.br.tls.rsa.min_key_size` to the
+second bullet of BR 6.1.5. Three of the ids below are not the
+ones PKIX-9kag planned, because the plan had the owning
+document or the reachability wrong; `OWNING_LINT` in
+`classify-disagreements.py` records each correction next to the
+entry it applies to.
+
+**32 of 32 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
 
 | entry | owning lint | status |
 |---|---|---|
+| `rfc5280::aki::intermediate-missing-aki` | `rfc5280.cert.aki.required` | fires |
+| `rfc5280::aki::leaf-missing-aki` | `rfc5280.cert.aki.required` | fires |
+| `rfc5280::leaf-ku-keycertsign` | `rfc5280.cert.keyusage.keycertsign_requires_ca` | fires |
+| `rfc5280::nc::invalid-dnsname-leading-period` | `rfc5280.cert.nc.dnsname_syntax` | fires |
+| `rfc5280::nc::not-allowed-in-ee-critical` | `rfc5280.cert.nc.ca_only` | fires |
+| `rfc5280::nc::not-allowed-in-ee-noncritical` | `rfc5280.cert.nc.ca_only` | fires |
 | `rfc5280::san::noncritical-with-empty-subject` | `rfc5280.cert.san.required_when_subject_empty` | fires |
+| `rfc5280::san::underscore-dns` | `rfc5280.cert.san.dnsname_syntax` | fires |
+| `rfc5280::ski::intermediate-missing-ski` | `rfc5280.cert.ski.required` | fires |
+| `rfc5280::ski::root-missing-ski` | `rfc5280.cert.ski.required` | fires |
+| `webpki::aki::root-with-aki-all-fields` | `cabf.br.tls.aki.root_fields` | fires |
+| `webpki::aki::root-with-aki-authoritycertissuer` | `cabf.br.tls.aki.root_fields` | fires |
+| `webpki::aki::root-with-aki-authoritycertserialnumber` | `cabf.br.tls.aki.root_fields` | fires |
+| `webpki::aki::root-with-aki-missing-keyidentifier` | `cabf.br.tls.aki.root_fields` | fires |
+| `webpki::aki::root-with-aki-ski-mismatch` | `cabf.br.tls.aki.root_fields` | fires |
 | `webpki::ca-as-leaf` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
+| `webpki::cn::case-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::ipv4-hex-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::ipv4-leading-zeros-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::ipv6-non-rfc5952-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::ipv6-uncompressed-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::ipv6-uppercase-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::punycode-not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
+| `webpki::cn::utf8-vs-punycode-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::ee-basicconstraints-ca` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
+| `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
 | `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
-| `rfc5280::aki::intermediate-missing-aki` | `rfc5280.cert.aki.required` | **no such lint** |
-| `rfc5280::aki::leaf-missing-aki` | `rfc5280.cert.aki.required` | **no such lint** |
-| `rfc5280::leaf-ku-keycertsign` | `rfc5280.cert.keyusage.leaf_no_keycertsign` | **no such lint** |
-| `rfc5280::nc::invalid-dnsname-leading-period` | `rfc5280.cert.nc.dnsname_syntax` | **no such lint** |
-| `rfc5280::nc::not-allowed-in-ee-critical` | `rfc5280.cert.nc.ca_only` | **no such lint** |
-| `rfc5280::nc::not-allowed-in-ee-noncritical` | `rfc5280.cert.nc.ca_only` | **no such lint** |
-| `rfc5280::san::underscore-dns` | `rfc5280.cert.san.dnsname_syntax` | **no such lint** |
-| `rfc5280::ski::intermediate-missing-ski` | `rfc5280.cert.ski.required` | **no such lint** |
-| `rfc5280::ski::root-missing-ski` | `rfc5280.cert.ski.required` | **no such lint** |
-| `webpki::aki::root-with-aki-all-fields` | `rfc5280.cert.aki.fields` | **no such lint** |
-| `webpki::aki::root-with-aki-authoritycertissuer` | `rfc5280.cert.aki.fields` | **no such lint** |
-| `webpki::aki::root-with-aki-authoritycertserialnumber` | `rfc5280.cert.aki.fields` | **no such lint** |
-| `webpki::aki::root-with-aki-missing-keyidentifier` | `rfc5280.cert.aki.fields` | **no such lint** |
-| `webpki::aki::root-with-aki-ski-mismatch` | `rfc5280.cert.aki.matches_ski` | **no such lint** |
-| `webpki::cn::case-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::ipv4-hex-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::ipv4-leading-zeros-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::ipv6-non-rfc5952-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::ipv6-uncompressed-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::ipv6-uppercase-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::not-in-san` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::punycode-not-in-san` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::cn::utf8-vs-punycode-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
-| `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.rsa.min_key_size` | exists, misses this case |
-| `webpki::malformed-aia` | `rfc5280.cert.aia.syntax` | **no such lint** |
-| `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences` | `rfc5280.cert.nc.non_empty` | **no such lint** |
-| `webpki::nc::intermediate-permitted-excluded-subtrees-both-null` | `rfc5280.cert.nc.non_empty` | **no such lint** |
-| `webpki::san::san-critical-with-nonempty-subject` | `rfc5280.cert.san.criticality` | **no such lint** |
+| `webpki::malformed-aia` | `rfc5280.cert.aia.syntax` | fires |
+| `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences` | `rfc5280.cert.nc.non_empty` | fires |
+| `webpki::nc::intermediate-permitted-excluded-subtrees-both-null` | `rfc5280.cert.nc.non_empty` | fires |
+| `webpki::san::san-critical-with-nonempty-subject` | `cabf.br.tls.san.criticality` | fires |
 
-12 lints would have to exist:
-
-- `cabf.br.tls.cn.matches_san` — 9 entries
-- `rfc5280.cert.aia.syntax` — 1 entry
-- `rfc5280.cert.aki.fields` — 4 entries
-- `rfc5280.cert.aki.matches_ski` — 1 entry
-- `rfc5280.cert.aki.required` — 2 entries
-- `rfc5280.cert.keyusage.leaf_no_keycertsign` — 1 entry
-- `rfc5280.cert.nc.ca_only` — 2 entries
-- `rfc5280.cert.nc.dnsname_syntax` — 1 entry
-- `rfc5280.cert.nc.non_empty` — 2 entries
-- `rfc5280.cert.san.criticality` — 1 entry
-- `rfc5280.cert.san.dnsname_syntax` — 1 entry
-- `rfc5280.cert.ski.required` — 2 entries
-
-And these exist but would have to be widened:
-
-- `cabf.br.tls.rsa.min_key_size`
+### The two ways to read 32 of 32, only one of which is this one
 
 `cabf.br.tls.validity.max` fires on all 32 and is excluded from
 the join: x509-limbo mints certificates well past the CA/B
 Forum's 398-day cap, so its firing is a fact about the corpus
 rather than evidence that anything here owns the rule in
-question. Counting it would have reported 32 of 32 covered,
-which is how this section read before the owning lint was named
-per entry.
+question.
+
+That exclusion is still load-bearing, and more confusing now
+that the honest answer and the vacuous one are the same number.
+This section read 32 of 32 once before, on the join "did any
+lint fire", which was true of every entry the day it was
+written and would have stayed true if every lint named below
+had never been written. It reads 32 of 32 now because each
+entry's own owning lint fires on it, named per entry in
+`OWNING_LINT` and checked against `lint-coverage.json` — which
+records the whole finding set per certificate, so the claim can
+be re-derived rather than taken on faith. Remove the
+`UNIVERSAL_LINTS` guard and the number stops meaning the second
+thing without changing.
 
 ## The CN-as-dNSName attribution, withdrawn
 

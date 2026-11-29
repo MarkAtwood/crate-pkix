@@ -318,14 +318,23 @@ documentation under "Scope: what §6.1 asks, and what it does not";
 `pkix-difftest/disagreement-classification.md` names the rule behind
 each entry.
 
-**Where those rules belong is not where they are.** Running the lint
-layer over all 32 (PKIX-x2gx) finds 4 caught by a lint in this
-workspace, 27 naming a rule no lint here implements, and 1 naming a lint
-that exists and misses the case — out of a total implemented catalogue
-of 15. `PKIX-9kag` tracks the 12 that are missing. zlint and pkilint
-catch most of them today, so this is a completeness gap rather than a
-validation one, but "belongs to `pkix-lint`" should not be read as
-"`pkix-lint` does it".
+**Where those rules belong is now also where they are.** Running the
+lint layer over all 32 finds each one caught by its own owning lint,
+out of a total implemented catalogue of 26.
+
+It was 4 of 32 when PKIX-x2gx first ran that measurement: 27 entries
+named a rule no lint here implemented and 1 named a lint that existed
+and missed its case. PKIX-9kag wrote the missing ones — eight RFC 5280
+lints, three CA/B Forum TLS BR lints, and the widening of
+`cabf.br.tls.rsa.min_key_size` to BR 6.1.5's second bullet. The gap is
+recorded rather than quietly closed: the stance in this section was
+asserted before anyone checked it, and only the check made it true.
+
+This is not a CA/B Forum conformance claim. 32 entries of one corpus is
+not the Baseline Requirements, and a consumer who needs that should
+still run zlint or pkilint. One lint was also deliberately left
+unwritten; `pkix-lint`'s `rfc5280` module documentation names it, gives
+the measurement behind the decision, and cites `PKIX-64rb`.
 
 **Status**: **intentional**, with three carve-outs that are also
 intentional and are *stricter* than §6.1: the trust anchor is validated

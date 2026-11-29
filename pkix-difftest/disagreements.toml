@@ -43,6 +43,17 @@ state machine cannot see? Then it is pkix-path's, wherever the
 requirement happens to be written down. "Section 6.1 does not ask for
 it" is a reason, not a licence -- two live defects were classified away
 with it before that was written down.
+
+"Belongs to the lint layer" also has to be true of the lint layer. All
+32 entries here now have an owning lint in pkix-lint or pkix-lint-cabf
+that fires on them. For 28 of the 32 that was not true when the stance
+first cited the lint layer -- 27 named a rule nothing here implemented,
+1 named a lint that missed its case -- and PKIX-9kag closed the gap
+with eleven new lints and one widening. The measurement is
+lint-coverage.json and the per-entry table is in
+disagreement-classification.md, so naming a layer is checkable rather
+than rhetorical. A new entry classified scope should name the lint that
+owns its rule, and if no such lint exists, say so.
 """
 
 unimplemented = """
