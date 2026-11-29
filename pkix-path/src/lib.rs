@@ -1103,6 +1103,45 @@ impl TrustAnchor {
     /// time, so an anchor's window is re-examined per validation rather
     /// than fixed at load.
     ///
+    /// # Algorithm support is not checked here
+    ///
+    /// A certificate whose public key algorithm this build cannot verify
+    /// with still becomes an anchor. That is deliberate, and this
+    /// constructor could not do otherwise: it is given no
+    /// [`SignatureVerifier`], and which algorithms are supported is a
+    /// property of the verifier rather than of the certificate. The
+    /// trait is public, so a caller may supply one that handles an
+    /// algorithm this crate's own backends do not; screening anchors
+    /// against the default set here would make that configuration
+    /// impossible to express.
+    ///
+    /// Note the asymmetry with [`AnchorDefect::NonDerBoolean`], which
+    /// refuses a certificate over a single mis-encoded octet. The two are
+    /// different kinds of problem. A BER boolean means the certificate's
+    /// own claim cannot be read, and the profile check needs `cA`, so
+    /// refusing is the only way to avoid guessing a security-relevant
+    /// value. An unsupported key algorithm means everything the
+    /// certificate says is legible and satisfied, and what is missing is
+    /// a capability of this build. Refuse when the certificate is
+    /// unreadable; do not refuse when the limitation is ours.
+    ///
+    /// The cost is discoverability: a trust store can hold anchors that
+    /// cannot verify anything, and `pkix-truststore`'s loaders will not
+    /// list them as rejected, because nothing about them is wrong. Loading
+    /// `third_party/trust-stores/ru-national/` gives eight anchors of
+    /// which six are GOST, and a caller counting usable anchors from the
+    /// length of the list over-counts by six.
+    ///
+    /// What bounds that cost is the error at the point of use.
+    /// [`validate_path`] reports
+    /// [`Error::SignatureNotVerified`] carrying
+    /// [`VerificationErrorKind::UnsupportedAlgorithm`] and the chain
+    /// index -- not [`Error::NoTrustedPath`], which would hide that an
+    /// anchor matched, and not [`Error::SignatureInvalid`], which would
+    /// turn a missing feature into an accusation that the issuer did not
+    /// sign the certificate. `tests/unsupported_key_algorithm.rs` pins
+    /// all of that against two real Russian national roots.
+    ///
     /// # `NameConstraints` are read fail-closed
     ///
     /// A certificate whose `NameConstraints` extension cannot be parsed is
