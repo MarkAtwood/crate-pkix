@@ -303,6 +303,104 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         """,
         ["rfc5280::nc::nc-forbids-same-chain-ica"],
     ),
+    (
+        "bug",
+        "step (f) is skipped when the CRL issuer is the trust anchor",
+        """
+        `PKIX-1y95`. RFC 5280 6.3.3(f) requires the CRL issuer's
+        certificate to assert `cRLSign`, and `pkix-revocation` does
+        implement it -- `check_crl_sign`, with the RFC 10007 presence
+        requirement added under `PKIX-4ech`. It is simply not reached
+        here: `check_revocation_against_anchor` skips step (f) on the
+        reasoning that an anchor is trusted by construction, and in these
+        testcases the CRL's issuer *is* the root, so the leaf's issuer is
+        the anchor and the check never runs.
+
+        The corpus disagrees with that reasoning, and this is the entry
+        where it shows. `crl::issuer-missing-crlsign` ships a CA whose
+        `keyUsage` asserts `keyCertSign` and not `cRLSign`, and expects
+        the chain rejected.
+
+        There is a real question underneath, which is why this is a
+        `bug` with a bead rather than a one-line fix: RFC 5280 6.1 does
+        not process a trust anchor's own extensions, and plenty of
+        implementations therefore ignore an anchor's `keyUsage`
+        altogether. But 6.3.3(f) is not 6.1 -- it asks about the
+        certificate that signed a CRL, and when that certificate is in
+        hand its version and `keyUsage` are readable whether or not it
+        is the anchor. The bead is to settle which reading wins and then
+        make the code say so deliberately.
+
+        Not visible before `PKIX-ady7.3` lifted the `has-crl` filter,
+        which is the point of having lifted it: `PKIX-4ech`'s work was
+        unobservable from any corpus while these 22 testcases were
+        dropped at load time.
+        """,
+        ["crl::issuer-missing-crlsign"],
+    ),
+    (
+        "bug",
+        "cRLNumber is not checked, and a duplicate revoked serial is accepted",
+        """
+        `PKIX-rhmc`. Three CRL-structure requirements nothing here
+        checks:
+
+        `crl::crlnumber-missing` -- RFC 5280 5.2.3: "Conforming CRL
+        issuers MUST include this extension in all CRLs". A CRL without
+        it is accepted and used.
+
+        `crl::crlnumber-critical` -- the same section: the extension is
+        mandatory but "MUST be marked as non-critical". A critical one is
+        accepted. Note that `pkix-revocation` *does* reject unknown
+        critical CRL extensions (`crl::structure::crl-unknown-critical-extension`
+        agrees), so the gap is specifically that a *known* extension's
+        criticality is not checked.
+
+        `crl::structure::crl-duplicate-revoked-serial` -- a CRL listing
+        one serial twice. RFC 5280 5.1 does not forbid it in so many
+        words, and the corpus cites a CA/Browser Forum servercert issue
+        rather than an RFC clause, so this one is a profile-hygiene rule
+        and the bead's first job is to decide whether it belongs in a
+        CRL lint rather than in the checker. There is no CRL lint layer
+        at all today, which is why it cannot be classified `scope`: that
+        class requires an owning lint that actually fires.
+        """,
+        [
+            "crl::crlnumber-missing",
+            "crl::crlnumber-critical",
+            "crl::structure::crl-duplicate-revoked-serial",
+        ],
+    ),
+    (
+        "bug",
+        "policyConstraints criticality is unchecked by any lint",
+        """
+        `PKIX-0qb8`. RFC 5280 4.2.1.11: "Conforming CAs MUST mark this
+        extension as critical." The ICA here marks `policyConstraints`
+        non-critical and the corpus expects the chain rejected.
+
+        By this workspace's own division this is an issuance-profile
+        rule and belongs to `pkix-lint`, which is how the 32 `scope`
+        entries above are justified. It cannot be classified `scope`
+        though, because that class requires an owning lint that fires on
+        the chain and no lint checks this. `rfc5280.cert.extensions.syntax`
+        carries `policyConstraints` in its seventeen-extension table but
+        only checks that the value *decodes*; criticality is a separate
+        property it says nothing about.
+
+        So the honest entry is `bug` -- the defect is a missing lint
+        rather than a path-validation error -- and the bead is to write
+        `rfc5280.cert.pc.critical`. Worth noting while doing it that
+        several other extensions carry criticality MUSTs in RFC 5280
+        (4.2.1.9 basicConstraints for CAs, 4.2.1.10 nameConstraints)
+        which are equally unchecked, so the bead should look at the class
+        rather than the one instance.
+
+        Became visible when `PKIX-ady7.3` lifted the
+        `has-policy-constraints` filter.
+        """,
+        ["rfc5280::pc::ica-noncritical-pc"],
+    ),
 ]
 
 #: For each `scope`-classified entry, the lint that would own the rule.

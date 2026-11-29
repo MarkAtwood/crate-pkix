@@ -244,25 +244,65 @@ fn limbo_filter_excludes_client_cases() {
     assert_eq!(names, vec!["ns::server".to_string()]);
 }
 
+/// The filter is per-feature since `PKIX-ady7.3`: a tag names a
+/// subsystem, and the question is whether this workspace implements it.
+///
+/// Every feature in the corpus is listed, so adding a variant to
+/// `Feature` without deciding its scope shows up here rather than
+/// silently joining whichever side the author happened to write first.
 #[test]
-fn limbo_filter_excludes_featured_cases() {
+fn limbo_filter_keeps_features_whose_subsystems_are_implemented() {
     let pems = cert_pems();
 
-    let plain = minimal_server_case("ns::plain", &pems);
-    let mut has_crl = minimal_server_case("ns::has-crl", &pems);
-    has_crl.features = vec!["has-crl"];
-    let mut name_constraint = minimal_server_case("ns::name-constraint", &pems);
-    name_constraint.features = vec!["name-constraint-dn"];
+    // Implemented: CRLs, policy processing, directoryName constraints.
+    let in_scope = [
+        "has-crl",
+        "has-policy-constraints",
+        "has-cert-policies",
+        "no-cert-policies",
+        "name-constraint-dn",
+    ];
+    // Not implemented, or deliberately declined. See
+    // `Feature::out_of_scope` for the reason attached to each.
+    let out_of_scope = [
+        "denial-of-service",
+        "has-mldsa",
+        "pedantic-rfc5280",
+        "pedantic-serial-number",
+        "pedantic-public-suffix-wildcard",
+        "pedantic-webpki-eku",
+        "pedantic-webpki-subscriber-key",
+        "rfc5280-incompatible-with-webpki",
+        "max-chain-depth",
+    ];
 
-    let json = manifest_json(&[
-        &plain.to_json(),
-        &has_crl.to_json(),
-        &name_constraint.to_json(),
-    ]);
+    // Ids are owned up front: `TestcaseBuilder` borrows its `id`, so a
+    // `format!` inside the loop would not outlive the builder.
+    let ids: Vec<String> = in_scope
+        .iter()
+        .chain(out_of_scope.iter())
+        .map(|f| format!("ns::{f}"))
+        .collect();
+
+    let mut cases = vec![minimal_server_case("ns::plain", &pems)];
+    for (id, feature) in ids.iter().zip(in_scope.iter().chain(out_of_scope.iter())) {
+        let mut c = minimal_server_case(id, &pems);
+        c.features = vec![feature];
+        cases.push(c);
+    }
+
+    let rendered: Vec<String> = cases.iter().map(TestcaseBuilder::to_json).collect();
+    let json = manifest_json(&rendered.iter().map(String::as_str).collect::<Vec<_>>());
     let corpus = LimboCorpus::load_from_bytes(json.as_bytes()).expect("load");
-
     let names: Vec<String> = corpus.iter().map(|r| r.expect("ok").name).collect();
-    assert_eq!(names, vec!["ns::plain".to_string()]);
+
+    let mut expected: Vec<String> = vec!["ns::plain".to_string()];
+    expected.extend(in_scope.iter().map(|f| format!("ns::{f}")));
+    assert_eq!(
+        names, expected,
+        "every in-scope feature must survive the filter and every \
+         out-of-scope one must be dropped"
+    );
 }
 
 #[test]

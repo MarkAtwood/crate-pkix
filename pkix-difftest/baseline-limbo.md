@@ -8,12 +8,40 @@
 | StricterThanWild | 0 |
 | OracleDivergence | 0 |
 | DiagnosticDivergence | 0 |
-| Agreement | 9731 |
-| **Total** | 9731 |
+| Agreement | 9759 |
+| **Total** | 9759 |
 
 ## Ground-truth disagreements
 
-35 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
+40 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
+
+### `crl::crlnumber-critical`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `crl::crlnumber-missing`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `crl::issuer-missing-crlsign`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `crl::structure::crl-duplicate-revoked-serial`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
 
 ### `rfc5280::aki::intermediate-missing-aki`
 
@@ -57,37 +85,9 @@
 * Verdicts:
   * pkix-path: Pass
 
-### `rfc5280::nc::nc-forbids-same-chain-ica`
+_(30 additional ground-truth disagreement(s) omitted; see JSON report.)_
 
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Fail(signature invalid at chain index 3)
-
-### `rfc5280::nc::not-allowed-in-ee-critical`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `rfc5280::nc::not-allowed-in-ee-noncritical`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `rfc5280::san::noncritical-with-empty-subject`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-_(25 additional ground-truth disagreement(s) omitted; see JSON report.)_
-
-## Agreement (9731)
+## Agreement (9759)
 
 ### `bettertls::nameconstraints::tc0`
 
@@ -159,5 +159,5 @@ _(25 additional ground-truth disagreement(s) omitted; see JSON report.)_
 * Verdicts:
   * pkix-path: Pass
 
-_(9721 additional sample(s) in this class omitted; see JSON report.)_
+_(9749 additional sample(s) in this class omitted; see JSON report.)_
 

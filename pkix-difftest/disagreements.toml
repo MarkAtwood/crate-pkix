@@ -126,14 +126,43 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,731 chains, 35 ground-truth disagreements, all 35
+# x509-limbo Tier-2, 9,759 chains, 40 ground-truth disagreements, all 40
 # classified in classify-disagreements.py, where each rationale sits next
 # to the group it justifies. The budget is zero and must stay there: a
 # new disagreement now fails this gate until someone says what it is.
 #
 # 32 are scope -- rules this workspace leaves to pkix-lint and
-# pkix-lint-cabf -- and 3 are the harness's own configuration. Nothing is
-# outstanding against pkix-path.
+# pkix-lint-cabf -- 3 are the harness's own configuration, and 5 ARE
+# OUTSTANDING AGAINST THIS WORKSPACE, each with a bead. That last number
+# was zero until PKIX-ady7.3, and the five did not appear because
+# anything regressed: they appeared because 28 testcases that had been
+# dropped at load time started being evaluated.
+#
+# The loader used to drop every testcase carrying any `features` tag. The
+# filter is now per-feature (`Feature::out_of_scope` in
+# corpus/limbo.rs), because a tag names a subsystem and the only
+# question worth asking is whether this workspace implements it. Lifting
+# the four that it does -- has-crl, has-policy-constraints,
+# has-cert-policies/no-cert-policies, name-constraint-dn -- added 28
+# chains and found five defects:
+#
+#   PKIX-1y95  RFC 5280 6.3.3(f) is skipped when the CRL issuer is the
+#              trust anchor, so PKIX-4ech's RFC 10007 work was
+#              unobservable from any corpus    1 chain
+#   PKIX-rhmc  cRLNumber presence and criticality unchecked (5.2.3), and
+#              a duplicate revoked serial accepted  3 chains
+#   PKIX-0qb8  no lint checks that policyConstraints is critical
+#              (4.2.1.11)                      1 chain
+#
+# name-constraint-dn produced NO disagreements across its five chains:
+# directoryName subtrees were already right.
+#
+# The lesson worth keeping is about the shape of the old filter rather
+# than any one defect. A blanket "any feature tag means out of scope"
+# reads as a scoping decision and acts as a blindfold: three separate
+# pieces of implemented behaviour -- CRL checking, policy constraints,
+# directoryName constraints -- had no corpus evidence either way, and
+# nobody could tell which of the three was which from the gate's output.
 #
 # It was 42, and the seven that left were the whole return on the
 # exercise: rfc5280::ca-empty-subject, a CA:TRUE certificate with an

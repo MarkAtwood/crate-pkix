@@ -63,10 +63,10 @@ itself.
 
 | corpus | in corpus | attempted | webpki abstained | verdict agreement | pkix-path stricter | pkix-path looser |
 |---|---:|---:|---:|---:|---:|---:|
-| x509-limbo | 235 | 159 | 0 | **143** (89.94%) | 8 | 8 |
+| x509-limbo | 235 | 187 | 0 | **165** (88.24%) | 13 | 9 |
 | BetterTLS | 9,572 | 9,572 | 0 | **9,566** (99.94%) | 6 | 0 |
 | NIST PKITS | 249 | 213 | 35 | **129** (60.56%) | 39 | 45 |
-| **all three** | **10,056** | **9,944** | **35** | **9,838** (98.93%) | **53** | **53** |
+| **all three** | **10,056** | **9,972** | **35** | **9,860** (98.88%) | **58** | **54** |
 
 BetterTLS is counted separately because it is vendored *inside*
 x509-limbo: 9,572 of limbo's 9,807 testcases are `bettertls::*`. A
@@ -75,12 +75,19 @@ statement about BetterTLS, which is why this table does not quote one.
 
 ### What the harness excluded, and why
 
-x509-limbo: 76 of 235 testcases are dropped by the corpus
-loader before either verifier sees them — any testcase carrying a
-`features` tag, a `max_chain_depth`, or CRLs. That filter predates this
-comparison and applies to both verifiers equally, so it cannot bias the
-result; it does mean the x509-limbo row is about baseline path
-validation and not about the CRL, policy-constraint or ML-DSA suites.
+x509-limbo: 48 of 235 testcases are dropped by the corpus
+loader before either verifier sees them — a CLIENT validation kind, a
+configured `max_chain_depth`, or a feature the loader declares out of
+scope: denial-of-service, ML-DSA, the `pedantic-*` families, and the
+one case upstream tags as RFC-5280-incompatible-with-webpki. The CRL,
+policy-constraint and `directoryName` name-constraint suites are
+**not** excluded — `PKIX-ady7.3` lifted those, and the x509-limbo row
+below therefore covers them. `corpus/limbo.rs` carries the reason per
+feature.
+
+The filter applies to both verifiers equally, so it cannot bias the
+comparison. It does mean this row says nothing about ML-DSA, and
+nothing about either library's resource limits.
 
 PKITS: 35 of 249 vectors specify an RFC 5280 section
 6.1.1 initial-policy-set. `webpki` takes none, so it abstains rather
@@ -92,14 +99,16 @@ Grouped by the design decision behind it. `owner` says whose decision
 it was — which is the column to read, because most of these are two
 libraries being deliberately different rather than one being wrong.
 
-**x509-limbo** — 16 of 159: 8 webpki, deliberately, 8 pkix-path, deliberately.
+**x509-limbo** — 22 of 187: 8 webpki, deliberately, 8 pkix-path, deliberately, 5 harness, 1 both, differently.
 
 | n | cause | owner | what it is |
 |---:|---|---|---|
 | 8 | the trust anchor itself | pkix-path, deliberately | pkix-path validates the trust anchor's own certificate (PKIX-2mof); webpki keeps only an anchor's SPKI, subject and name constraints, so it structurally cannot see an expired or malformed root |
+| 5 | undetermined revocation status | harness | pkix-path could not determine a status and fails closed; the harness runs webpki with UnknownStatusPolicy::Allow, because a chain's CRLs need not cover every certificate in it |
 | 4 | a CA certificate as the leaf | webpki, deliberately | webpki refuses a CA certificate in the leaf position; pkix-path leaves that issuance rule to its lint layer as rfc5280.cert.bc.leaf_not_ca (PKIX-148k) |
 | 3 | a key below webpki's floor | webpki, deliberately | webpki's algorithm statics carry key-size and curve floors, so a weak key is a signature failure rather than a policy one |
 | 1 | an empty EKU | webpki, deliberately | an empty EKU SEQUENCE; pkix-path leaves it to the lint layer |
+| 1 | name constraints | both, differently | name constraints, which both implement and read differently |
 
 **BetterTLS** — 6 of 9,572: 4 both, differently, 2 pkix-path, deliberately.
 

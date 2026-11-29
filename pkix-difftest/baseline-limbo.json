@@ -114867,6 +114867,270 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": true,
+      "name": "crl::certificate-not-on-crl",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::certificate-serial-on-crl-different-issuer",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::crlnumber-critical",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::crlnumber-missing",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::issuer-missing-crlsign",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::issuer-no-keyusage-extension",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::issuer-valid-crlsign-and-keycertsign",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::revoked-certificate-with-crl",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: cert at chain index 0 revoked by CRL: certificate 37:E9:68:52:FA:95:26:AF:7F:84:34:44:0C:39:8F:5D:F0:9E:A8:B9 is revoked",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::structure::crl-duplicate-revoked-serial",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::crl-empty",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::crl-invalid-signature",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 2 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::crl-unknown-critical-extension",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 2 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::crl-unknown-noncritical-extension",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::crl-very-large",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::crl-wrong-signing-key",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 1 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::entry-unknown-critical-extension",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 2 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::structure::entry-unknown-noncritical-extension",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: cert at chain index 0 revoked by CRL: certificate 0C:D4:E8:5E:FE:FC:73:51:9E:6D:1F:98:A9:E4:A2:D5:64:00:7E:0C is revoked",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::temporal::crl-validity-no-overlap",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 2 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::temporal::next-update-in-past",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 2 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::temporal::revocation-date-before-not-before",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: cert at chain index 0 revoked by CRL: certificate 79:F9:0D:91:64:91:0A:EA:16:0D:81:08:EF:00:63:37:B9:A8:80:36 is revoked",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::temporal::revocation-date-in-future",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: cert at chain index 0 revoked by CRL: certificate 06:D0:0B:9C:80:DF:0B:71:A6:DE:FF:13:92:E2:CF:60:5F:C5:A4:D6 is revoked",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "crl::temporal::this-update-in-future",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "pkix-path revocation: revocation status of cert at chain index 0 is undetermined — none of the 2 checker(s) built from the 1 applicable CRL(s) produced a verdict",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
       "name": "cve::cve-2024-0567",
       "verdicts": [
         {
@@ -115467,6 +115731,30 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": true,
+      "name": "rfc5280::nc::excluded-dn-match",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "name constraints violated at certificate index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "rfc5280::nc::excluded-dn-match-sub-mismatch",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "name constraints violated at certificate index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
       "name": "rfc5280::nc::excluded-dns-match",
       "verdicts": [
         {
@@ -115779,6 +116067,42 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": true,
+      "name": "rfc5280::nc::permitted-dn-match",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "rfc5280::nc::permitted-dn-match-subject-san-mismatch",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "name constraints violated at certificate index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "rfc5280::nc::permitted-dn-mismatch",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "name constraints violated at certificate index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
       "name": "rfc5280::nc::permitted-dns-match",
       "verdicts": [
         {
@@ -115900,6 +116224,18 @@
       "class": "Agreement",
       "ground_truth_agreement": true,
       "name": "rfc5280::no-keyusage",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "rfc5280::pc::ica-noncritical-pc",
       "verdicts": [
         {
           "oracle": "pkix-path",
@@ -116777,6 +117113,54 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": false,
+      "name": "crl::crlnumber-critical",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::crlnumber-missing",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::issuer-missing-crlsign",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "crl::structure::crl-duplicate-revoked-serial",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
       "name": "rfc5280::aki::intermediate-missing-aki",
       "verdicts": [
         {
@@ -116874,6 +117258,18 @@
       "class": "Agreement",
       "ground_truth_agreement": false,
       "name": "rfc5280::nc::not-allowed-in-ee-noncritical",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
+      "name": "rfc5280::pc::ica-noncritical-pc",
       "verdicts": [
         {
           "oracle": "pkix-path",
@@ -117197,11 +117593,11 @@
   ],
   "harness_errored_chains": [],
   "summary": {
-    "Agreement": 9731,
+    "Agreement": 9759,
     "DiagnosticDivergence": 0,
     "LooserThanWild": 0,
     "OracleDivergence": 0,
     "StricterThanWild": 0,
-    "total": 9731
+    "total": 9759
   }
 }

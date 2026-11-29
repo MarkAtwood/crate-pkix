@@ -5,7 +5,7 @@ not edit. PKIX-hbzo.2 was filed because an attribution in
 `baseline-limbo-analysis.md` was unverified at this scale; the
 counts here come from the baseline and the certificates.
 
-**35 entries disagree with the corpus's own expected result.**
+**40 entries disagree with the corpus's own expected result.**
 
 ## Who dissents
 
@@ -13,7 +13,7 @@ Derived from the verdicts, never the reason strings: those move
 with OpenSSL and pyca releases, which is why `ci-diff-baseline.sh`
 strips them.
 
-- `uncorroborated` — 35
+- `uncorroborated` — 40
 
 `uncorroborated` is the whole set, and that is a property of the
 harness rather than of these chains: OpenSSL and pyca abstain on
@@ -33,6 +33,10 @@ is about profile strictness rather than path validation.
 
 | entry | corpus | pkix-path | ossl | strict | class |
 |---|---|---|---|---|---|
+| `crl::crlnumber-critical` | failure | pass | pass | pass | bug |
+| `crl::crlnumber-missing` | failure | pass | pass | pass | bug |
+| `crl::issuer-missing-crlsign` | failure | pass | pass | pass | bug |
+| `crl::structure::crl-duplicate-revoked-serial` | failure | pass | pass | pass | bug |
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
@@ -42,6 +46,7 @@ is about profile strictness rather than path validation.
 | `rfc5280::nc::nc-forbids-same-chain-ica` | success | fail | fail | fail | harness |
 | `rfc5280::nc::not-allowed-in-ee-critical` | failure | pass | pass | pass | scope |
 | `rfc5280::nc::not-allowed-in-ee-noncritical` | failure | pass | pass | pass | scope |
+| `rfc5280::pc::ica-noncritical-pc` | failure | pass | pass | pass | bug |
 | `rfc5280::san::noncritical-with-empty-subject` | failure | pass | pass | fail | scope |
 | `rfc5280::san::underscore-dns` | failure | pass | pass | pass | scope |
 | `rfc5280::ski::intermediate-missing-ski` | failure | pass | pass | fail | scope |
@@ -70,7 +75,7 @@ is about profile strictness rather than path validation.
 | `webpki::san::san-critical-with-nonempty-subject` | failure | pass | pass | pass | scope |
 
 **Permissive OpenSSL reaches the same verdict as `pkix-path` on
-31 of 35.** Two independent implementations
+36 of 40.** Two independent implementations
 accepting what the corpus expects to fail is the strongest evidence
 available here that the entry is about which rules a path validator
 owns, not about getting path validation wrong.
@@ -86,6 +91,7 @@ a defect falls on — which matters here, because two of those three
 were classified away as out-of-scope in this very file before
 anyone wrote the test down.
 
+- **bug** — 5
 - **harness** — 3
 - **scope** — 32
 
@@ -168,6 +174,26 @@ Five roots carrying an AKI in various shapes -- all fields populated, only `auth
 The only entry in the whole set where `pkix-path` is *stricter* than the corpus. The testcase ships two trusted roots that share the DN `CN = x509-limbo-root` with different keys, and its point is that a validator must explore the second branch when name constraints forbid the first: EE +-> ICA_B' -> ICA_A (forbids ICA_B's SAN) -> RCA_A |-> ICA_B'' -> RCA_B (no constraints) `corpus/limbo.rs::try_build_chain` takes exactly one anchor -- `anchor_idx = parsed.len() - 1`, the last positional block -- so the second root is never in the trust store and the valid branch is unreachable. `build_first_valid_path` then finds nothing, the `.ok()?` yields `None`, and the caller falls back to the testcase's positional ordering; validating *that* is what produces the recorded "signature invalid at chain index 3", which is a symptom of the fallback and not a judgement about the chain. Not a `pkix-path` bug: the builder does iterate candidates and retry on validation failure, and it was never given the alternative to retry with. Permissive OpenSSL, handed both roots in one `-CAfile`, also fails this chain -- with "excluded subtree violation", meaning it too declines to explore past the constrained branch. Fixing the harness needs a multi-anchor `try_build_chain`; until then this entry measures the harness.
 
 - `rfc5280::nc::nc-forbids-same-chain-ica`
+
+### bug: step (f) is skipped when the CRL issuer is the trust anchor
+
+`PKIX-1y95`. RFC 5280 6.3.3(f) requires the CRL issuer's certificate to assert `cRLSign`, and `pkix-revocation` does implement it -- `check_crl_sign`, with the RFC 10007 presence requirement added under `PKIX-4ech`. It is simply not reached here: `check_revocation_against_anchor` skips step (f) on the reasoning that an anchor is trusted by construction, and in these testcases the CRL's issuer *is* the root, so the leaf's issuer is the anchor and the check never runs. The corpus disagrees with that reasoning, and this is the entry where it shows. `crl::issuer-missing-crlsign` ships a CA whose `keyUsage` asserts `keyCertSign` and not `cRLSign`, and expects the chain rejected. There is a real question underneath, which is why this is a `bug` with a bead rather than a one-line fix: RFC 5280 6.1 does not process a trust anchor's own extensions, and plenty of implementations therefore ignore an anchor's `keyUsage` altogether. But 6.3.3(f) is not 6.1 -- it asks about the certificate that signed a CRL, and when that certificate is in hand its version and `keyUsage` are readable whether or not it is the anchor. The bead is to settle which reading wins and then make the code say so deliberately. Not visible before `PKIX-ady7.3` lifted the `has-crl` filter, which is the point of having lifted it: `PKIX-4ech`'s work was unobservable from any corpus while these 22 testcases were dropped at load time.
+
+- `crl::issuer-missing-crlsign`
+
+### bug: cRLNumber is not checked, and a duplicate revoked serial is accepted
+
+`PKIX-rhmc`. Three CRL-structure requirements nothing here checks: `crl::crlnumber-missing` -- RFC 5280 5.2.3: "Conforming CRL issuers MUST include this extension in all CRLs". A CRL without it is accepted and used. `crl::crlnumber-critical` -- the same section: the extension is mandatory but "MUST be marked as non-critical". A critical one is accepted. Note that `pkix-revocation` *does* reject unknown critical CRL extensions (`crl::structure::crl-unknown-critical-extension` agrees), so the gap is specifically that a *known* extension's criticality is not checked. `crl::structure::crl-duplicate-revoked-serial` -- a CRL listing one serial twice. RFC 5280 5.1 does not forbid it in so many words, and the corpus cites a CA/Browser Forum servercert issue rather than an RFC clause, so this one is a profile-hygiene rule and the bead's first job is to decide whether it belongs in a CRL lint rather than in the checker. There is no CRL lint layer at all today, which is why it cannot be classified `scope`: that class requires an owning lint that actually fires.
+
+- `crl::crlnumber-critical`
+- `crl::crlnumber-missing`
+- `crl::structure::crl-duplicate-revoked-serial`
+
+### bug: policyConstraints criticality is unchecked by any lint
+
+`PKIX-0qb8`. RFC 5280 4.2.1.11: "Conforming CAs MUST mark this extension as critical." The ICA here marks `policyConstraints` non-critical and the corpus expects the chain rejected. By this workspace's own division this is an issuance-profile rule and belongs to `pkix-lint`, which is how the 32 `scope` entries above are justified. It cannot be classified `scope` though, because that class requires an owning lint that fires on the chain and no lint checks this. `rfc5280.cert.extensions.syntax` carries `policyConstraints` in its seventeen-extension table but only checks that the value *decodes*; criticality is a separate property it says nothing about. So the honest entry is `bug` -- the defect is a missing lint rather than a path-validation error -- and the bead is to write `rfc5280.cert.pc.critical`. Worth noting while doing it that several other extensions carry criticality MUSTs in RFC 5280 (4.2.1.9 basicConstraints for CAs, 4.2.1.10 nameConstraints) which are equally unchecked, so the bead should look at the class rather than the one instance. Became visible when `PKIX-ady7.3` lifted the `has-policy-constraints` filter.
+
+- `rfc5280::pc::ica-noncritical-pc`
 
 ## Fixed, and no longer disagreeing
 

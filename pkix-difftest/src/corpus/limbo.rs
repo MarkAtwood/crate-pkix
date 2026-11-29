@@ -16,39 +16,53 @@
 //!
 //! * `validation_kind != Server` — drops 10 CLIENT cases. S/MIME validation
 //!   (RFC 8550 etc.) is not yet wired into the harness.
-//! * `!features.is_empty()` — drops 36 featured cases. The `Feature` taxonomy
-//!   (has-crl, pedantic-*, name-constraint-dn, max-chain-depth,
-//!   denial-of-service, has-policy-constraints, rfc5280-incompatible-with-webpki)
-//!   covers behaviours that either rely on subsystems still in flight (CRLs,
-//!   policy constraints) or are deliberately stricter than RFC 5280 baseline.
-//! * `max_chain_depth.is_some()` — catches a single outlier
-//!   (`pathological::intermediate-cycle-distinct-cas-max-depth`) that sets
-//!   `max_chain_depth: 255` without the corresponding `max-chain-depth`
-//!   feature tag.
-//! * `!crls.is_empty()` — defensive. Redundant with the `has-crl` feature
-//!   filter today, but keeps the loader honest if a future corpus update
-//!   ships CRLs without the feature tag.
+//! * any of its features returns true from `Feature::out_of_scope` — drops
+//!   40 cases at the pinned commit. That method is the list, and it carries
+//!   a reason per feature rather than one reason for all of them.
+//! * `max_chain_depth.is_some()` — a configured limit rather than a
+//!   certificate property; the clause itself says why that is dropped
+//!   rather than classified as a divergence.
 //!
-//! Loosening this filter is the entry point for staging CRL / policy /
-//! webpki-pedantic coverage as those subsystems land (PKIX-emf1 family
-//! and adjacent epics).
+//! 9,759 of the corpus's 9,807 testcases are evaluated.
 //!
-//! ## One `has-crl` case will disagree deliberately when it is unfiltered
+//! ## This used to drop every featured case, and that hid three subsystems
+//!
+//! Until `PKIX-ady7.3` the second clause was `!features.is_empty()`: any
+//! tag at all meant the testcase was dropped, on the reasoning that a tag
+//! marks a "non-baseline subsystem". That reasoning does not survive
+//! contact with the taxonomy. `denial-of-service` and `pedantic-*` really
+//! are out of scope; `has-crl`, `has-policy-constraints` and
+//! `name-constraint-dn` name subsystems `pkix-revocation` and `pkix-path`
+//! fully implement, and dropping those meant three bodies of working code
+//! had no corpus evidence either way — while the gate reported a clean
+//! 9,731 of 9,731 and nobody could tell from its output which subsystems
+//! were being measured.
+//!
+//! Lifting the four in-scope features added 28 chains and found five
+//! defects, now classified in `disagreements.toml` under `[corpus.limbo]`
+//! with a bead each. One of them, `PKIX-1y95`, is that RFC 5280 §6.3.3(f)
+//! is skipped when the CRL issuer is the trust anchor — which had left
+//! `PKIX-4ech`'s RFC 10007 work unobservable from any corpus, because the
+//! 22 testcases that would exercise it were dropped before an oracle ran.
+//!
+//! `name-constraint-dn` produced no disagreements at all across its five
+//! chains: `directoryName` subtrees were already right.
+//!
+//! ## A note for whoever fixes `PKIX-1y95`
 //!
 //! `crl::issuer-no-keyusage-extension` expects SUCCESS and quotes the
-//! pre-RFC-10007 wording of RFC 5280 §6.3.3(f) in its own description:
-//! "If a key usage extension is present in the CRL issuer's certificate,
-//! verify that the cRLSign bit is set." RFC 10007 §4 (2026) replaced that
-//! sentence — a v3 CRL issuer must now carry the extension, not merely be
-//! consistent with it — and `pkix-revocation` implements the amended step
-//! (PKIX-4ech), returning `CrlSignerKeyUsageMissing`.
+//! pre-RFC-10007 wording of §6.3.3(f) in its own description: "If a key
+//! usage extension is present in the CRL issuer's certificate, verify that
+//! the cRLSign bit is set." RFC 10007 §4 (2026) replaced that sentence — a
+//! v3 CRL issuer must now carry the extension, not merely be consistent
+//! with it — and `pkix-revocation` implements the amended step.
 //!
-//! So whoever lifts the `has-crl` filter should expect that one case to
-//! come back as a `pkix-path` FAILURE against a SUCCESS ground truth, and
-//! should classify it as a deliberate divergence rather than read it as a
-//! regression. `crl::issuer-missing-crlsign` (expects FAILURE) and
-//! `crl::issuer-valid-crlsign-and-keycertsign` (expects SUCCESS) should
-//! both agree.
+//! It agrees today only because step (f) is not reached on this chain
+//! shape. Making step (f) run for an anchor-issued CRL will fix
+//! `crl::issuer-missing-crlsign` and at the same time turn
+//! `crl::issuer-no-keyusage-extension` into a deliberate divergence from
+//! the corpus. Both are correct; the second wants classifying rather than
+//! reading as a regression.
 //!
 //! # `validation_time` handling
 //!
@@ -211,6 +225,69 @@ enum Feature {
     HasMldsa,
 }
 
+impl Feature {
+    /// Whether a testcase carrying this feature is outside what this
+    /// workspace sets out to do.
+    ///
+    /// `false` means the subsystem is implemented and the testcase runs;
+    /// a wrong verdict is then a real finding. `true` means the harness
+    /// drops it, and every `true` below is a decision with a reason
+    /// rather than a blanket "not baseline".
+    ///
+    /// `PKIX-ady7.3` lifted the blanket drop this replaced. The features
+    /// that became live are the ones whose subsystems `pkix-path` and
+    /// `pkix-revocation` already implement: CRLs, policy constraints,
+    /// certificate policies, and `directoryName` name constraints.
+    //
+    // `match_same_arms` is allowed deliberately. Collapsing the `true`
+    // arms into one, or the `false` arms, would lose the per-feature
+    // comment, and the comment is the entire content of this function:
+    // a reader needs to know why `denial-of-service` is dropped for a
+    // different reason than `pedantic-rfc5280`. The old blanket filter
+    // this replaced is what happens when the reasons are not written
+    // down one at a time.
+    #[allow(clippy::match_same_arms)]
+    const fn out_of_scope(&self) -> bool {
+        match self {
+            // Implemented. `pkix-revocation`'s CrlChecker, reached through
+            // the `crls` the loader now carries.
+            Self::HasCrl => false,
+            // Implemented. RFC 5280 §6.1.4 policy processing, including
+            // requireExplicitPolicy and inhibitPolicyMapping.
+            Self::HasPolicyConstraints | Self::HasCertPolicies | Self::NoCertPolicies => false,
+            // Implemented. `directoryName` subtrees compare through
+            // `dn_within_subtree`, and `NcTypeMask::DIRECTORY_NAME` tracks
+            // which types a path has constrained.
+            Self::NameConstraintDn => false,
+
+            // Resource-exhaustion shapes. A verdict here measures a
+            // defensive limit, not RFC 5280 semantics, and the two
+            // implementations pick their limits independently -- so a
+            // disagreement would say nothing about either being wrong.
+            Self::DenialOfService => true,
+            // No ML-DSA (FIPS 204) verifier in this workspace.
+            Self::HasMldsa => true,
+            // Deliberately stricter than the RFC 5280 baseline this
+            // harness measures. The corpus tags them precisely so an
+            // implementation can decline them; declining is the correct
+            // answer, not a gap.
+            Self::PedanticRfc5280
+            | Self::PedanticSerialNumber
+            | Self::PedanticPublicSuffixWildcard
+            | Self::PedanticWebpkiEku
+            | Self::PedanticWebpkiSubscriberKey => true,
+            // Tagged by upstream as a case where RFC 5280 and webpki
+            // cannot both be satisfied. Running it would manufacture a
+            // disagreement the corpus already explains.
+            Self::Rfc5280IncompatibleWithWebpki => true,
+            // A configured limit rather than a certificate property; the
+            // separate `max_chain_depth.is_some()` clause drops these and
+            // says why.
+            Self::MaxChainDepth => true,
+        }
+    }
+}
+
 /// Signature algorithms enumerated in `limbo-schema.json`. Inert today — the
 /// corpus never populates `signature_algorithms` — but spelt out fully so a
 /// future schema update fails loudly at parse rather than silently widening.
@@ -306,8 +383,10 @@ struct FilteredTestcase {
     /// RFC 6125 reference identifiers the testcase requires the peer to
     /// present, resolved from `expected_peer_name(s)` at filter time.
     expected_peer_names: Vec<String>,
-    // Intentionally no `crls` field: the default filter excludes
-    // `has-crl` cases. Re-add when CRL coverage lands.
+    /// PEM-encoded `CertificateList` blobs from the testcase, decoded to
+    /// DER at iteration time like every other PEM here. Non-empty only
+    /// for `has-crl` cases, which `PKIX-ady7.3` made live.
+    crls_pem: Vec<String>,
 }
 
 /// Loader for the x509-limbo corpus.
@@ -357,21 +436,24 @@ impl LimboCorpus {
             if tc.validation_kind != ValidationKind::Server {
                 continue;
             }
-            // Any feature tag means the testcase exercises a non-baseline
-            // subsystem (CRL, policy constraints, webpki pedantry, etc.).
-            // Drop them all until those subsystems are wired up.
-            if !tc.features.is_empty() {
+            // Each feature is a separate decision about whether this
+            // workspace implements the subsystem the testcase exercises.
+            // See `Feature::out_of_scope`.
+            if tc.features.iter().any(Feature::out_of_scope) {
                 continue;
             }
-            // Catches the one schema corner-case that sets max_chain_depth
-            // without the corresponding feature tag.
+            // `max_chain_depth` is a configured limit the validator is told
+            // to apply, not a certificate property, so honouring it needs a
+            // `Chain` field and an oracle that can be told a depth.
+            // `pkix-path` could take one (`ValidationPolicy::max_path_len`);
+            // `rustls-webpki` exposes no equivalent knob, so a lifted case
+            // would disagree on harness capability rather than on
+            // certificate semantics. Dropped here rather than classified as
+            // a divergence. The condition also catches the one schema
+            // corner-case that sets the field without the matching feature
+            // tag (`pathological::intermediate-cycle-distinct-cas-max-depth`,
+            // which sets 255).
             if tc.max_chain_depth.is_some() {
-                continue;
-            }
-            // Defensive: redundant with `has-crl` feature filter today, but
-            // keeps the loader honest if the corpus ever ships CRLs without
-            // the feature tag.
-            if !tc.crls.is_empty() {
                 continue;
             }
 
@@ -409,6 +491,7 @@ impl LimboCorpus {
                 intermediates_pem: tc.untrusted_intermediates,
                 trusted_certs_pem: tc.trusted_certs,
                 expected_peer_names: peer_names,
+                crls_pem: tc.crls,
             });
         }
 
@@ -444,16 +527,31 @@ impl Corpus for LimboCorpus {
 /// Rejects non-CERTIFICATE labels loudly: a testcase whose `peer_certificate`
 /// is actually a private key is a corpus bug, not silent-drop material.
 fn pem_to_der(pem_text: &str) -> io::Result<Vec<u8>> {
+    pem_block_to_der(pem_text, "CERTIFICATE")
+}
+
+/// A testcase's PEM `CertificateList` to DER.
+///
+/// Kept separate from [`pem_to_der`] because the label differs: limbo
+/// emits `X509 CRL`, which is what OpenSSL and pyca/cryptography both
+/// write. Checking the label rather than ignoring it means a corpus
+/// update that puts a certificate where a CRL belongs fails loudly
+/// instead of being handed to a CRL parser.
+fn crl_pem_to_der(pem_text: &str) -> io::Result<Vec<u8>> {
+    pem_block_to_der(pem_text, "X509 CRL")
+}
+
+fn pem_block_to_der(pem_text: &str, expected_label: &str) -> io::Result<Vec<u8>> {
     let (label, der) = pem::decode_vec(pem_text.as_bytes()).map_err(|e| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!("PEM decode failed: {e}"),
         )
     })?;
-    if label != "CERTIFICATE" {
+    if label != expected_label {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("expected CERTIFICATE PEM block, got {label}"),
+            format!("expected {expected_label} PEM block, got {label}"),
         ));
     }
     Ok(der)
@@ -628,7 +726,11 @@ fn build_item(tc: &FilteredTestcase) -> io::Result<CorpusItem> {
         // Limbo ships exactly the chain; nothing is dropped.
         aux_certs_der: Vec::new(),
         certs_der,
-        crls: Vec::new(),
+        crls: tc
+            .crls_pem
+            .iter()
+            .map(|pem| crl_pem_to_der(pem))
+            .collect::<Result<Vec<_>, _>>()?,
         root_in_chain: true,
         label: tc.id.clone(),
         validation_time_unix: None,
