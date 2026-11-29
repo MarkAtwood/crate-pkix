@@ -44,7 +44,7 @@ is about profile strictness rather than path validation.
 | `rfc5280::nc::nc-forbids-same-chain-ica` | success | fail | fail | fail | harness |
 | `rfc5280::nc::not-allowed-in-ee-critical` | failure | pass | pass | pass | scope |
 | `rfc5280::nc::not-allowed-in-ee-noncritical` | failure | pass | pass | pass | scope |
-| `rfc5280::pc::ica-noncritical-pc` | failure | pass | pass | pass | bug |
+| `rfc5280::pc::ica-noncritical-pc` | failure | pass | pass | pass | scope |
 | `rfc5280::san::noncritical-with-empty-subject` | failure | pass | pass | fail | scope |
 | `rfc5280::san::underscore-dns` | failure | pass | pass | pass | scope |
 | `rfc5280::ski::intermediate-missing-ski` | failure | pass | pass | fail | scope |
@@ -89,10 +89,9 @@ a defect falls on — which matters here, because two of those three
 were classified away as out-of-scope in this very file before
 anyone wrote the test down.
 
-- **bug** — 1
 - **corpus-expectation** — 2
 - **harness** — 3
-- **scope** — 32
+- **scope** — 33
 
 ### scope: CABF BR CN/SAN consistency, which is a lint not a path check
 
@@ -186,9 +185,9 @@ The only entry in the whole set where `pkix-path` is *stricter* than the corpus.
 
 - `crl::structure::crl-duplicate-revoked-serial`
 
-### bug: policyConstraints criticality is unchecked by any lint
+### scope: extension criticality, which is an issuance rule and now has a lint
 
-`PKIX-0qb8`. RFC 5280 4.2.1.11: "Conforming CAs MUST mark this extension as critical." The ICA here marks `policyConstraints` non-critical and the corpus expects the chain rejected. By this workspace's own division this is an issuance-profile rule and belongs to `pkix-lint`, which is how the 32 `scope` entries above are justified. It cannot be classified `scope` though, because that class requires an owning lint that fires on the chain and no lint checks this. `rfc5280.cert.extensions.syntax` carries `policyConstraints` in its seventeen-extension table but only checks that the value *decodes*; criticality is a separate property it says nothing about. So the honest entry is `bug` -- the defect is a missing lint rather than a path-validation error -- and the bead is to write `rfc5280.cert.pc.critical`. Worth noting while doing it that several other extensions carry criticality MUSTs in RFC 5280 (4.2.1.9 basicConstraints for CAs, 4.2.1.10 nameConstraints) which are equally unchecked, so the bead should look at the class rather than the one instance. Became visible when `PKIX-ady7.3` lifted the `has-policy-constraints` filter.
+RFC 5280 4.2.1.11: "Conforming CAs MUST mark this extension as critical." The ICA here marks `policyConstraints` non-critical and the corpus expects the chain rejected. Nothing in that changes what section 6.1 computes. The extension decodes, `pkix-path` reads `requireExplicitPolicy` and `inhibitPolicyMapping` out of it and processes policy exactly as it would have, and the criticality bit is a statement to a relying party about what to do if it *cannot* process the extension -- which this one can. So the defect is in what the CA issued, and that is the lint layer's, consistent with the other entries in this group. It was classified `bug` when `PKIX-ady7.3` first lifted the has-policy-constraints filter, because `scope` requires an owning lint that fires and no lint checked criticality at all. `rfc5280.cert.extensions.syntax` carried `policyConstraints` in its seventeen-extension table and only checked that the value DECODES. `PKIX-0qb8` wrote the missing lint, and `lint-coverage.json` records `rfc5280.cert.extensions.criticality` firing on `intermediate0` of this very chain -- which is what moves this entry from `bug` to `scope` honestly rather than by reclassification. The lint covers the class rather than the instance: all ten criticality MUSTs in RFC 5280 section 4.2, four requiring critical (`basicConstraints` in a CA certificate, `nameConstraints`, `policyConstraints`, `inhibitAnyPolicy`) and six requiring non-critical (`authorityKeyIdentifier`, `subjectKeyIdentifier`, `subjectDirectoryAttributes`, `freshestCRL`, `authorityInfoAccess`, `subjectInfoAccess`). The six SHOULD-strength preferences in the same section are deliberately not in it -- see pkix-lint/divergences.md.
 
 - `rfc5280::pc::ica-noncritical-pc`
 
@@ -223,7 +222,7 @@ document or the reachability wrong; `OWNING_LINT` in
 `classify-disagreements.py` records each correction next to the
 entry it applies to.
 
-**32 of 32 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
+**33 of 33 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
 
 | entry | owning lint | status |
 |---|---|---|
@@ -233,6 +232,7 @@ entry it applies to.
 | `rfc5280::nc::invalid-dnsname-leading-period` | `rfc5280.cert.nc.dnsname_syntax` | fires |
 | `rfc5280::nc::not-allowed-in-ee-critical` | `rfc5280.cert.nc.ca_only` | fires |
 | `rfc5280::nc::not-allowed-in-ee-noncritical` | `rfc5280.cert.nc.ca_only` | fires |
+| `rfc5280::pc::ica-noncritical-pc` | `rfc5280.cert.extensions.criticality` | fires |
 | `rfc5280::san::noncritical-with-empty-subject` | `rfc5280.cert.san.required_when_subject_empty` | fires |
 | `rfc5280::san::underscore-dns` | `rfc5280.cert.san.dnsname_syntax` | fires |
 | `rfc5280::ski::intermediate-missing-ski` | `rfc5280.cert.ski.required` | fires |

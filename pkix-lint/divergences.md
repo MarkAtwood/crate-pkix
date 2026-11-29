@@ -31,6 +31,7 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.serial_number.max_octets` | RFC 5280 §4.1.2.2 | Error | Any |
 | `rfc5280.cert.signature.algorithm_match` | RFC 5280 §4.1.1.2 | Error | Any |
 | `rfc5280.cert.extensions.syntax` | RFC 5280 §4.2 | Error | Any |
+| `rfc5280.cert.extensions.criticality` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.aki.required` | RFC 5280 §4.2.1.1 | Error | Any |
 | `rfc5280.cert.ski.required` | RFC 5280 §4.2.1.2 | Error | `IntermediateCa` |
 | `rfc5280.cert.ku.keycertsign_ca_only` | RFC 5280 §4.2.1.9 | Error | Any |
@@ -195,6 +196,43 @@ clause. Classified `corpus-expectation` in
 `CertificateList`. That is why this is recorded as a scope limit rather
 than as a lint that exists — `PKIX-rhmc` carries the note that building
 one is a larger piece than the finding that exposed it.
+
+### `rfc5280.cert.extensions.criticality` covers the MUSTs, not the SHOULDs
+
+RFC 5280 §4.2 states a criticality **MUST** for ten certificate
+extensions, and the lint covers all ten: four requiring critical
+(`basicConstraints` in a CA certificate, `nameConstraints`,
+`policyConstraints`, `inhibitAnyPolicy`) and six requiring non-critical
+(`authorityKeyIdentifier`, `subjectKeyIdentifier`,
+`subjectDirectoryAttributes`, `freshestCRL`, `authorityInfoAccess`,
+`subjectInfoAccess`).
+
+The same section expresses criticality as a preference in six more
+places, and the lint is silent on every one:
+
+| extension | §4.2 says | why not linted |
+|---|---|---|
+| `keyUsage` | SHOULD be critical (§4.2.1.3) | advisory |
+| `policyMappings` | SHOULD be critical (§4.2.1.5) | advisory |
+| `issuerAltName` | SHOULD be non-critical (§4.2.1.7) | advisory |
+| `cRLDistributionPoints` | SHOULD be non-critical (§4.2.1.13) | advisory |
+| `subjectAltName` | SHOULD be non-critical **when the subject DN is non-empty** (§4.2.1.6) | conditional on another field |
+| `extendedKeyUsage` | SHOULD NOT be critical **when `anyExtendedKeyUsage` is asserted** (§4.2.1.12) | conditional on the extension's own contents |
+
+Mixing them in would make a finding's weight ambiguous, because the
+lint's `Severity::Error` would then cover a MUST and a preference alike.
+The precedent for splitting on strength rather than on subject is
+`rfc9525.cert.san.identifier_required` (`Error`, §4.1 rule 1) beside
+`rfc9525.cert.san.dns_id_baseline` (`Warn`, §4.1 rule 2). A
+`Severity::Warn` sibling for the six is a reasonable thing to add; it has
+not been added, and this is where that is recorded rather than left for a
+reader to infer from the table's absence.
+
+One of the ten is conditional and worth stating because a careless
+reading over-reports: §4.2.1.9 requires `basicConstraints` critical "in
+all CA certificates", so an end-entity certificate carrying a
+non-critical one is addressed nowhere in that sentence and the lint
+passes it.
 
 ## Interpretations
 

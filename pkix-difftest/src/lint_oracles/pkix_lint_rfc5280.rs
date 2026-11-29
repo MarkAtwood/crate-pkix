@@ -43,8 +43,8 @@ use der::Decode as _;
 use pkix_lint::{
     rfc5280::{
         Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
-        Rfc5280EkuServerAuthLint, Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint,
-        Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
+        Rfc5280EkuServerAuthLint, Rfc5280ExtensionCriticalityLint, Rfc5280ExtensionSyntaxLint,
+        Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
         Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
         Rfc5280SanDnsNameSyntaxLint, Rfc5280SanRequiredWhenSubjectEmptyLint,
         Rfc5280SignatureAlgorithmMatchLint, Rfc5280SkiRequiredLint,
@@ -92,6 +92,7 @@ impl PkixLintRfc5280Oracle {
             // that holds any of them turns a malformed extension into a
             // silent pass.
             Box::new(Rfc5280ExtensionSyntaxLint),
+            Box::new(Rfc5280ExtensionCriticalityLint),
         ];
         Self {
             runner: LintRunner::new(lints),
@@ -166,6 +167,7 @@ mod tests {
                 "rfc5280.cert.aki.required",
                 "rfc5280.cert.bc.leaf_not_ca",
                 "rfc5280.cert.eku.server_auth",
+                "rfc5280.cert.extensions.criticality",
                 "rfc5280.cert.extensions.syntax",
                 "rfc5280.cert.ku.keycertsign_ca_only",
                 "rfc5280.cert.nc.ca_only",

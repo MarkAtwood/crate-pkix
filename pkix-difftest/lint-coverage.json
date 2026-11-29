@@ -130,6 +130,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        },
+        {
           "id": "rfc5280.cert.nc.ca_only",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
@@ -142,6 +147,35 @@
       ],
       "role": "peer",
       "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::pc::ica-noncritical-pc": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        }
+      ],
+      "role": "intermediate0",
+      "subject_kind": "IntermediateCa"
     },
     {
       "findings": [],

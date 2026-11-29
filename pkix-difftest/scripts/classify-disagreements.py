@@ -388,32 +388,42 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         ["crl::structure::crl-duplicate-revoked-serial"],
     ),
     (
-        "bug",
-        "policyConstraints criticality is unchecked by any lint",
+        "scope",
+        "extension criticality, which is an issuance rule and now has a lint",
         """
-        `PKIX-0qb8`. RFC 5280 4.2.1.11: "Conforming CAs MUST mark this
-        extension as critical." The ICA here marks `policyConstraints`
-        non-critical and the corpus expects the chain rejected.
+        RFC 5280 4.2.1.11: "Conforming CAs MUST mark this extension as
+        critical." The ICA here marks `policyConstraints` non-critical and
+        the corpus expects the chain rejected.
 
-        By this workspace's own division this is an issuance-profile
-        rule and belongs to `pkix-lint`, which is how the 32 `scope`
-        entries above are justified. It cannot be classified `scope`
-        though, because that class requires an owning lint that fires on
-        the chain and no lint checks this. `rfc5280.cert.extensions.syntax`
-        carries `policyConstraints` in its seventeen-extension table but
-        only checks that the value *decodes*; criticality is a separate
-        property it says nothing about.
+        Nothing in that changes what section 6.1 computes. The extension
+        decodes, `pkix-path` reads `requireExplicitPolicy` and
+        `inhibitPolicyMapping` out of it and processes policy exactly as
+        it would have, and the criticality bit is a statement to a relying
+        party about what to do if it *cannot* process the extension --
+        which this one can. So the defect is in what the CA issued, and
+        that is the lint layer's, consistent with the other entries in
+        this group.
 
-        So the honest entry is `bug` -- the defect is a missing lint
-        rather than a path-validation error -- and the bead is to write
-        `rfc5280.cert.pc.critical`. Worth noting while doing it that
-        several other extensions carry criticality MUSTs in RFC 5280
-        (4.2.1.9 basicConstraints for CAs, 4.2.1.10 nameConstraints)
-        which are equally unchecked, so the bead should look at the class
-        rather than the one instance.
+        It was classified `bug` when `PKIX-ady7.3` first lifted the
+        has-policy-constraints filter, because `scope` requires an owning
+        lint that fires and no lint checked criticality at all.
+        `rfc5280.cert.extensions.syntax` carried `policyConstraints` in
+        its seventeen-extension table and only checked that the value
+        DECODES. `PKIX-0qb8` wrote the missing lint, and
+        `lint-coverage.json` records `rfc5280.cert.extensions.criticality`
+        firing on `intermediate0` of this very chain -- which is what
+        moves this entry from `bug` to `scope` honestly rather than by
+        reclassification.
 
-        Became visible when `PKIX-ady7.3` lifted the
-        `has-policy-constraints` filter.
+        The lint covers the class rather than the instance: all ten
+        criticality MUSTs in RFC 5280 section 4.2, four requiring critical
+        (`basicConstraints` in a CA certificate, `nameConstraints`,
+        `policyConstraints`, `inhibitAnyPolicy`) and six requiring
+        non-critical (`authorityKeyIdentifier`, `subjectKeyIdentifier`,
+        `subjectDirectoryAttributes`, `freshestCRL`,
+        `authorityInfoAccess`, `subjectInfoAccess`). The six
+        SHOULD-strength preferences in the same section are deliberately
+        not in it -- see pkix-lint/divergences.md.
         """,
         ["rfc5280::pc::ica-noncritical-pc"],
     ),
@@ -433,6 +443,10 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
 #: report below reconciles the two. Most of these do not exist, which is
 #: the finding, not a gap in this table.
 OWNING_LINT: dict[str, str] = {
+    # RFC 5280 4.2.1.11: policyConstraints MUST be marked critical. One of
+    # ten criticality MUSTs in section 4.2, all owned by one lint
+    # (PKIX-0qb8).
+    "rfc5280::pc::ica-noncritical-pc": "rfc5280.cert.extensions.criticality",
     # CA/B Forum BR 7.1.4.3: a CN holding a hostname must be a
     # character-for-character copy of a dNSName in the SAN.
     "webpki::cn::case-mismatch": "cabf.br.tls.cn.matches_san",

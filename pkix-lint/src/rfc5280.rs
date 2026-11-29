@@ -1895,6 +1895,266 @@ impl Lint for Rfc5280AiaNonEmptyLint {
 }
 
 // ---------------------------------------------------------------------------
+// rfc5280.cert.extensions.criticality
+// ---------------------------------------------------------------------------
+
+/// One extension whose criticality RFC 5280 mandates, and which way.
+///
+/// Only the **MUST** rules are in here. §4.2 also carries SHOULD-strength
+/// preferences — `keyUsage` and `policyMappings` SHOULD be critical,
+/// `issuerAltName` and `cRLDistributionPoints` SHOULD be non-critical,
+/// `subjectAltName` SHOULD be non-critical when the subject DN is
+/// non-empty, `extendedKeyUsage` SHOULD NOT be critical when it asserts
+/// `anyExtendedKeyUsage` — and those are deliberately absent. See the
+/// lint's rustdoc and `pkix-lint/divergences.md`.
+#[derive(Clone, Copy, Debug)]
+struct CriticalityRule {
+    oid: ObjectIdentifier,
+    /// RFC 5280 section stating the rule, for the finding's detail.
+    section: &'static str,
+    /// What the section requires: `true` for critical.
+    must_be_critical: bool,
+    /// Human-readable extension name, since the finding names an
+    /// extension rather than an OID.
+    name: &'static str,
+    /// When set, the rule applies only to a certificate asserting
+    /// `cA=TRUE`. §4.2.1.9 is the only such rule: `basicConstraints` must
+    /// be critical "in all CA certificates", and says nothing about an
+    /// end-entity certificate that carries one.
+    ca_only: bool,
+}
+
+/// Every criticality MUST that RFC 5280 §4.2 states for a certificate
+/// extension.
+///
+/// Ten rules. Ordered by section so a reader can check the table against
+/// the document in one pass, which is the only way a table like this
+/// stays honest.
+const CRITICALITY_RULES: &[CriticalityRule] = &[
+    CriticalityRule {
+        oid: OID_AUTHORITY_KEY_IDENTIFIER,
+        section: "4.2.1.1",
+        must_be_critical: false,
+        name: "authorityKeyIdentifier",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_SUBJECT_KEY_IDENTIFIER,
+        section: "4.2.1.2",
+        must_be_critical: false,
+        name: "subjectKeyIdentifier",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_SUBJECT_DIRECTORY_ATTRIBUTES,
+        section: "4.2.1.8",
+        must_be_critical: false,
+        name: "subjectDirectoryAttributes",
+        ca_only: false,
+    },
+    // "Conforming CAs MUST include this extension in all CA certificates
+    // ... and MUST mark the extension as critical in such certificates."
+    // The qualifier is load-bearing: an end-entity certificate carrying
+    // basicConstraints is addressed nowhere in §4.2.1.9's criticality
+    // sentence, so a non-critical one on a leaf is not a violation of it.
+    CriticalityRule {
+        oid: OID_BASIC_CONSTRAINTS,
+        section: "4.2.1.9",
+        must_be_critical: true,
+        name: "basicConstraints",
+        ca_only: true,
+    },
+    CriticalityRule {
+        oid: OID_NAME_CONSTRAINTS,
+        section: "4.2.1.10",
+        must_be_critical: true,
+        name: "nameConstraints",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_POLICY_CONSTRAINTS,
+        section: "4.2.1.11",
+        must_be_critical: true,
+        name: "policyConstraints",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_INHIBIT_ANY_POLICY,
+        section: "4.2.1.14",
+        must_be_critical: true,
+        name: "inhibitAnyPolicy",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_FRESHEST_CRL,
+        section: "4.2.1.15",
+        must_be_critical: false,
+        name: "freshestCRL",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_AUTHORITY_INFO_ACCESS,
+        section: "4.2.2.1",
+        must_be_critical: false,
+        name: "authorityInfoAccess",
+        ca_only: false,
+    },
+    CriticalityRule {
+        oid: OID_SUBJECT_INFO_ACCESS,
+        section: "4.2.2.2",
+        must_be_critical: false,
+        name: "subjectInfoAccess",
+        ca_only: false,
+    },
+];
+
+/// RFC 5280 §4.2: every extension whose criticality the profile mandates
+/// is marked the way it mandates.
+///
+/// Ten extensions carry a criticality **MUST** in §4.2. Four must be
+/// critical — `basicConstraints` (in a CA certificate),
+/// `nameConstraints`, `policyConstraints`, `inhibitAnyPolicy` — and six
+/// must not be: `authorityKeyIdentifier`, `subjectKeyIdentifier`,
+/// `subjectDirectoryAttributes`, `freshestCRL`, `authorityInfoAccess`,
+/// `subjectInfoAccess`.
+///
+/// # One lint for the class, not ten lints for ten extensions
+///
+/// Same shape and same reason as
+/// [`rfc5280.cert.extensions.syntax`][Rfc5280ExtensionSyntaxLint], which
+/// owns the decode of seventeen extensions. Criticality is one question
+/// asked of a table, the answer is the same kind of finding whichever row
+/// produced it, and an operator reading a deviation file would rather see
+/// one id than ten. `PKIX-0qb8` was filed naming `policyConstraints`
+/// alone; doing that one would have left the same hole next door nine
+/// times over.
+///
+/// # SHOULD-strength preferences are deliberately not here
+///
+/// §4.2 also expresses criticality as a preference in six places, and
+/// this lint is silent on all of them:
+///
+/// | extension | §4.2 says | why not linted |
+/// |---|---|---|
+/// | `keyUsage` | SHOULD be critical (§4.2.1.3) | advisory |
+/// | `policyMappings` | SHOULD be critical (§4.2.1.5) | advisory |
+/// | `issuerAltName` | SHOULD be non-critical (§4.2.1.7) | advisory |
+/// | `cRLDistributionPoints` | SHOULD be non-critical (§4.2.1.13) | advisory |
+/// | `subjectAltName` | SHOULD be non-critical **when the subject DN is non-empty** (§4.2.1.6) | conditional on another field |
+/// | `extendedKeyUsage` | SHOULD NOT be critical **when `anyExtendedKeyUsage` is asserted** (§4.2.1.12) | conditional on the extension's own contents |
+///
+/// Mixing them in would make a finding's weight ambiguous: this lint's
+/// [`Severity::Error`] would then cover both a MUST and a preference. The
+/// precedent for splitting on strength rather than on subject is
+/// `rfc9525.cert.san.identifier_required` (`Error`, a MUST) beside
+/// `rfc9525.cert.san.dns_id_baseline` (`Warn`, a SHOULD). A
+/// `Severity::Warn` sibling for the six is a reasonable thing to add and
+/// has not been added; `pkix-lint/divergences.md` records that.
+///
+/// # Not the same rule as "can this extension be processed"
+///
+/// RFC 5280 §4.2 separately requires a relying party to reject a
+/// certificate carrying a *critical* extension it cannot process, and
+/// that is `pkix-path`'s business rather than a lint's — an unrecognised
+/// critical extension changes what §6.1 computes. This lint reports the
+/// issuer's encoding of extensions that are recognised, which is the
+/// other half of §4.2 and is nobody else's job here.
+///
+/// # Behavior
+///
+/// - No extensions → `Pass`.
+/// - Every extension matching a rule is marked as the rule requires →
+///   `Pass`.
+/// - An extension is marked against its rule → `Error`, naming the
+///   extension, the direction and the section.
+/// - A `basicConstraints` that is not critical on a certificate not
+///   asserting `cA=TRUE` → `Pass`; §4.2.1.9's sentence is about CA
+///   certificates.
+/// - Extensions this table does not cover → `Pass`; criticality is
+///   unconstrained or a preference, not a MUST.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280ExtensionCriticalityLint;
+
+impl Lint for Rfc5280ExtensionCriticalityLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.extensions.criticality"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "extensions whose criticality RFC 5280 mandates must be marked accordingly"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(extensions) = cert.tbs_certificate().extensions() else {
+            return LintResult::Pass;
+        };
+
+        // Read once rather than per rule: only §4.2.1.9 consults it, but
+        // `asserts_ca` decodes basicConstraints and there is no reason to
+        // do that inside the loop.
+        let is_ca = asserts_ca(cert);
+
+        for ext in extensions {
+            let Some(rule) = CRITICALITY_RULES.iter().find(|r| r.oid == ext.extn_id) else {
+                continue;
+            };
+            if rule.ca_only && !is_ca {
+                continue;
+            }
+            if ext.critical == rule.must_be_critical {
+                continue;
+            }
+            let required = if rule.must_be_critical {
+                "critical"
+            } else {
+                "non-critical"
+            };
+            let found = if ext.critical {
+                "critical"
+            } else {
+                "non-critical"
+            };
+            let ca_note = if rule.ca_only {
+                " in a CA certificate"
+            } else {
+                ""
+            };
+            return LintResult::error(format!(
+                "the {} extension is marked {found}; RFC 5280 §{} requires it \
+                 {required}{ca_note}",
+                rule.name, rule.section
+            ));
+        }
+
+        LintResult::Pass
+    }
+}
+
+// ---------------------------------------------------------------------------
 // rfc5280.cert.extensions.syntax
 // ---------------------------------------------------------------------------
 
@@ -3161,6 +3421,17 @@ mod tests {
         )
     }
 
+    /// DER for a `BasicConstraints` asserting `cA` and an optional
+    /// `pathLenConstraint`.
+    fn bc_der(ca: bool, path_len: Option<u8>) -> Vec<u8> {
+        x509_cert::ext::pkix::BasicConstraints {
+            ca,
+            path_len_constraint: path_len,
+        }
+        .to_der()
+        .expect("encode BasicConstraints")
+    }
+
     /// An `rfc822Name` `GeneralName`.
     fn rfc822(addr: &str) -> x509_cert::ext::pkix::name::GeneralName {
         x509_cert::ext::pkix::name::GeneralName::Rfc822Name(
@@ -3488,6 +3759,190 @@ mod tests {
                 LintResult::Pass
             );
         }
+    }
+
+    // --- rfc5280.cert.extensions.criticality ---------------------------
+
+    /// Every row of `CRITICALITY_RULES`, driven through the lint.
+    ///
+    /// Table-driven because the lint is: a per-extension test would prove
+    /// the loop works ten times and prove nothing about whether the table
+    /// matches RFC 5280. Pairing each OID with the direction and section
+    /// *here*, written out independently of the table, is what makes a
+    /// wrong row visible — a transposed `must_be_critical` would pass a
+    /// test that read the table it was testing.
+    ///
+    /// Oracle: RFC 5280 §4.2, read section by section (2026-11-29).
+    #[test]
+    fn criticality_faults_every_extension_marked_against_its_rule() {
+        // (oid, section, must_be_critical, needs a CA cert)
+        let rules: &[(ObjectIdentifier, &str, bool, bool)] = &[
+            (OID_AUTHORITY_KEY_IDENTIFIER, "4.2.1.1", false, false),
+            (OID_SUBJECT_KEY_IDENTIFIER, "4.2.1.2", false, false),
+            (OID_SUBJECT_DIRECTORY_ATTRIBUTES, "4.2.1.8", false, false),
+            (OID_BASIC_CONSTRAINTS, "4.2.1.9", true, true),
+            (OID_NAME_CONSTRAINTS, "4.2.1.10", true, false),
+            (OID_POLICY_CONSTRAINTS, "4.2.1.11", true, false),
+            (OID_INHIBIT_ANY_POLICY, "4.2.1.14", true, false),
+            (OID_FRESHEST_CRL, "4.2.1.15", false, false),
+            (OID_AUTHORITY_INFO_ACCESS, "4.2.2.1", false, false),
+            (OID_SUBJECT_INFO_ACCESS, "4.2.2.2", false, false),
+        ];
+        assert_eq!(
+            rules.len(),
+            CRITICALITY_RULES.len(),
+            "a rule was added to the table without a case here"
+        );
+
+        for (oid, section, must_be_critical, needs_ca) in rules {
+            // `int-p256.der` asserts cA=TRUE, which the one ca_only rule
+            // needs; the others do not care.
+            let base = load_cert(if *needs_ca {
+                "int-p256.der"
+            } else {
+                "leaf-p256-365d-no-san.der"
+            });
+            // Any well-formed value will do -- this lint never decodes
+            // one -- EXCEPT for basicConstraints, whose value decides
+            // whether the ca_only rule applies at all. An empty SEQUENCE
+            // is a valid BasicConstraints with `cA` defaulted to FALSE,
+            // which would make the rule skip and the case prove nothing.
+            let value: &[u8] = &if *oid == OID_BASIC_CONSTRAINTS {
+                bc_der(true, None)
+            } else {
+                vec![0x30, 0x00]
+            };
+            let wrong = with_ext(&base, *oid, !*must_be_critical, value);
+            let detail = error_detail(Rfc5280ExtensionCriticalityLint.check_cert(
+                &wrong,
+                SubjectKind::Any,
+                0,
+            ));
+            assert!(
+                detail.contains(section),
+                "{oid}: detail must cite §{section}; got {detail}"
+            );
+            let required = if *must_be_critical {
+                "requires it critical"
+            } else {
+                "requires it non-critical"
+            };
+            assert!(
+                detail.contains(required),
+                "{oid}: detail must say it {required}; got {detail}"
+            );
+
+            // And the conforming direction passes.
+            let right = with_ext(&base, *oid, *must_be_critical, value);
+            assert_eq!(
+                Rfc5280ExtensionCriticalityLint.check_cert(&right, SubjectKind::Any, 0),
+                LintResult::Pass,
+                "{oid}: marked as §{section} requires, so it must pass"
+            );
+        }
+    }
+
+    /// §4.2.1.9's criticality sentence is scoped: "MUST include this
+    /// extension in all CA certificates ... and MUST mark the extension as
+    /// critical in such certificates". An end-entity certificate carrying
+    /// a non-critical `basicConstraints` is addressed nowhere in it.
+    ///
+    /// This is the one conditional rule in the table, so it is the one
+    /// place a careless reading would over-report. `leaf-p256.der` does
+    /// not assert cA.
+    #[test]
+    fn criticality_leaves_a_non_ca_basic_constraints_alone() {
+        // No `with_ext` needed: this fixture already carries a
+        // non-critical `basicConstraints` with `cA=FALSE`, which is the
+        // case exactly. Oracle: `openssl x509 -text` shows
+        // "X509v3 Basic Constraints:" with no "critical" marker and
+        // "CA:FALSE".
+        let leaf = load_cert("leaf-p256-365d-no-san.der");
+        assert!(!asserts_ca(&leaf), "fixture must not assert cA");
+        assert_eq!(
+            Rfc5280ExtensionCriticalityLint.check_cert(&leaf, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// The same extension on a CA certificate is the violation §4.2.1.9
+    /// does state.
+    #[test]
+    fn criticality_faults_a_non_critical_basic_constraints_on_a_ca() {
+        let ca = with_ext(
+            &load_cert("int-p256.der"),
+            OID_BASIC_CONSTRAINTS,
+            false,
+            &bc_der(true, None),
+        );
+        assert!(asserts_ca(&ca), "fixture must assert cA");
+        let detail = error_detail(Rfc5280ExtensionCriticalityLint.check_cert(
+            &ca,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("4.2.1.9"), "got {detail}");
+        assert!(detail.contains("in a CA certificate"), "got {detail}");
+    }
+
+    /// The six SHOULD-strength preferences in §4.2 are not this lint's,
+    /// and this pins that so a later reader does not add one quietly at
+    /// `Error`. See the lint's rustdoc for the table and
+    /// `pkix-lint/divergences.md` for why.
+    #[test]
+    fn criticality_is_silent_on_the_should_strength_preferences() {
+        // keyUsage SHOULD be critical (§4.2.1.3); policyMappings SHOULD be
+        // critical (§4.2.1.5); issuerAltName and cRLDistributionPoints
+        // SHOULD be non-critical (§4.2.1.7, §4.2.1.13). Each is marked the
+        // way its section discourages.
+        for (oid, critical) in [
+            (OID_KEY_USAGE, false),
+            (OID_POLICY_MAPPINGS, false),
+            (OID_ISSUER_ALT_NAME, true),
+            (OID_CRL_DISTRIBUTION_POINTS, true),
+        ] {
+            let cert = with_ext(
+                &load_cert("leaf-p256-365d-no-san.der"),
+                oid,
+                critical,
+                &[0x30, 0x00],
+            );
+            assert_eq!(
+                Rfc5280ExtensionCriticalityLint.check_cert(&cert, SubjectKind::Any, 0),
+                LintResult::Pass,
+                "{oid} carries a SHOULD, not a MUST, so this lint says nothing"
+            );
+        }
+    }
+
+    /// The committed fixtures are conforming, so the lint is silent on
+    /// all of them. Worth asserting rather than assuming: a lint whose
+    /// table had a transposed direction would fire here, and these are the
+    /// certificates every other test in this module is built on.
+    #[test]
+    fn criticality_is_silent_on_the_conforming_fixtures() {
+        for name in [
+            "leaf-p256-365d-no-san.der",
+            "leaf-p256-365d-san-eku.der",
+            "int-p256.der",
+            "root-p256.der",
+        ] {
+            assert_eq!(
+                Rfc5280ExtensionCriticalityLint.check_cert(&load_cert(name), SubjectKind::Any, 0),
+                LintResult::Pass,
+                "{name} is a conforming fixture"
+            );
+        }
+    }
+
+    #[test]
+    fn criticality_metadata_matches_the_rfc_section() {
+        let lint = Rfc5280ExtensionCriticalityLint;
+        assert_eq!(lint.id(), "rfc5280.cert.extensions.criticality");
+        assert_eq!(lint.citation(), "RFC 5280 §4.2");
+        assert_eq!(lint.severity(), Severity::Error);
+        assert_eq!(lint.applies_to(), SubjectKind::Any);
+        assert_eq!(lint.spec_section_id(), Some("rfc5280-4.2"));
     }
 
     // --- rfc5280.cert.nc.rfc822_host_or_domain ------------------------

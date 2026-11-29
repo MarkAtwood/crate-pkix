@@ -131,10 +131,11 @@ standing alone.
 # to the group it justifies. The budget is zero and must stay there: a
 # new disagreement now fails this gate until someone says what it is.
 #
-# 32 are scope -- rules this workspace leaves to pkix-lint and
-# pkix-lint-cabf -- 3 are the harness's own configuration, 2 are corpus
-# expectations disputed on the record, and 1 is outstanding against this
-# workspace with a bead.
+# 33 are scope -- rules this workspace leaves to pkix-lint and
+# pkix-lint-cabf, each with an owning lint that `lint-coverage.json`
+# records actually firing -- 3 are the harness's own configuration, and 2
+# are corpus expectations disputed on the record. NOTHING IS OUTSTANDING
+# AGAINST THIS WORKSPACE.
 #
 # THE NUMBER WENT 35 -> 40 -> 38 IN ONE SITTING, and the arithmetic
 # matters more than the total. PKIX-ady7.3 replaced the loader's blanket
@@ -156,9 +157,16 @@ standing alone.
 #
 # 20 of the 22 CRL chains now agree, and both remainders are deliberate.
 #
-# The one still outstanding is PKIX-0qb8: nothing checks that
-# policyConstraints is marked critical (4.2.1.11), and that bead is about
-# the class of extension-criticality MUSTs rather than the one instance.
+#   PKIX-0qb8  wrote rfc5280.cert.extensions.criticality, covering all
+#              ten criticality MUSTs in 4.2, which is what let
+#              rfc5280::pc::ica-noncritical-pc move from `bug` to
+#              `scope`: that class requires an owning lint that fires,
+#              and lint-coverage.json now records this one firing on
+#              intermediate0 of that chain.
+#
+# So all five defects the lift exposed are closed, and the `bug` count is
+# back to zero -- reached by fixing them rather than by reclassifying
+# them, which is the distinction the ledger exists to keep visible.
 #
 # The lesson worth keeping is about the shape of the old filter rather
 # than any one defect. A blanket "any feature tag means out of scope"
