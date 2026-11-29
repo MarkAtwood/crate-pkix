@@ -140,26 +140,50 @@ impl<V: SignatureVerifier> OcspChecker<V> {
             verifier,
         })
     }
-}
 
-impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
-    fn check_revocation(&self, cert: &Certificate, issuer: &Certificate) -> crate::Result<()> {
-        // (0) Verify that `issuer` is actually the issuer of `cert`.
+    /// Check `cert` against the cached response, given the identity of the CA
+    /// that issued it.
+    ///
+    /// This is the whole of the checker's RFC 6960 processing: step (0)
+    /// issuer agreement, step (6) signer resolution and signature
+    /// verification, step (7) `SingleResponse` selection and `CertID`
+    /// binding, step (8) freshness, step (9) status. Steps (1)–(5) ran in
+    /// [`OcspChecker::new`].
+    ///
+    /// Both [`RevocationChecker::check_revocation`] and
+    /// [`RevocationChecker::check_revocation_against_anchor`] delegate here.
+    /// They differ *only* in where the issuer identity comes from — a
+    /// [`Certificate`]'s `subject` and `subjectPublicKeyInfo`, or a
+    /// [`TrustAnchor`]'s — and nothing downstream of that distinction
+    /// cares which, so a change to the flow reaches both paths at once.
+    /// `tests/ocsp_entry_points_agree.rs` asserts that the two still agree
+    /// for an anchor built from the issuer certificate.
+    ///
+    /// The `issuerKeyHash` input is derived from `issuer_spki` rather than
+    /// passed beside it, so a caller cannot hand in a subject from one
+    /// identity and a key from another.
+    fn check_against_issuer_identity<'a>(
+        &self,
+        cert: &Certificate,
+        issuer_subject: &'a x509_cert::name::Name,
+        issuer_spki: spki::SubjectPublicKeyInfoRef<'a>,
+    ) -> crate::Result<()> {
+        // (0) Verify that the given identity is actually the issuer of `cert`.
         //
-        // Defense-in-depth: a caller could pass a mismatched `issuer` certificate
-        // whose key happens to verify the OCSP response signature, but which did
-        // not actually issue `cert`. Rejecting early prevents the downstream
-        // signature and CertID hash checks from operating on the wrong identity.
-        if !names_match(
-            issuer.tbs_certificate().subject(),
-            cert.tbs_certificate().issuer(),
-        ) {
+        // Defense-in-depth: a caller could pass a mismatched issuer whose key
+        // happens to verify the OCSP response signature, but which did not
+        // actually issue `cert`. Rejecting early prevents the downstream
+        // signature and CertID hash checks from operating on the wrong
+        // identity.
+        if !names_match(issuer_subject, cert.tbs_certificate().issuer()) {
             return Err(Error::OcspIssuerCertMismatch);
         }
 
         // (1)-(5) parsing was performed in `new()`; reuse the cached
         // `BasicOcspResponse`.
         let basic = &self.basic;
+        let issuer_spki_raw = issuer_spki.subject_public_key.raw_bytes();
+        let produced_at = produced_at_unix_secs(basic);
 
         // (6) RFC 6960 §4.2.2.2: resolve which key signs this response —
         // either the issuer (direct) or a CA Designated Responder cert
@@ -167,16 +191,13 @@ impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
         // performs the ResponderId match (step 6b in the legacy flow)
         // because for delegated responses the ResponderId must match the
         // delegate, not the issuer.
-        let issuer_subject = issuer.tbs_certificate().subject();
-        let issuer_spki_owned = issuer.tbs_certificate().subject_public_key_info();
-        let issuer_spki_raw = issuer_spki_owned.subject_public_key.raw_bytes();
         let signing_spki = resolve_signing_key_for_response(
             basic,
             issuer_subject,
-            issuer_spki_owned.owned_to_ref(),
+            issuer_spki,
             issuer_spki_raw,
             &self.verifier,
-            produced_at_unix_secs(basic),
+            produced_at,
         )?;
 
         // (6 cont.) Verify the response signature using the resolved key.
@@ -210,18 +231,11 @@ impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
         // Without this check a response produced for a cert with the same serial
         // number issued by a *different* CA could pass serial-only matching.
         let hash_oid = &single.cert_id.hash_algorithm.oid;
-        let name_der = issuer
-            .tbs_certificate()
-            .subject()
+        let name_der = issuer_subject
             .to_der()
             .map_err(|e| Error::OcspParseError(crate::DerError::new(e)))?;
-        let key_raw = issuer
-            .tbs_certificate()
-            .subject_public_key_info()
-            .subject_public_key
-            .raw_bytes();
         let expected_name_hash = hash_certid_input(hash_oid, &name_der)?;
-        let expected_key_hash = hash_certid_input(hash_oid, key_raw)?;
+        let expected_key_hash = hash_certid_input(hash_oid, issuer_spki_raw)?;
         if single.cert_id.issuer_name_hash.as_bytes() != expected_name_hash.as_slice()
             || single.cert_id.issuer_key_hash.as_bytes() != expected_key_hash.as_slice()
         {
@@ -237,12 +251,6 @@ impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
         // produced a response after "now".  This is not a case of the responder
         // saying "unknown"; it is a malformed or tampered response, so we return
         // `OcspMalformed` rather than `OcspStatusUnknown`.
-        let produced_at = basic
-            .tbs_response_data
-            .produced_at
-            .as_ref()
-            .to_unix_duration()
-            .as_secs();
         if self.now_unix < produced_at {
             return Err(Error::OcspMalformed);
         }
@@ -270,13 +278,26 @@ impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
             CertStatus::Unknown(_) => Err(Error::OcspStatusUnknown),
         }
     }
+}
+
+impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
+    fn check_revocation(&self, cert: &Certificate, issuer: &Certificate) -> crate::Result<()> {
+        let spki = issuer.tbs_certificate().subject_public_key_info();
+        self.check_against_issuer_identity(
+            cert,
+            issuer.tbs_certificate().subject(),
+            spki.owned_to_ref(),
+        )
+    }
 
     /// Check revocation for `cert` issued directly by a trust anchor.
     ///
     /// Parses the pre-loaded OCSP response and verifies it against the anchor's
     /// SPKI and subject DN.  The anchor fields (`subject` and
     /// `subject_public_key_info`) are used in place of the missing issuer
-    /// `Certificate`.
+    /// `Certificate`; everything after that substitution is the same
+    /// processing [`RevocationChecker::check_revocation`] performs, and is
+    /// shared with it.
     ///
     /// # Limitations
     ///
@@ -289,112 +310,11 @@ impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
         cert: &Certificate,
         anchor: &TrustAnchor,
     ) -> crate::Result<()> {
-        // (0) Verify that the anchor is actually the issuer of `cert`.
-        //
-        // Defense-in-depth: guards against a caller passing an anchor whose SPKI
-        // happens to verify the OCSP response but which did not issue `cert`.
-        if !names_match(&anchor.subject, cert.tbs_certificate().issuer()) {
-            return Err(Error::OcspIssuerCertMismatch);
-        }
-
-        // (1)-(5) parsing was performed in `new()`; reuse the cached
-        // `BasicOcspResponse`.
-        let basic = &self.basic;
-
-        // (6) Resolve signing key (direct vs delegated) and verify the
-        // response signature. See `check_revocation` above for the full
-        // commentary on the two paths.
-        let anchor_subject = &anchor.subject;
-        let anchor_spki_raw = anchor
-            .subject_public_key_info
-            .subject_public_key
-            .raw_bytes();
-        let signing_spki = resolve_signing_key_for_response(
-            basic,
-            anchor_subject,
+        self.check_against_issuer_identity(
+            cert,
+            &anchor.subject,
             anchor.subject_public_key_info.owned_to_ref(),
-            anchor_spki_raw,
-            &self.verifier,
-            produced_at_unix_secs(basic),
-        )?;
-
-        let tbs_bytes = basic
-            .tbs_response_data
-            .to_der()
-            .map_err(|e| Error::OcspParseError(crate::DerError::new(e)))?;
-        self.verifier
-            .verify_signature(
-                basic.signature_algorithm.owned_to_ref(),
-                signing_spki,
-                &tbs_bytes,
-                basic.signature.raw_bytes(),
-            )
-            .map_err(|_| Error::OcspSignatureInvalid)?;
-
-        // (7) Find the SingleResponse for this certificate.
-        let cert_serial = cert.tbs_certificate().serial_number();
-        let single = basic
-            .tbs_response_data
-            .responses
-            .iter()
-            .find(|r| &r.cert_id.serial_number == cert_serial)
-            .ok_or(Error::OcspStatusUnknown)?;
-
-        // (7a) Verify CertID issuer hashes using the anchor's name/SPKI.
-        let hash_oid = &single.cert_id.hash_algorithm.oid;
-        let anchor_name_der = anchor
-            .subject
-            .to_der()
-            .map_err(|e| Error::OcspParseError(crate::DerError::new(e)))?;
-        let anchor_key_raw = anchor
-            .subject_public_key_info
-            .subject_public_key
-            .raw_bytes();
-        let expected_name_hash = hash_certid_input(hash_oid, &anchor_name_der)?;
-        let expected_key_hash = hash_certid_input(hash_oid, anchor_key_raw)?;
-        if single.cert_id.issuer_name_hash.as_bytes() != expected_name_hash.as_slice()
-            || single.cert_id.issuer_key_hash.as_bytes() != expected_key_hash.as_slice()
-        {
-            // Response covers a certificate from a different CA — identity mismatch,
-            // not a responder-reported "unknown".
-            return Err(Error::OcspCertIdMismatch);
-        }
-
-        // (8) Check validity windows.
-        //
-        // producedAt must not be in the future.  A future-dated `producedAt` is
-        // structurally suspicious — a legitimate responder cannot claim to have
-        // produced a response after "now".  Return `OcspMalformed` rather than
-        // `OcspStatusUnknown` because this is not a responder-reported "unknown"
-        // status but a structurally invalid response.
-        let produced_at = basic
-            .tbs_response_data
-            .produced_at
-            .as_ref()
-            .to_unix_duration()
-            .as_secs();
-        if self.now_unix < produced_at {
-            return Err(Error::OcspMalformed);
-        }
-        // thisUpdate ≤ now: same freshness failure as nextUpdate expired.
-        let this_update = single.this_update.as_ref().to_unix_duration().as_secs();
-        if self.now_unix < this_update {
-            return Err(Error::OcspExpired);
-        }
-        let next_update = single.next_update.as_ref().ok_or(Error::OcspExpired)?;
-        if self.now_unix > next_update.as_ref().to_unix_duration().as_secs() {
-            return Err(Error::OcspExpired);
-        }
-
-        // (9) Return based on certStatus.
-        match single.cert_status {
-            CertStatus::Good(_) => Ok(()),
-            CertStatus::Revoked(ref info) => Err(Error::Revoked {
-                serial: cert_serial.clone(),
-                reason_code: info.revocation_reason,
-            }),
-            CertStatus::Unknown(_) => Err(Error::OcspStatusUnknown),
-        }
+        )
     }
 }
 
@@ -691,8 +611,12 @@ fn resolve_signing_key_for_response<'a, V: SignatureVerifier>(
 }
 
 /// Extract the `producedAt` time from a [`BasicOcspResponse`] as a Unix
-/// timestamp. Used by the delegated-responder validity check; declared
-/// here rather than inline to keep the call sites tight.
+/// timestamp.
+///
+/// Read once per check and used twice: as the instant a delegated
+/// responder certificate's validity period has to contain, and as the
+/// value step (8) refuses when it is in the future. Declared here rather
+/// than inline so those two cannot read it differently.
 fn produced_at_unix_secs(basic: &BasicOcspResponse) -> u64 {
     basic
         .tbs_response_data
