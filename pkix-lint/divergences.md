@@ -32,6 +32,7 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.signature.algorithm_match` | RFC 5280 §4.1.1.2 | Error | Any |
 | `rfc5280.cert.extensions.syntax` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.extensions.criticality` | RFC 5280 §4.2 | Error | Any |
+| `rfc5280.crl.extensions.criticality` | RFC 5280 §5.2, §5.3 | Error | *(CRL)* |
 | `rfc5280.cert.aki.required` | RFC 5280 §4.2.1.1 | Error | Any |
 | `rfc5280.cert.ski.required` | RFC 5280 §4.2.1.2 | Error | `IntermediateCa` |
 | `rfc5280.cert.ku.keycertsign_ca_only` | RFC 5280 §4.2.1.9 | Error | Any |
@@ -237,6 +238,65 @@ reading over-reports: §4.2.1.9 requires `basicConstraints` critical "in
 all CA certificates", so an end-entity certificate carrying a
 non-critical one is addressed nowhere in that sentence and the lint
 passes it.
+
+### `rfc5280.crl.extensions.criticality` takes §5's explicit MUSTs only
+
+The CRL counterpart of the certificate criticality lint, and the first
+`Scope::Crl` lint here. It covers the five places RFC 5280 §5 states a
+criticality requirement in a sentence addressed to the issuer:
+`cRLNumber` (§5.2.3, non-critical), `deltaCRLIndicator` (§5.2.4,
+critical), `freshestCRL` (§5.2.6, non-critical), `authorityInfoAccess`
+(§5.2.7, non-critical) and the `certificateIssuer` CRL *entry* extension
+(§5.3.3, critical).
+
+§5 also specifies criticality **declaratively** — "the issuing
+distribution point is a critical CRL extension" — with no sentence
+telling an issuer what to do. Three extensions are described that way and
+only that way, and none is in the table:
+
+| extension | § | §5 says |
+|---|---|---|
+| `issuingDistributionPoint` | 5.2.5 | "is a critical CRL extension" |
+| `reasonCode` | 5.3.1 | "is a non-critical CRL entry extension" |
+| `invalidityDate` | 5.3.2 | "is a non-critical CRL entry extension" |
+
+Reading the declarative form as normative is defensible. §5.2.4 uses it
+for `deltaCRLIndicator` and then backs it with "MUST include a critical
+delta CRL indicator extension", which is why that one *is* in the table —
+so the form clearly can carry normative weight. The position taken here
+is narrower: this lint reports `Severity::Error`, and an `Error` should be
+able to quote a sentence. Anyone adding those three should record the
+reasoning rather than just the rule.
+
+`issuingDistributionPoint` is not unchecked in practice.
+`pkix-revocation` refuses a CRL carrying an unrecognised critical
+extension and processes IDP itself, so the only unreported case is a
+*non*-critical IDP, which cannot change a revocation verdict.
+
+### What the CRL lint layer is for, beside `pkix-revocation`
+
+`Scope::Crl` and [`LintRunner::run_crl`] exist because RFC 5280 profiles
+a `CertificateList` in §5 as carefully as it profiles a certificate in
+§4, and until `PKIX-rhmc` there was nowhere in this workspace to say so.
+
+The division matches the one already drawn for certificates.
+`pkix-revocation` decides whether a CRL can be **used**: it checks the
+part of §5 that §6.3.3 needs in order to reach a revocation verdict, and
+refuses a CRL it cannot draw a conclusion from. The lint layer reports the
+rest of §5 — what a conforming issuer must emit — advisorily.
+
+So the two overlap on purpose in places. A critical `cRLNumber` is
+refused outright by `pkix-revocation` (`Error::CrlNumberCritical`) and
+also reported here, because an operator may want to know what their CA
+emits rather than only that a check failed. A critical
+`authorityInfoAccess` is reported only here; nothing about it obstructs a
+verdict.
+
+**There is no CABF CRL profile yet.** The CA/Browser Forum rule that a
+CRL must not list a serial twice — the one that leaves x509-limbo's
+`crl::structure::crl-duplicate-revoked-serial` disagreeing — would now
+have somewhere to live, in `pkix-lint-cabf` with `Scope::Crl`. It has not
+been written.
 
 ## Interpretations
 

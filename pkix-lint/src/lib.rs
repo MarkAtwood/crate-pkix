@@ -458,7 +458,7 @@ impl Severity {
 // Scope
 // ---------------------------------------------------------------------------
 
-/// Whether a lint evaluates a single certificate or the complete validated path.
+/// What object a lint evaluates.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -467,6 +467,19 @@ pub enum Scope {
     Certificate,
     /// The lint evaluates the full [`ValidatedPath`] and all certificates together.
     Path,
+    /// The lint evaluates one CRL in isolation.
+    ///
+    /// RFC 5280 profiles a `CertificateList` in §5 as carefully as it
+    /// profiles a certificate in §4, and until `PKIX-rhmc` there was
+    /// nowhere here to say so: a CRL profile rule had neither a lint that
+    /// could express it nor a runner that would call one. `pkix-revocation`
+    /// enforces what §6.3.3 needs to reach a verdict and deliberately not
+    /// the rest, so the rest had no owner.
+    ///
+    /// Run these with [`LintRunner::run_crl`]. They are not reached by
+    /// [`run_cert`][LintRunner::run_cert] or
+    /// [`run_path`][LintRunner::run_path], which filter on this value.
+    Crl,
 }
 
 // ---------------------------------------------------------------------------
@@ -1146,6 +1159,33 @@ pub trait Lint: LintClone + Send + Sync {
     /// Lints with `scope() == Scope::Path` MUST override this method.
     #[allow(unused_variables)]
     fn check_path(&self, chain: &[Certificate], path: &ValidatedPath, now_unix: u64) -> LintResult {
+        LintResult::NotApplicable
+    }
+
+    /// Evaluate the lint against a single CRL.
+    ///
+    /// `crl` is a decoded `CertificateList` (RFC 5280 §5.1). `now_unix` is
+    /// seconds since the Unix epoch at evaluation time.
+    ///
+    /// Default: returns [`LintResult::NotApplicable`].
+    /// Lints with `scope() == Scope::Crl` MUST override this method.
+    ///
+    /// # This is advisory, like every other lint here
+    ///
+    /// A finding does not make a CRL unusable. `pkix-revocation` decides
+    /// that, and it checks the subset of §5 that RFC 5280 §6.3.3 needs in
+    /// order to reach a revocation verdict — a CRL it refuses is one it
+    /// cannot draw a conclusion from. A `Scope::Crl` lint reports the rest
+    /// of §5: requirements on what a CRL issuer must emit, which a relying
+    /// party can note without being unable to proceed.
+    ///
+    /// The two therefore overlap deliberately in places and disagree on
+    /// severity by design. `rfc5280.crl.extensions.criticality` reports a
+    /// critical `cRLNumber` that `pkix-revocation` also refuses outright;
+    /// it reports a critical `authorityInfoAccess` that `pkix-revocation`
+    /// has no reason to care about.
+    #[allow(unused_variables)]
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, now_unix: u64) -> LintResult {
         LintResult::NotApplicable
     }
 }
@@ -1832,6 +1872,58 @@ impl LintRunner {
                 // chain as a whole is the subject; downstream consumers
                 // typically pair this finding with the path's
                 // `chain_certs_sha256` summary rather than a single hash.
+                cert_sha256: None,
+            });
+            if is_fatal {
+                break;
+            }
+        }
+        findings
+    }
+
+    /// Evaluate all CRL-scope lints against one CRL.
+    ///
+    /// `crl` is a decoded `CertificateList` (RFC 5280 §5.1). Lints whose
+    /// `scope()` is not [`Scope::Crl`] are skipped entirely, with no
+    /// finding recorded, exactly as [`run_path`][Self::run_path] skips
+    /// non-path lints.
+    ///
+    /// Evaluation stops early if any lint returns `Fatal`.
+    ///
+    /// # This answers a different question from `pkix-revocation`
+    ///
+    /// `pkix-revocation` decides whether a CRL can be *used*: it checks
+    /// the part of RFC 5280 §5 that §6.3.3 needs in order to reach a
+    /// revocation verdict, and refuses a CRL it cannot draw a conclusion
+    /// from. This reports the rest of §5 — what a conforming CRL issuer
+    /// must emit — and reports it advisorily, like every lint here.
+    ///
+    /// So a CRL can pass `pkix-revocation` and still collect findings
+    /// here, which is the normal case for an issuer-profile violation that
+    /// does not obstruct a verdict.
+    ///
+    /// # Findings carry no certificate provenance
+    ///
+    /// `cert_index` and `cert_sha256` are `None`. The subject is a CRL,
+    /// not a certificate, and stamping a certificate hash on a CRL finding
+    /// would make an evidence pack point at the wrong object. `run_path`
+    /// leaves both `None` for the same reason.
+    #[must_use]
+    pub fn run_crl(&self, crl: &x509_cert::crl::CertificateList, now_unix: u64) -> Vec<Finding> {
+        let mut findings = Vec::new();
+        for lint in &self.lints {
+            if lint.scope() != Scope::Crl {
+                continue;
+            }
+            let result = lint.check_crl(crl, now_unix);
+            let is_fatal = result.is_fatal();
+            findings.push(Finding {
+                lint_id: std::borrow::Cow::Borrowed(lint.id()),
+                citation: std::borrow::Cow::Borrowed(lint.citation()),
+                rule_bundle_version: self.bundle_version.clone(),
+                result,
+                cert_index: None,
+                evaluated_at_unix: now_unix,
                 cert_sha256: None,
             });
             if is_fatal {
@@ -2625,6 +2717,121 @@ mod tests {
         )
         .expect("fixture cert must validate");
         (vec![cert], path)
+    }
+
+    /// A `Scope::Crl` lint for the runner tests, so the dispatch is
+    /// exercised independently of any real CRL profile rule.
+    #[derive(Clone)]
+    struct CrlHasEntriesLint;
+    impl Lint for CrlHasEntriesLint {
+        fn id(&self) -> &'static str {
+            "test.crl_has_entries"
+        }
+        fn citation(&self) -> &'static str {
+            "test"
+        }
+        fn severity(&self) -> Severity {
+            Severity::Warn
+        }
+        fn scope(&self) -> Scope {
+            Scope::Crl
+        }
+        fn applies_to(&self) -> SubjectKind {
+            SubjectKind::Any
+        }
+        fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now: u64) -> LintResult {
+            if crl.tbs_cert_list.revoked_certificates.is_some() {
+                LintResult::warn("CRL lists revoked certificates")
+            } else {
+                LintResult::Pass
+            }
+        }
+    }
+
+    /// An empty `CertificateList`, enough for the runner tests: dispatch
+    /// does not depend on the CRL's contents.
+    fn empty_crl() -> x509_cert::crl::CertificateList {
+        use x509_cert::crl::{CertificateList, TbsCertList};
+        let time = x509_cert::time::Time::UtcTime(
+            der::asn1::UtcTime::from_unix_duration(core::time::Duration::from_secs(1_760_000_000))
+                .expect("representable UTCTime"),
+        );
+        let alg = spki::AlgorithmIdentifierOwned {
+            oid: der::asn1::ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.2"),
+            parameters: None,
+        };
+        CertificateList {
+            tbs_cert_list: TbsCertList {
+                version: x509_cert::Version::V2,
+                signature: alg.clone(),
+                issuer: x509_cert::name::Name::default(),
+                this_update: time,
+                next_update: Some(time),
+                revoked_certificates: None,
+                crl_extensions: None,
+            },
+            signature_algorithm: alg,
+            signature: der::asn1::BitString::from_bytes(&[0x00])
+                .expect("placeholder signature encodes"),
+        }
+    }
+
+    #[test]
+    fn runner_invokes_crl_lint_in_run_crl() {
+        let runner = LintRunner::new(vec![Box::new(CrlHasEntriesLint)]);
+        let findings = runner.run_crl(&empty_crl(), 0);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].lint_id, "test.crl_has_entries");
+        assert_eq!(findings[0].result, LintResult::Pass);
+        assert_eq!(
+            findings[0].cert_index, None,
+            "a CRL finding has no cert_index"
+        );
+        assert_eq!(
+            findings[0].cert_sha256, None,
+            "a CRL finding must not carry a certificate hash"
+        );
+    }
+
+    /// The three scopes do not leak into each other. Without this, a
+    /// `Scope::Crl` lint whose `check_cert` was left defaulted would still
+    /// be *recorded* by `run_cert` as a `NotApplicable` finding, which is
+    /// noise in a report rather than an answer.
+    #[test]
+    fn runner_keeps_the_three_scopes_apart() {
+        let runner = LintRunner::new(vec![
+            Box::new(AlwaysWarn),
+            Box::new(PathDepthLint),
+            Box::new(CrlHasEntriesLint),
+        ]);
+
+        let cert_findings = runner.run_cert(&load_fixture_cert(), SubjectKind::Leaf, 0, 0);
+        assert_eq!(
+            cert_findings
+                .iter()
+                .map(|f| &*f.lint_id)
+                .collect::<Vec<_>>(),
+            vec!["test.always_warn"],
+            "run_cert must reach only Certificate-scope lints"
+        );
+
+        let (chain, path) = validated_path_for_self_signed();
+        let path_findings = runner.run_path(&chain, &path, 0);
+        assert_eq!(
+            path_findings
+                .iter()
+                .map(|f| &*f.lint_id)
+                .collect::<Vec<_>>(),
+            vec!["test.path_depth"],
+            "run_path must reach only Path-scope lints"
+        );
+
+        let crl_findings = runner.run_crl(&empty_crl(), 0);
+        assert_eq!(
+            crl_findings.iter().map(|f| &*f.lint_id).collect::<Vec<_>>(),
+            vec!["test.crl_has_entries"],
+            "run_crl must reach only Crl-scope lints"
+        );
     }
 
     #[test]

@@ -748,6 +748,11 @@ pub(super) fn scope_label(s: crate::Scope) -> &'static str {
     match s {
         crate::Scope::Certificate => "certificate",
         crate::Scope::Path => "path",
+        crate::Scope::Crl => "crl",
+        // Deliberately no wildcard. `Scope` is #[non_exhaustive] to the
+        // outside, but this crate defines it, so an exhaustive match here
+        // means a new variant fails to compile in this file rather than
+        // silently mislabelling an OSCAL export.
     }
 }
 

@@ -152,7 +152,7 @@ This workspace is **prelaunch**. The driving goal is "RFC 5280 X.509 for Rust, d
    **The shape is `<spec>.cert.<area>.<rule>`**, four segments, all lowercase, `snake_case` within a segment.
 
    - `<spec>` names the document — `rfc5280`, `rfc8551`, `rfc9525`, `rfc9598`. A forum document takes three segments for the family (`cabf.br.tls`), because the forum publishes several.
-   - `cert` names the object linted, leaving room for `crl`, `ocsp` and `path` later.
+   - `<object>` names the thing linted. `cert` and, since `PKIX-rhmc`, `crl` — `rfc5280.crl.extensions.criticality` is the first, paired with `Scope::Crl` and `LintRunner::run_crl`. Still room for `ocsp` and `path`. The object segment is not a restatement of `scope()`: a reader of a deviation file sees the id and not the trait.
    - `<area>` names the field or extension the rule is about. Use the standard short name when the thing is an X.509 extension that has one — `bc`, `nc`, `ku`, `eku`, `san`, `ian`, `aki`, `ski`, `aia`, `sia`. Spell it out when it is not an extension: `serial_number`, `validity`, `signature`, `spki`, `extensions`, `cn`.
    - `<rule>` names the requirement as a terse noun phrase, not a sentence, and not a restatement that the rule is required. `leaf_not_ca`, not `ca_false_for_leaf`. `server_auth`, not `server_auth_required` — every lint states a requirement, so saying so adds nothing. Drop what the other segments already imply: an `rfc9598` lint does not need `smime` in its rule segment.
 

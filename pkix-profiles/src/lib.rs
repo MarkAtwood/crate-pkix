@@ -223,6 +223,7 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
             vec![
                 Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
+                Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
                 Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
                 Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
@@ -433,6 +434,7 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
             vec![
                 Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
+                Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
                 Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint),
                 Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
                 Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),

@@ -2454,6 +2454,263 @@ impl Lint for Rfc5280ExtensionSyntaxLint {
     }
 }
 
+// ---------------------------------------------------------------------------
+// rfc5280.crl.extensions.criticality
+// ---------------------------------------------------------------------------
+
+/// `cRLNumber` — RFC 5280 §5.2.3.
+const OID_CRL_NUMBER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.20");
+/// `deltaCRLIndicator` — RFC 5280 §5.2.4.
+const OID_DELTA_CRL_INDICATOR: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.27");
+/// `certificateIssuer`, a CRL *entry* extension — RFC 5280 §5.3.3.
+const OID_CERTIFICATE_ISSUER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.29");
+
+/// One CRL or CRL-entry extension whose criticality RFC 5280 §5 states as
+/// a MUST.
+#[derive(Clone, Copy, Debug)]
+struct CrlCriticalityRule {
+    oid: ObjectIdentifier,
+    section: &'static str,
+    must_be_critical: bool,
+    name: &'static str,
+    /// `true` for a CRL entry extension (§5.3), which lives on a
+    /// `revokedCertificates` entry rather than on the CRL itself.
+    entry_extension: bool,
+}
+
+/// Every criticality MUST that RFC 5280 §5.2 and §5.3 state, and nothing
+/// weaker.
+///
+/// Ordered by section. Each entry quotes an explicit MUST; see the lint's
+/// rustdoc for the three extensions whose criticality §5 states only
+/// declaratively and which are therefore absent.
+const CRL_CRITICALITY_RULES: &[CrlCriticalityRule] = &[
+    // "CRL issuers conforming to this profile MUST include this extension
+    // in all CRLs and MUST mark this extension as non-critical."
+    CrlCriticalityRule {
+        oid: OID_CRL_NUMBER,
+        section: "5.2.3",
+        must_be_critical: false,
+        name: "cRLNumber",
+        entry_extension: false,
+    },
+    // "A conforming CRL issuer MUST publish the referenced base CRL as a
+    // complete CRL [...] MUST include a critical delta CRL indicator
+    // extension."
+    CrlCriticalityRule {
+        oid: OID_DELTA_CRL_INDICATOR,
+        section: "5.2.4",
+        must_be_critical: true,
+        name: "deltaCRLIndicator",
+        entry_extension: false,
+    },
+    // "Conforming CRL issuers MUST mark this extension as non-critical."
+    CrlCriticalityRule {
+        oid: OID_FRESHEST_CRL,
+        section: "5.2.6",
+        must_be_critical: false,
+        name: "freshestCRL",
+        entry_extension: false,
+    },
+    // "This CRL extension MUST be marked as non-critical."
+    CrlCriticalityRule {
+        oid: OID_AUTHORITY_INFO_ACCESS,
+        section: "5.2.7",
+        must_be_critical: false,
+        name: "authorityInfoAccess",
+        entry_extension: false,
+    },
+    // "CRL issuers MUST mark this extension as critical since an
+    // implementation that ignored this extension could not correctly
+    // attribute CRL entries to certificates."
+    CrlCriticalityRule {
+        oid: OID_CERTIFICATE_ISSUER,
+        section: "5.3.3",
+        must_be_critical: true,
+        name: "certificateIssuer",
+        entry_extension: true,
+    },
+];
+
+/// RFC 5280 §5.2 and §5.3: every CRL or CRL-entry extension whose
+/// criticality the profile mandates is marked the way it mandates.
+///
+/// The CRL counterpart of
+/// [`rfc5280.cert.extensions.criticality`][Rfc5280ExtensionCriticalityLint],
+/// and the first lint in this workspace with `Scope::Crl`. Five rules:
+///
+/// | extension | § | requires |
+/// |---|---|---|
+/// | `cRLNumber` | 5.2.3 | non-critical |
+/// | `deltaCRLIndicator` | 5.2.4 | critical |
+/// | `freshestCRL` | 5.2.6 | non-critical |
+/// | `authorityInfoAccess` | 5.2.7 | non-critical |
+/// | `certificateIssuer` (entry) | 5.3.3 | critical |
+///
+/// `certificateIssuer` is a **CRL entry** extension (§5.3), so it is
+/// checked on every `revokedCertificates` entry rather than on the CRL's
+/// own extension list. The other four are CRL extensions (§5.2).
+///
+/// # Only explicit MUSTs, which leaves three out
+///
+/// §5 also describes criticality declaratively, in the form "the issuing
+/// distribution point **is a critical** CRL extension", without a
+/// sentence addressed to the issuer. Three extensions are specified that
+/// way and only that way, and none is in the table:
+///
+/// | extension | § | §5 says |
+/// |---|---|---|
+/// | `issuingDistributionPoint` | 5.2.5 | "is a critical CRL extension" |
+/// | `reasonCode` | 5.3.1 | "is a non-critical CRL entry extension" |
+/// | `invalidityDate` | 5.3.2 | "is a non-critical CRL entry extension" |
+///
+/// The declarative form is arguably normative — §5.2.4 uses it for
+/// `deltaCRLIndicator` and then backs it with an explicit MUST, which is
+/// why that one *is* in the table. Reading it as a requirement on its own
+/// is a defensible position and is not the one taken here, because this
+/// lint reports `Severity::Error` and an `Error` wants a sentence to quote.
+/// `pkix-lint/divergences.md` records the choice; anyone who wants those
+/// three should add them with the reasoning written down rather than
+/// silently.
+///
+/// Note that `issuingDistributionPoint` is not unchecked in practice:
+/// `pkix-revocation` refuses a CRL carrying an unrecognised critical
+/// extension and processes IDP itself, so a *non*-critical IDP is the only
+/// unreported case, and it is one that cannot change a verdict.
+///
+/// # Overlap with `pkix-revocation` is deliberate
+///
+/// A critical `cRLNumber` is refused outright by `pkix-revocation`
+/// (`Error::CrlNumberCritical`, `PKIX-rhmc`) because a CRL that violates
+/// §5.2.3 cannot be ordered against the issuer's others. This lint also
+/// reports it, at advisory severity, for the operator who wants to know
+/// what their CA is emitting rather than only that a check failed. A
+/// critical `authorityInfoAccess`, by contrast, is reported only here —
+/// nothing about it obstructs a revocation verdict.
+///
+/// # Behavior
+///
+/// - No `crlExtensions` and no `revokedCertificates` → `Pass`.
+/// - Every extension matching a rule is marked as the rule requires →
+///   `Pass`.
+/// - A CRL extension marked against its rule → `Error`, naming the
+///   extension, the direction and the section.
+/// - A `certificateIssuer` entry extension marked non-critical → `Error`,
+///   naming the entry's serial number so the issuer can find it.
+/// - Extensions this table does not cover → `Pass`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280CrlExtensionCriticalityLint;
+
+impl Lint for Rfc5280CrlExtensionCriticalityLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.crl.extensions.criticality"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §5.2, §5.3"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    /// Not consulted: the runner does not read `applies_to` for a
+    /// `Scope::Crl` lint, exactly as it does not for `Scope::Path`. A CRL
+    /// has no position in a chain.
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CRL extensions whose criticality RFC 5280 mandates must be marked accordingly"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-5.2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-5.2")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        let tbs = &crl.tbs_cert_list;
+
+        for ext in tbs.crl_extensions.as_deref().unwrap_or(&[]) {
+            let Some(rule) = CRL_CRITICALITY_RULES
+                .iter()
+                .find(|r| !r.entry_extension && r.oid == ext.extn_id)
+            else {
+                continue;
+            };
+            if ext.critical == rule.must_be_critical {
+                continue;
+            }
+            return LintResult::error(crl_criticality_detail(rule, ext.critical, None));
+        }
+
+        for entry in tbs.revoked_certificates.as_deref().unwrap_or(&[]) {
+            for ext in entry.crl_entry_extensions.as_deref().unwrap_or(&[]) {
+                let Some(rule) = CRL_CRITICALITY_RULES
+                    .iter()
+                    .find(|r| r.entry_extension && r.oid == ext.extn_id)
+                else {
+                    continue;
+                };
+                if ext.critical == rule.must_be_critical {
+                    continue;
+                }
+                return LintResult::error(crl_criticality_detail(
+                    rule,
+                    ext.critical,
+                    Some(&entry.serial_number),
+                ));
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+/// Render the finding, naming the revoked entry when the rule is a §5.3
+/// entry extension.
+///
+/// The serial is in the detail because a CRL can carry tens of thousands
+/// of entries and "one of them has a non-critical certificateIssuer" is
+/// not actionable.
+fn crl_criticality_detail(
+    rule: &CrlCriticalityRule,
+    found_critical: bool,
+    serial: Option<&x509_cert::serial_number::SerialNumber>,
+) -> String {
+    let required = if rule.must_be_critical {
+        "critical"
+    } else {
+        "non-critical"
+    };
+    let found = if found_critical {
+        "critical"
+    } else {
+        "non-critical"
+    };
+    match serial {
+        Some(s) => format!(
+            "the {} CRL entry extension on the entry for serial {s} is marked \
+             {found}; RFC 5280 §{} requires it {required}",
+            rule.name, rule.section
+        ),
+        None => format!(
+            "the {} CRL extension is marked {found}; RFC 5280 §{} requires it \
+             {required}",
+            rule.name, rule.section
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Independent oracle for serial-length assertions:
@@ -3759,6 +4016,229 @@ mod tests {
                 LintResult::Pass
             );
         }
+    }
+
+    // --- rfc5280.crl.extensions.criticality ----------------------------
+
+    /// Build a CRL carrying `exts` as `crlExtensions`, and optionally one
+    /// revoked entry carrying `entry_exts`.
+    ///
+    /// Built rather than loaded: this lint reads two extension lists and
+    /// never verifies the signature, so a `CertificateList` assembled here
+    /// exercises exactly what it looks at. The signature field is a
+    /// placeholder for the same reason.
+    fn crl_with(
+        exts: Vec<x509_cert::ext::Extension>,
+        entry_exts: Option<Vec<x509_cert::ext::Extension>>,
+    ) -> x509_cert::crl::CertificateList {
+        use x509_cert::crl::{CertificateList, RevokedCert, TbsCertList};
+
+        let name = x509_cert::name::Name::default();
+        let time = x509_cert::time::Time::UtcTime(
+            der::asn1::UtcTime::from_unix_duration(core::time::Duration::from_secs(1_760_000_000))
+                .expect("representable UTCTime"),
+        );
+        let alg = spki::AlgorithmIdentifierOwned {
+            oid: ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.2"),
+            parameters: None,
+        };
+
+        let revoked = entry_exts.map(|e| {
+            vec![RevokedCert {
+                serial_number: x509_cert::serial_number::SerialNumber::new(&[0x2a])
+                    .expect("one-octet serial"),
+                revocation_date: time,
+                crl_entry_extensions: Some(e),
+            }]
+        });
+
+        CertificateList {
+            tbs_cert_list: TbsCertList {
+                version: x509_cert::Version::V2,
+                signature: alg.clone(),
+                issuer: name,
+                this_update: time,
+                next_update: Some(time),
+                revoked_certificates: revoked,
+                crl_extensions: if exts.is_empty() { None } else { Some(exts) },
+            },
+            signature_algorithm: alg,
+            signature: der::asn1::BitString::from_bytes(&[0x00])
+                .expect("placeholder signature encodes"),
+        }
+    }
+
+    fn ext(oid: ObjectIdentifier, critical: bool) -> x509_cert::ext::Extension {
+        x509_cert::ext::Extension {
+            extn_id: oid,
+            critical,
+            // Any well-formed value: this lint never decodes one.
+            extn_value: der::asn1::OctetString::new(vec![0x30, 0x00]).expect("wrap value"),
+        }
+    }
+
+    /// Every row of `CRL_CRITICALITY_RULES`, with the direction and
+    /// section written out independently of the table, for the reason the
+    /// certificate version of this test gives: a case that read the table
+    /// would pass with a transposed `must_be_critical`.
+    ///
+    /// Oracle: RFC 5280 §5.2 and §5.3, read section by section
+    /// (2026-11-29). Each row quotes an explicit MUST; the table's rustdoc
+    /// names the three extensions whose criticality §5 states only
+    /// declaratively and which are deliberately absent.
+    #[test]
+    fn crl_criticality_faults_every_extension_marked_against_its_rule() {
+        // (oid, section, must_be_critical, is an entry extension)
+        let rules: &[(ObjectIdentifier, &str, bool, bool)] = &[
+            (OID_CRL_NUMBER, "5.2.3", false, false),
+            (OID_DELTA_CRL_INDICATOR, "5.2.4", true, false),
+            (OID_FRESHEST_CRL, "5.2.6", false, false),
+            (OID_AUTHORITY_INFO_ACCESS, "5.2.7", false, false),
+            (OID_CERTIFICATE_ISSUER, "5.3.3", true, true),
+        ];
+        assert_eq!(
+            rules.len(),
+            CRL_CRITICALITY_RULES.len(),
+            "a rule was added to the table without a case here"
+        );
+
+        for (oid, section, must_be_critical, is_entry) in rules {
+            let wrong = ext(*oid, !*must_be_critical);
+            let crl = if *is_entry {
+                crl_with(vec![], Some(vec![wrong]))
+            } else {
+                crl_with(vec![wrong], None)
+            };
+            let detail = error_detail(Rfc5280CrlExtensionCriticalityLint.check_crl(&crl, 0));
+            assert!(
+                detail.contains(section),
+                "{oid}: detail must cite §{section}; got {detail}"
+            );
+            let required = if *must_be_critical {
+                "requires it critical"
+            } else {
+                "requires it non-critical"
+            };
+            assert!(
+                detail.contains(required),
+                "{oid}: detail must say it {required}; got {detail}"
+            );
+
+            // The conforming direction passes.
+            let right = ext(*oid, *must_be_critical);
+            let ok = if *is_entry {
+                crl_with(vec![], Some(vec![right]))
+            } else {
+                crl_with(vec![right], None)
+            };
+            assert_eq!(
+                Rfc5280CrlExtensionCriticalityLint.check_crl(&ok, 0),
+                LintResult::Pass,
+                "{oid}: marked as §{section} requires, so it must pass"
+            );
+        }
+    }
+
+    /// §5.3.3 is an *entry* extension, so it must be found on a
+    /// `revokedCertificates` entry and not on the CRL's own list.
+    ///
+    /// This is the distinction a single flat extension scan would lose:
+    /// put `certificateIssuer` in `crlExtensions` and a careless
+    /// implementation reports it there, where §5.3.3 says nothing about
+    /// it.
+    #[test]
+    fn crl_criticality_looks_for_entry_extensions_only_on_entries() {
+        // Non-critical certificateIssuer in the wrong list: not §5.3.3's
+        // subject, so no finding.
+        let misplaced = crl_with(vec![ext(OID_CERTIFICATE_ISSUER, false)], None);
+        assert_eq!(
+            Rfc5280CrlExtensionCriticalityLint.check_crl(&misplaced, 0),
+            LintResult::Pass,
+            "certificateIssuer in crlExtensions is not the §5.3.3 case"
+        );
+
+        // And a CRL extension rule is not applied to an entry.
+        let also_misplaced = crl_with(vec![], Some(vec![ext(OID_CRL_NUMBER, true)]));
+        assert_eq!(
+            Rfc5280CrlExtensionCriticalityLint.check_crl(&also_misplaced, 0),
+            LintResult::Pass,
+            "cRLNumber on an entry is not the §5.2.3 case"
+        );
+    }
+
+    /// The finding names the entry's serial, because a CRL can carry tens
+    /// of thousands of entries.
+    #[test]
+    fn crl_criticality_names_the_offending_entry() {
+        let crl = crl_with(vec![], Some(vec![ext(OID_CERTIFICATE_ISSUER, false)]));
+        let detail = error_detail(Rfc5280CrlExtensionCriticalityLint.check_crl(&crl, 0));
+        assert!(
+            detail.contains("2A") || detail.contains("42"),
+            "got {detail}"
+        );
+        assert!(detail.contains("entry"), "got {detail}");
+    }
+
+    /// The three §5 extensions specified only declaratively are not in the
+    /// table, and this pins that so none is added at `Error` without the
+    /// reasoning being written down. See the lint's rustdoc.
+    #[test]
+    fn crl_criticality_is_silent_on_the_declaratively_specified_extensions() {
+        const OID_ISSUING_DISTRIBUTION_POINT: ObjectIdentifier =
+            ObjectIdentifier::new_unwrap("2.5.29.28");
+        const OID_CRL_REASONS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.21");
+        const OID_INVALIDITY_DATE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.24");
+
+        // IDP "is a critical CRL extension" (§5.2.5), marked non-critical.
+        let idp = crl_with(vec![ext(OID_ISSUING_DISTRIBUTION_POINT, false)], None);
+        assert_eq!(
+            Rfc5280CrlExtensionCriticalityLint.check_crl(&idp, 0),
+            LintResult::Pass
+        );
+
+        // reasonCode and invalidityDate "is a non-critical CRL entry
+        // extension" (§5.3.1, §5.3.2), marked critical.
+        for oid in [OID_CRL_REASONS, OID_INVALIDITY_DATE] {
+            let crl = crl_with(vec![], Some(vec![ext(oid, true)]));
+            assert_eq!(
+                Rfc5280CrlExtensionCriticalityLint.check_crl(&crl, 0),
+                LintResult::Pass,
+                "{oid} carries only a declarative statement, not a MUST"
+            );
+        }
+    }
+
+    #[test]
+    fn crl_criticality_ignores_a_crl_with_no_extensions() {
+        let bare = crl_with(vec![], None);
+        assert_eq!(
+            Rfc5280CrlExtensionCriticalityLint.check_crl(&bare, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// A `Scope::Crl` lint answers nothing about a certificate, and the
+    /// trait's defaults are what guarantee it: `check_cert` and
+    /// `check_path` are left unoverridden, so both report
+    /// `NotApplicable`.
+    #[test]
+    fn crl_criticality_says_nothing_about_a_certificate_or_a_path() {
+        let lint = Rfc5280CrlExtensionCriticalityLint;
+        assert_eq!(lint.scope(), Scope::Crl);
+        assert_eq!(
+            lint.check_cert(&load_cert("int-p256.der"), SubjectKind::Any, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    #[test]
+    fn crl_criticality_metadata_matches_the_rfc_sections() {
+        let lint = Rfc5280CrlExtensionCriticalityLint;
+        assert_eq!(lint.id(), "rfc5280.crl.extensions.criticality");
+        assert_eq!(lint.citation(), "RFC 5280 §5.2, §5.3");
+        assert_eq!(lint.severity(), Severity::Error);
+        assert_eq!(lint.scope(), Scope::Crl);
+        assert_eq!(lint.spec_section_id(), Some("rfc5280-5.2"));
     }
 
     // --- rfc5280.cert.extensions.criticality ---------------------------
