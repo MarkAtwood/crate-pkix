@@ -9,6 +9,12 @@
 //! pins every validity date to a literal so these clocks stay inside and
 //! outside the windows they are meant to be.
 //!
+//! `root-unrelated` (2026-01-01 .. 2036-01-01) shares that DN too, with a
+//! third key, and signed nothing in this directory. It is an RFC 5280 §3.2
+//! name collision rather than half of a rollover, and it exists to show what
+//! happens to the expired root's defect when some other anchor of the same
+//! name fails for a more specific reason.
+//!
 //! `root-old` (2020-01-01 .. 2025-01-01) and `root-new`
 //! (2026-01-01 .. 2036-01-01) deliberately share the subject DN
 //! `CN=PKIX anchor validity CA` while holding different keys. That is a root
@@ -239,4 +245,95 @@ fn a_rollover_pair_straddling_the_clock_is_reported_as_expired_in_either_order()
             "the pair straddles the clock, so the expired half must be named, got: {result:?}"
         );
     }
+}
+
+/// The third root really is a distinct CA under the same name.
+///
+/// The premise guard for the test below. If it shared a key with either
+/// half of the rollover pair, or differed in DN, the scenario would not be
+/// a name collision and the behaviour under test would not arise.
+#[test]
+fn a_third_root_shares_the_dn_with_a_third_key() {
+    let old = anchor("root-old.der");
+    let new = anchor("root-new.der");
+    let unrelated = anchor("root-unrelated.der");
+
+    assert_eq!(
+        unrelated.subject, old.subject,
+        "the collision root must share the rollover pair's DN"
+    );
+    assert_ne!(
+        unrelated.subject_public_key_info, old.subject_public_key_info,
+        "and hold a key of its own"
+    );
+    assert_ne!(
+        unrelated.subject_public_key_info, new.subject_public_key_info,
+        "distinct from the live root's too"
+    );
+    assert_eq!(
+        unrelated.validity_unix,
+        (1_767_225_600, 2_082_758_400),
+        "root-unrelated is live at the 2027 clock, so it is reached rather \
+         than skipped"
+    );
+}
+
+/// An expired anchor's defect is not reported when another anchor of the
+/// same name fails for a more specific reason.
+///
+/// `validate_path` upgrades `NoTrustedPath` to `TrustAnchorRejected` only
+/// when no candidate produced a more specific error -- the
+/// `matches!(last_err, Error::NoTrustedPath)` guard. So with an expired
+/// root beside an unrelated root of the same name, the signature failure
+/// wins and nothing mentions the expired one.
+///
+/// Specific-error-wins is the right precedence: a caller told "this
+/// anchor's key did not sign your certificate" learns more than one told
+/// "one of your roots is expired" when the expired root was never going to
+/// be the issuer anyway. The point of pinning it is that it is a real
+/// consequence, documented on `Error::TrustAnchorRejected`, and silent --
+/// the expired root is genuinely invisible in this answer.
+///
+/// The contrast is asserted in the same test rather than left to the
+/// reader: the identical expired anchor, alone, does report `Expired`. So
+/// what changes the answer is the company it keeps, not the anchor.
+///
+/// Both orders, because the guard depends on which errors have been seen
+/// and a reader should not have to work out whether ordering matters.
+#[test]
+fn an_expired_anchor_is_not_reported_when_another_anchor_fails_more_specifically() {
+    let policy = ValidationPolicy::new(NOW_2027);
+
+    for anchors in [
+        [anchor("root-old.der"), anchor("root-unrelated.der")],
+        [anchor("root-unrelated.der"), anchor("root-old.der")],
+    ] {
+        let result =
+            pkix_path::validate_path(&[fixture("leaf.der")], &anchors, &policy, &DefaultVerifier);
+        assert_eq!(
+            result.as_ref().err(),
+            Some(&Error::SignatureInvalid { index: 0 }),
+            "the signature failure is more specific than the expiry and wins, \
+             got: {result:?}"
+        );
+        assert!(
+            !matches!(result, Err(Error::TrustAnchorRejected { .. })),
+            "the expired root is not named when another anchor fails specifically"
+        );
+    }
+
+    // Same expired anchor, same clock, same leaf -- alone.
+    let alone = pkix_path::validate_path(
+        &[fixture("leaf.der")],
+        &[anchor("root-old.der")],
+        &policy,
+        &DefaultVerifier,
+    );
+    assert_eq!(
+        alone.as_ref().err(),
+        Some(&Error::TrustAnchorRejected {
+            defect: AnchorDefect::Expired,
+        }),
+        "with nothing more specific to report, the expiry is the answer"
+    );
 }

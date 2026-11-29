@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Fixtures for the trust anchor validity window check in `validate_path`.
 #
-# Two self-signed CAs share the subject DN `CN=PKIX anchor validity CA` and
-# hold different keys: the shape a CA presents to the world during a root key
-# rollover, when the old and the new root sit side by side in a trust store.
+# Three self-signed CAs share the subject DN `CN=PKIX anchor validity CA` and
+# hold different keys. Two of them are the shape a CA presents to the world
+# during a root key rollover, when the old and the new root sit side by side
+# in a trust store. The third is an RFC 5280 §3.2 name collision: an
+# unrelated CA that happens to have chosen the same name, which is what makes
+# "pick the anchor by name" insufficient.
 # RFC 5280 §6.1 never examines the anchor, so an expired root there is nobody's
 # error to report; pkix-path reports it, and must still let the live root of
 # the same name match. That is what these fixtures exercise.
@@ -14,9 +17,11 @@
 # pin clocks on both sides of each window, and a notBefore of "whenever this
 # was last run" would break them in a later year.
 #
-#   root-old.der  2020-01-01 .. 2025-01-01  expired at the 2027 test clock
-#   root-new.der  2026-01-01 .. 2036-01-01  live at the 2027 test clock
-#   leaf.der      2026-01-01 .. 2036-01-01  issued by root-new
+#   root-old.der        2020-01-01 .. 2025-01-01  expired at the 2027 clock
+#   root-new.der        2026-01-01 .. 2036-01-01  live at the 2027 clock
+#   root-unrelated.der  2026-01-01 .. 2036-01-01  live, same DN, signed
+#                                                 nothing in this directory
+#   leaf.der            2026-01-01 .. 2036-01-01  issued by root-new
 #
 # Requires nothing but openssl 3.x and bash. DER only.
 set -euo pipefail
@@ -86,6 +91,21 @@ openssl ca -batch -config "$WORK/ca.cnf" -selfsign -keyfile "$WORK/new.key" \
   -out "$WORK/new.pem" >/dev/null 2>&1
 openssl x509 -in "$WORK/new.pem" -out root-new.der -outform DER
 
+# The name collision. Same DN again, a third key, and a window that is open
+# at the test clock -- so `validate_path` reaches it, tries the leaf's
+# signature against its key, and fails. That failure is more specific than
+# `NoTrustedPath`, which is what makes an expired root sitting beside it go
+# unreported: see
+# `an_expired_anchor_is_not_reported_when_another_anchor_fails_more_specifically`.
+openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/unrelated.key"
+openssl req -new -key "$WORK/unrelated.key" -config "$WORK/ca.cnf" \
+  -out "$WORK/unrelated.csr"
+openssl ca -batch -config "$WORK/ca.cnf" -selfsign -keyfile "$WORK/unrelated.key" \
+  -in "$WORK/unrelated.csr" -extensions ca_ext \
+  -startdate 20260101000000Z -enddate 20360101000000Z \
+  -out "$WORK/unrelated.pem" >/dev/null 2>&1
+openssl x509 -in "$WORK/unrelated.pem" -out root-unrelated.der -outform DER
+
 # The leaf, issued by the live root: `openssl ca` reads the issuer from the
 # `certificate`/`private_key` pair in CA_default, so put root-new there.
 cp "$WORK/new.pem" "$WORK/ca.pem"
@@ -106,7 +126,7 @@ openssl ca -batch -config "$WORK/ca.cnf" -in "$WORK/leaf.csr" \
   -out "$WORK/leaf.pem" >/dev/null 2>&1
 openssl x509 -in "$WORK/leaf.pem" -out leaf.der -outform DER
 
-for f in root-old.der root-new.der leaf.der; do
+for f in root-old.der root-new.der root-unrelated.der leaf.der; do
   echo "== $f"
   openssl x509 -in "$f" -inform DER -noout -subject -issuer -dates | sed 's/^/  /'
   echo -n "  pubkey sha256: "
