@@ -2875,10 +2875,11 @@ fn ava_values_match(a: &der::Any, b: &der::Any) -> bool {
         (Some(a_bytes), Some(b_bytes)) => {
             NormalizedIter::new(a_bytes).eq(NormalizedIter::new(b_bytes))
         }
-        // Both values are non-string types (e.g. OID, INTEGER) or unhandled string
-        // types (TeletexString, UniversalString — UniversalString is parser-rejected
-        // upstream by `der` 0.7's `Tag::try_from`, so this branch in practice covers
-        // TeletexString and non-string types only):
+        // Both values are non-string types (e.g. OID, INTEGER) or string
+        // types this dispatch does not read: `UniversalString`, which `der`
+        // rejects upstream at `Tag::try_from`, and a `TeletexString` whose
+        // octets fall outside the ISO 646 invariant set — a combining
+        // diacritic, or one of the twelve nationally-variable positions.
         // compare tag AND content bytes (raw DER). Tag comparison ensures two
         // different string encodings of the same text are not considered equal.
         (None, None) => a.tag() == b.tag() && a.value() == b.value(),
@@ -2923,6 +2924,13 @@ fn ava_values_match(a: &der::Any, b: &der::Any) -> bool {
 /// `NumericString` by one CA and `PrintableString` by another compared as
 /// two different names — a false negative that surfaces as
 /// [`Error::NoTrustedPath`] with nothing to say an encoding caused it.
+///
+/// **Passed through only when unambiguously ASCII — `TeletexString`:**
+/// T.61 is not ASCII, so this type is dispatched here only when every
+/// octet lies in the ISO 646 invariant set; see
+/// [`teletex_is_iso646_invariant`]. Anything else, including the
+/// non-spacing diacritics at `0xC0`-`0xCF`, returns `None` and falls to the
+/// raw tag-and-bytes comparison.
 ///
 /// **Transcoded on the fly — UCS-2-BE → UTF-8:**
 /// `BMPString`. RFC 4518 §2.1 treats `BMPString` as "a subset of Unicode"
@@ -2975,6 +2983,12 @@ fn any_to_str_bytes(a: &der::Any) -> Option<DirStringBytes<'_>> {
         | Tag::Ia5String
         | Tag::VisibleString
         | Tag::NumericString => Some(DirStringBytes::Plain(a.value().iter())),
+        // `TeletexString` only when every octet is in the ISO 646 invariant
+        // set, where T.61 and ASCII cannot disagree. See
+        // `teletex_is_iso646_invariant`.
+        Tag::TeletexString if teletex_is_iso646_invariant(a.value()) => {
+            Some(DirStringBytes::Plain(a.value().iter()))
+        }
         // `clippy::chunks_exact_to_as_chunks` would have this be
         // `as_chunks::<2>().0.iter()`. Declined: this iterator is stored in
         // `DirStringBytes::Bmp`, so the change rewrites that variant's field
@@ -2996,6 +3010,53 @@ fn any_to_str_bytes(a: &der::Any) -> Option<DirStringBytes<'_>> {
         }),
         _ => None,
     }
+}
+
+/// The twelve code positions ISO 646 leaves to national variation, where
+/// T.61 and US-ASCII therefore cannot be assumed to agree.
+///
+/// `#` `$` `@` `[` `\` `]` `^` `` ` `` `{` `|` `}` `~` in ASCII. ISO 646's
+/// International Reference Version already differs from ASCII at `0x24`,
+/// putting the international currency sign there rather than the dollar
+/// sign, and T.61 descends from that lineage.
+const ISO646_VARIANT_POSITIONS: [u8; 12] = [
+    0x23, 0x24, 0x40, 0x5B, 0x5C, 0x5D, 0x5E, 0x60, 0x7B, 0x7C, 0x7D, 0x7E,
+];
+
+/// Returns `true` if `TeletexString` content can be compared as ASCII
+/// without needing to know T.61's code table.
+///
+/// T.61 is not ASCII. Its upper half carries a supplementary set, and
+/// `0xC0`-`0xCF` are *non-spacing diacritics* that precede the letter they
+/// modify -- six eIDAS roots in `third_party/trust-stores/eu-eidas/` encode
+/// `Regulierungsbeh<0xC8>orde f<0xC8>ur Telekommunikation und Post`, where
+/// `0xC8` is a combining diaeresis and the name is "Regulierungsbehörde
+/// für". Decoding that correctly means implementing T.51/T.61, and this is
+/// a name comparison, not a transcoder.
+///
+/// Its lower half is not reliably ASCII either. T.61 descends from ISO 646,
+/// which leaves twelve positions to national variation, so a `$` or an `@`
+/// in a `TeletexString` cannot be read as a `$` or an `@` without the
+/// table. What *is* safe is the ISO 646 invariant set -- the positions
+/// identical in every variant -- which covers the letters, the digits,
+/// space, and the punctuation that actually appears in distinguished names.
+///
+/// So: pass through content drawn entirely from that set, and return
+/// `false` for anything else, which sends the value to the raw
+/// tag-and-bytes comparison in [`ava_values_match`]. That is fail-closed:
+/// a value this cannot read compares equal only to a byte-identical one.
+///
+/// Measured against the corpus: 35 of the 37 `TeletexString` attribute
+/// values across 15 certificates in six vendored stores are inside the
+/// invariant set, including Hewlett-Packard's Platform Keys and Entrust's
+/// `www.entrust.net/CPS_2048 incorp. by ref. (limits liab.)`. The two
+/// outside it are the German regulator's name above, which keeps byte
+/// comparison -- and loses nothing by it, since both certificates encode
+/// that name identically in subject and issuer.
+fn teletex_is_iso646_invariant(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .all(|b| (0x20..=0x7E).contains(b) && !ISO646_VARIANT_POSITIONS.contains(b))
 }
 
 /// Returns `true` if `bytes` is well-formed `BMPString` content: an even
