@@ -2,13 +2,16 @@
   "id": "PKIX-2mof.6",
   "title": "pkix-truststore does not re-export the error type of a public field",
   "description": "RejectedAnchor::source is a public field of type pkix_path::Error, but pkix-truststore re-exports only DerError, IoFailure and TrustAnchor. A caller inspecting why a root was refused cannot match on AnchorDefect without adding a direct dependency on pkix-path and keeping its version in step.\n\nEither re-export the error and AnchorDefect alongside TrustAnchor, or stop exposing the upstream type in the field.",
-  "status": "open",
+  "notes": "Done. pkix-truststore/src/lib.rs:215 re-exports the types a caller needs to inspect a public field without naming pkix-path as a dependency: `pub use pkix_path::{AnchorDefect, DerError, Error as AnchorError, TrustAnchor};`. Verified present. RejectedAnchor.source is a pkix_path::Error, reachable as pkix_truststore::AnchorError, and tests/vendored_stores.rs matches on it through that re-export, which is the use case this bead described.",
+  "status": "closed",
   "priority": 2,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-11-28T17:14:27.584095444Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-11-28T17:14:27.584095444Z",
+  "updated_at": "2026-11-29T01:24:38.270935741Z",
+  "closed_at": "2026-11-29T01:24:38.270935741Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-2mof.6",
