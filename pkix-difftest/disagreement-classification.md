@@ -5,7 +5,7 @@ not edit. PKIX-hbzo.2 was filed because an attribution in
 `baseline-limbo-analysis.md` was unverified at this scale; the
 counts here come from the baseline and the certificates.
 
-**41 entries disagree with the corpus's own expected result.**
+**35 entries disagree with the corpus's own expected result.**
 
 ## Who dissents
 
@@ -13,7 +13,7 @@ Derived from the verdicts, never the reason strings: those move
 with OpenSSL and pyca releases, which is why `ci-diff-baseline.sh`
 strips them.
 
-- `uncorroborated` — 41
+- `uncorroborated` — 35
 
 `uncorroborated` is the whole set, and that is a property of the
 harness rather than of these chains: OpenSSL and pyca abstain on
@@ -33,12 +33,6 @@ is about profile strictness rather than path validation.
 
 | entry | corpus | pkix-path | ossl | strict | class |
 |---|---|---|---|---|---|
-| `bettertls::pathbuilding::tc12` | failure | pass | pass | fail | corpus-expectation |
-| `bettertls::pathbuilding::tc38` | failure | pass | pass | fail | corpus-expectation |
-| `bettertls::pathbuilding::tc44` | failure | pass | fail | fail | bug |
-| `bettertls::pathbuilding::tc5` | failure | pass | pass | fail | corpus-expectation |
-| `bettertls::pathbuilding::tc71` | failure | pass | fail | fail | bug |
-| `bettertls::pathbuilding::tc77` | failure | pass | fail | fail | bug |
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
@@ -76,15 +70,13 @@ is about profile strictness rather than path validation.
 | `webpki::san::san-critical-with-nonempty-subject` | failure | pass | pass | pass | scope |
 
 **Permissive OpenSSL reaches the same verdict as `pkix-path` on
-34 of 41.** Two independent implementations
+31 of 35.** Two independent implementations
 accepting what the corpus expects to fail is the strongest evidence
 available here that the entry is about which rules a path validator
 owns, not about getting path validation wrong.
 
 ## The classification
 
-- **bug** — 3
-- **corpus-expectation** — 3
 - **harness** — 3
 - **scope** — 32
 
@@ -168,26 +160,16 @@ The only entry in the whole set where `pkix-path` is *stricter* than the corpus.
 
 - `rfc5280::nc::nc-forbids-same-chain-ica`
 
-### corpus-expectation: a BetterTLS expectation neither implementation reproduces
-
-Three `bettertls::pathbuilding` testcases expecting FAILURE that both `pkix-path` and permissive OpenSSL accept. `tc5` was read cert by cert: a leaf with CA:FALSE, `keyUsage` digitalSignature and `SAN: DNS:localhost`; an intermediate with CA:TRUE and `keyUsage` certSign; a self-signed root; all three inside their validity window at the pinned validation time; the verified name `localhost` matching the SAN exactly; no name constraints and no pathLenConstraint anywhere. There is nothing in the chain for RFC 5280 6.1 to reject, and the corpus's own description is only "Testcase 5 from the BetterTLS pathbuilding suite", which cites no rule. BetterTLS's suite works by offering a *set* of certificates and asking whether a path can be built; an expectation of FAILURE depends on which certificates are reachable. The likeliest reading is that flattening that graph into one positional chain did not preserve the expectation. That is a reading, not a finding -- which is why the class is `corpus-expectation` and not `scope`: no choice was made here, and nobody has established that the corpus is wrong.
-
-- `bettertls::pathbuilding::tc12`
-- `bettertls::pathbuilding::tc38`
-- `bettertls::pathbuilding::tc5`
-
-### bug: an emailProtection-only CA can issue a TLS server certificate
-
-BetterTLS states the intended rejection reason in its own metadata -- `requiredFeatures` `["BRANCHING", "INVALID_REASON_BAD_EKU"]`, `expected` `REJECT` -- and limbo copies it faithfully (`limbo/testcases/bettertls.py` maps `expected == "REJECT"` to `fails()`). Checked rather than taken on trust: enumerating every complete path to the trusted root in all three, with real signature verification, and reading the EKU of each CA along it gives 1, 5 and 5 paths respectively and **not one of the eleven** is free of an `emailProtection`-only CA. So there is no acceptable path for a TLS server certificate in any of them and the corpus is right. tc44 is the minimal case. Two certificates share the subject `CN=ICA` *and* the same key -- genuine cross-certification, not a name collision -- one issued by an untrusted `Root1`, the other by the trusted root. The path through the trusted root is cryptographically valid, and that certificate's EKU is `emailProtection`. `openssl verify -purpose sslserver` rejects it at depth 1 with "unsuitable certificate purpose"; permissive OpenSSL fails these for an unrelated reason, because it picks the cross-signed sibling and declines to backtrack, which is why these three were the ones where it did not corroborate `pkix-path`. `required_leaf_eku` exists and pkix-profiles sets it -- WebPKI gets `serverAuth` -- but it is leaf-only, and the leaf's EKU is correct in all three. RFC 5280 §6.1.4 constrains an issuing certificate by basicConstraints, keyUsage, pathLenConstraint, name constraints and policies; EKU is not among them, and nothing else in the workspace constrains a CA's EKU either. Classified `bug` rather than `scope` because `scope` would be a claim that someone else here does it, and nobody does; and rather than `unimplemented`, which requires the stance to be on record in the crate's documentation and there is no such stance. §6.1 genuinely has no EKU step -- the nesting rule is the WebPKI profile's -- but the consequence is cross-purpose CA confusion, which is what EKU on a CA exists to prevent. Filed as PKIX-etms.
-
-- `bettertls::pathbuilding::tc44`
-- `bettertls::pathbuilding::tc71`
-- `bettertls::pathbuilding::tc77`
-
 ## Fixed, and no longer disagreeing
 
-1 entry classified `bug` here has since been fixed. Recorded because a file that only shows the current set cannot show that the exercise found anything.
+7 entry classified `bug` here has since been fixed. Recorded because a file that only shows the current set cannot show that the exercise found anything.
 
+- `bettertls::pathbuilding::tc12` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
+- `bettertls::pathbuilding::tc38` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
+- `bettertls::pathbuilding::tc44` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
+- `bettertls::pathbuilding::tc5` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
+- `bettertls::pathbuilding::tc71` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
+- `bettertls::pathbuilding::tc77` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
 - `rfc5280::ca-empty-subject` — RFC 5280 4.1.2.6: a CA:TRUE certificate with an empty subject SEQUENCE was accepted as an issuer and as a trust anchor. Permissive OpenSSL rejected it. Fixed in PKIX-5wak, which also removed a name-chaining bypass found while fixing it: `check_issuer_linkage` used to skip the 6.1.3(a)(4) DN comparison entirely when the working issuer had an empty subject and a critical SAN, so a leaf naming any issuer at all validated under an unnamed CA.
 
 ## The CN-as-dNSName attribution, withdrawn

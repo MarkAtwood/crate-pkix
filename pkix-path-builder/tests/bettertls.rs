@@ -14,6 +14,24 @@
 //! and asserts the result matches `baseline-pkix-path.json` at the fixture
 //! root.
 //!
+//! # tc57, and why its baseline entry says `validation_failed`
+//!
+//! tc57 is the one fixture here that BetterTLS expects to *succeed*, and
+//! the baseline records `build_path` failing it. That is the single-shot
+//! weakness being characterized, not a loss of capability:
+//! `ValidationPolicy::enforce_ca_eku` (PKIX-etms) made EKU nesting a
+//! validation rule, and tc57's graph has six paths to the trusted root of
+//! which exactly one avoids an `emailProtection`-only CA. `build_path`
+//! returns the first topologically valid candidate and does not retry, so
+//! it can return one of the five blocked paths;
+//! [`pkix_path_builder::build_first_valid_path`] iterates candidates and
+//! still accepts tc57, which is what the x509-limbo run exercises and why
+//! tc57 is not a ground-truth disagreement there.
+//!
+//! The six testcases that EKU nesting newly rejects -- tc5, tc12, tc38,
+//! tc44, tc71 and tc77 -- all expect REJECT and all left the limbo
+//! disagreement set.
+//!
 //! # Why characterization, not pass/fail
 //!
 //! Per PKIX-lwr9.1 acceptance criteria, the harness is a *baseline* for

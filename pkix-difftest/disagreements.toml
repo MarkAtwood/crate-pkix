@@ -94,16 +94,23 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,731 chains, 41 ground-truth disagreements, all 41
+# x509-limbo Tier-2, 9,731 chains, 35 ground-truth disagreements, all 35
 # classified in classify-disagreements.py, where each rationale sits next
 # to the group it justifies. The budget is zero and must stay there: a
 # new disagreement now fails this gate until someone says what it is.
 #
-# It was 42. The one entry classified `bug` -- rfc5280::ca-empty-subject,
-# a CA:TRUE certificate with an empty subject accepted as an issuer,
-# against RFC 5280 4.1.2.6 -- was fixed in PKIX-5wak and left the set.
-# classify-disagreements.py keeps it under "Fixed", because a ledger that
-# only ever shows the current set cannot show the exercise found anything.
+# 32 are scope -- rules this workspace leaves to pkix-lint and
+# pkix-lint-cabf -- and 3 are the harness's own configuration. Nothing is
+# outstanding against pkix-path.
+#
+# It was 42, and the seven that left were the whole return on the
+# exercise: rfc5280::ca-empty-subject, a CA:TRUE certificate with an
+# empty subject accepted as an issuer (PKIX-5wak), and the six
+# bettertls::pathbuilding entries where an emailProtection-only CA could
+# issue a TLS server certificate (PKIX-etms).
+# classify-disagreements.py keeps all seven under "Fixed", because a
+# ledger that only ever shows the current set cannot show the exercise
+# found anything.
 #
 # No rule applies here, and that is deliberate. Every entry's dissent
 # shape is `uncorroborated`: OpenSSL and pyca abstain on any chain that
@@ -130,10 +137,14 @@ unexamined_budget = 0
 
 # The last three to be read were bettertls::pathbuilding tc44, tc71 and
 # tc77 (PKIX-mv0e), the only entries where permissive OpenSSL disagreed
-# with pkix-path rather than corroborating it. They turned out to be the
-# second defect this exercise found: every path to the trusted root in
-# all three runs through an emailProtection-only CA, and nothing here
-# constrains a CA's EKU. PKIX-etms.
+# with pkix-path rather than corroborating it. Fixing what they exposed
+# took tc5, tc12 and tc38 with it -- three entries classified
+# `corpus-expectation` here on the reasoning that nothing in their
+# certificates violates RFC 5280 6.1. That was true and beside the
+# point: the corpus was not claiming a 6.1 violation, and BetterTLS's own
+# requiredFeatures said INVALID_REASON_BAD_EKU for all six. The lesson is
+# in classify-disagreements.py's _EKU note rather than only in the git
+# history, because a reader of this file is the one who would repeat it.
 
 # ---------------------------------------------------------------------------
 

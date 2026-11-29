@@ -261,7 +261,7 @@ The current state:
 | corpus | disagreements | classified | unexamined |
 |---|---:|---:|---:|
 | `pkits` | 1 | 1 | 0 |
-| `limbo` | 41 | 41 | 0 |
+| `limbo` | 35 | 35 | 0 |
 | `ct-tier3` | 0 | — | 0 |
 | `ct-tier3-allfeatures` | 0 | — | 0 |
 
@@ -292,8 +292,8 @@ Once `pkix-path` itself checked the stated identity, the whole
 703-chain `bettertls::nameconstraints` family left the disagreement set,
 because `pkix-path` now rejects those chains. That family was the
 dominant signal, and `baseline-limbo-analysis.md` had attributed it to a
-documented name-constraints policy choice. 2,902 became 42, and then 41
-once the one entry classified `bug` was fixed.
+documented name-constraints policy choice. 2,902 became 42, and then 35
+as the defects it exposed were fixed.
 
 Two lessons are baked into the current design:
 
@@ -312,10 +312,11 @@ Two lessons are baked into the current design:
   classifications rest on. Wiring the abstaining oracles properly is
   PKIX-rnsv.
 
-The exercise returned **two** defects out of the 41, which is worth
-stating plainly in both directions — 32 of the 41 are rules this
-workspace deliberately leaves to `pkix-lint` and `pkix-lint-cabf`, and
-reading past those is what the other two cost:
+The exercise returned **two** defects, worth stating in both directions —
+32 of the remaining 35 are rules this workspace deliberately leaves to
+`pkix-lint` and `pkix-lint-cabf`, and the other 3 are the harness's own
+configuration. Reading past those is what the two defects cost, and
+between them they took **seven** entries out of the set:
 
 - `rfc5280::ca-empty-subject` — a CA:TRUE certificate with an empty
   subject accepted as an issuer and as a trust anchor, against RFC 5280
@@ -325,12 +326,21 @@ reading past those is what the other two cost:
   critical SAN, so a leaf naming *any* issuer validated under an unnamed
   CA.
 - `bettertls::pathbuilding` tc44, tc71 and tc77 — an
-  `emailProtection`-only CA can issue a TLS server certificate, because
-  `required_leaf_eku` is leaf-only and nothing constrains a CA's EKU.
-  Open as PKIX-etms.
+  `emailProtection`-only CA could issue a TLS server certificate, because
+  `required_leaf_eku` is leaf-only and nothing constrained a CA's EKU.
+  Fixed in PKIX-etms by `ValidationPolicy::enforce_ca_eku`, which also
+  took tc5, tc12 and tc38 with it.
 
-Both were in the minority where permissive OpenSSL did *not* corroborate
-`pkix-path`, which is the column that earned its keep.
+Those last three had been classified `corpus-expectation` here, on the
+reasoning that nothing in their certificates violates RFC 5280 §6.1 —
+true, and beside the point, because the corpus was not claiming a §6.1
+violation. BetterTLS states the reason in its own metadata, one file away
+in the vendored corpus, as `requiredFeatures:
+["INVALID_REASON_BAD_EKU"]`. Both defects were in the minority where
+permissive OpenSSL did *not* corroborate `pkix-path`, which is the column
+that earned its keep; the misclassification was in reading that column's
+strict half as generic profile strictness instead of looking up what the
+corpus actually asserted.
 
 
 ## Tier-2: x509-limbo corpus

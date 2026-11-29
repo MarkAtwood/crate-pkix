@@ -582,6 +582,15 @@ pub enum Error {
     NoTrustedPath,
     /// Path length exceeds [`ValidationPolicy::max_path_len`].
     PathTooLong,
+    /// A CA in the path has an `ExtendedKeyUsage` that does not permit
+    /// what is being asked of the chain below it. See
+    /// [`ValidationPolicy::enforce_ca_eku`].
+    EkuNotPermittedByIssuer {
+        /// Position of the CA whose `ExtendedKeyUsage` excludes it. This
+        /// is the certificate that narrowed the permitted set to the
+        /// point of failure, not the leaf that asked.
+        index: usize,
+    },
     /// A certificate that issues another in the path is a CA whose
     /// subject names nothing, against RFC 5280 §4.1.2.6.
     ///
@@ -803,6 +812,12 @@ impl core::fmt::Display for Error {
             }
             Self::NoTrustedPath => write!(f, "no path to a trusted anchor"),
             Self::PathTooLong => write!(f, "path length exceeds maximum"),
+            Self::EkuNotPermittedByIssuer { index } => {
+                write!(
+                    f,
+                    "ExtendedKeyUsage of the CA at index {index} does not permit this use"
+                )
+            }
             Self::CaEmptySubject { index } => {
                 write!(f, "CA certificate at index {index} has an empty subject")
             }
@@ -879,6 +894,7 @@ impl core::error::Error for Error {
             | Self::PathTooLong
             | Self::NotCA { .. }
             | Self::CaEmptySubject { .. }
+            | Self::EkuNotPermittedByIssuer { .. }
             | Self::KeyUsageMissing { .. }
             | Self::CrlSignMissing { .. }
             | Self::UnhandledCriticalExtension { .. }
@@ -1099,6 +1115,27 @@ pub struct TrustAnchor {
     /// checked when the anchor is built instead, since they do not
     /// depend on the clock.
     pub validity_unix: (u64, u64),
+
+    /// `ExtendedKeyUsage` from the trust anchor certificate, if present.
+    ///
+    /// Retained for the same reason as [`name_constraints`]: RFC 5280
+    /// §6.1 never examines the anchor, so a root restricted to one
+    /// purpose would otherwise constrain nothing below it. 245 of the
+    /// 2,872 CA certificates in `third_party/trust-stores` carry an EKU,
+    /// and some of those are roots.
+    ///
+    /// When set, [`validate_path`] seeds the permitted-purpose set from it
+    /// before walking the chain, so the anchor narrows exactly as an
+    /// intermediate would. See [`ValidationPolicy::enforce_ca_eku`].
+    ///
+    /// Populated automatically by [`from_cert`]; `None` for
+    /// programmatically constructed anchors, which have no certificate to
+    /// read and so state no restriction.
+    ///
+    /// [`name_constraints`]: Self::name_constraints
+    /// [`from_cert`]: Self::from_cert
+    #[cfg_attr(feature = "serde", serde(with = "crate::serde_der::option_vec"))]
+    pub extended_key_usage: Option<Vec<der::asn1::ObjectIdentifier>>,
 }
 
 impl TrustAnchor {
@@ -1116,6 +1153,7 @@ impl TrustAnchor {
             // built from a certificate carries that certificate's.
             validity_unix: (0, u64::MAX),
             name_constraints: None,
+            extended_key_usage: None,
         }
     }
 
@@ -1280,6 +1318,14 @@ impl TrustAnchor {
             });
         }
         let v = cert.tbs_certificate().validity();
+        let extended_key_usage = try_find_cert_ext::<x509_cert::ext::pkix::ExtendedKeyUsage>(
+            cert,
+            OID_EXTENDED_KEY_USAGE,
+        )
+        .map_err(|_| Error::TrustAnchorRejected {
+            defect: AnchorDefect::MalformedExtension,
+        })?
+        .map(|eku| eku.0);
         Ok(Self {
             subject: cert.tbs_certificate().subject().clone(),
             subject_public_key_info: cert.tbs_certificate().subject_public_key_info().clone(),
@@ -1288,6 +1334,7 @@ impl TrustAnchor {
                 time_to_unix_secs(&v.not_before),
                 time_to_unix_secs(&v.not_after),
             ),
+            extended_key_usage,
         })
     }
 }
@@ -1584,6 +1631,68 @@ pub struct ValidationPolicy {
     /// only mandates the check when the extension is present.
     pub enforce_key_usage: bool,
 
+    /// Whether a CA's `ExtendedKeyUsage` constrains what it may issue.
+    /// Default: `true`.
+    ///
+    /// RFC 5280 §6.1 has no EKU step, and §4.2.1.12 says only that the
+    /// extension "will appear only in end entity certificates" "in
+    /// general". EKU nesting is therefore not an RFC 5280 path validation
+    /// rule; it is the WebPKI profile's, and it is what every other
+    /// verifier does — rustls-webpki enforces it, OpenSSL enforces it
+    /// under `-purpose`, browsers enforce it.
+    ///
+    /// It is on by default because without it a CA restricted to one
+    /// purpose can issue for another, which is the cross-purpose
+    /// confusion EKU on a CA exists to prevent. The check is chain
+    /// self-consistency rather than caller policy: a leaf claiming a
+    /// purpose its own issuer forbids is contradictory whatever the
+    /// caller asked about, so it does not depend on
+    /// [`required_leaf_eku`][Self::required_leaf_eku] being set.
+    ///
+    /// What it does:
+    ///
+    /// * A CA with no `ExtendedKeyUsage` extension constrains nothing.
+    ///   This is the common case and stays free.
+    /// * A CA whose EKU contains `anyExtendedKeyUsage` constrains
+    ///   nothing.
+    /// * Otherwise the permitted set narrows by intersection down the
+    ///   chain. Two CAs with disjoint EKUs leave nothing issuable and the
+    ///   path is refused.
+    /// * A leaf carrying an EKU must share at least one purpose with the
+    ///   permitted set. *Intersection*, not containment: a leaf listing
+    ///   `serverAuth` and `clientAuth` under a `serverAuth`-only
+    ///   intermediate is accepted, because the unusable extra claim is
+    ///   not a reason to refuse a chain that works for what it is being
+    ///   used for. That pattern is common in the real WebPKI.
+    /// * A leaf with no EKU is not refused by this check — it claims no
+    ///   purpose to contradict. `required_leaf_eku` is what rejects such
+    ///   a leaf where a purpose is demanded, and it is additionally
+    ///   checked against the permitted set.
+    ///
+    /// Turn it off for a PKI that puts EKUs on CA certificates
+    /// decoratively rather than restrictively.
+    ///
+    /// # Known tension: delegated OCSP responders
+    ///
+    /// RFC 6960 §4.2.2.2 has a CA designate a responder by issuing it a
+    /// certificate carrying `id-kp-OCSPSigning`. It does not require the
+    /// CA itself to carry that purpose — so a CA restricted to
+    /// `serverAuth`, which is what the CA/B Forum requires of a TLS
+    /// subordinate, cannot designate a responder without failing this
+    /// check. Other implementations carve `id-kp-OCSPSigning` out of
+    /// nesting for exactly this reason.
+    ///
+    /// No carve-out is made here, because nothing in this workspace needs
+    /// one: `pkix_revocation`'s OCSP code establishes a CA-designated
+    /// responder by checking the responder certificate's own EKU and its
+    /// issuance by the subject's CA, and never validates the responder as
+    /// a path through this function. A caller who *does* validate a
+    /// delegated responder certificate as a path under an EKU-restricted
+    /// CA will see [`Error::EkuNotPermittedByIssuer`], and wants this flag
+    /// off for that call. Said here rather than carved out silently, so
+    /// the choice is visible to whoever hits it.
+    pub enforce_ca_eku: bool,
+
     /// Require `cRLSign` in `KeyUsage` on every intermediate CA. Default: `false`.
     ///
     /// When `true`, an intermediate certificate whose `KeyUsage` extension is
@@ -1738,6 +1847,7 @@ impl ValidationPolicy {
             max_path_len: 10,
             current_time_unix: now_unix,
             enforce_key_usage: true,
+            enforce_ca_eku: true,
             require_crl_sign_on_cas: false,
             initial_explicit_policy: false,
             initial_any_policy_inhibit: false,
@@ -2428,6 +2538,18 @@ pub(crate) const OID_ANY_POLICY: der::asn1::ObjectIdentifier =
 /// Used when enforcing RFC 5280 §4.2.1.10 rfc822Name constraints against DN attributes.
 const OID_EMAIL_ADDRESS: der::asn1::ObjectIdentifier =
     der::asn1::ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.1");
+
+/// `anyExtendedKeyUsage`, RFC 5280 §4.2.1.12.
+///
+/// In a CA certificate this means "no restriction", which is how
+/// [`ValidationPolicy::enforce_ca_eku`] reads it. On a *leaf* it does
+/// **not** satisfy a specific [`ValidationPolicy::required_leaf_eku`]
+/// requirement, and the two rules are deliberately different: a CA using
+/// it is declining to constrain its subtree, while a leaf using it is
+/// claiming every purpose at once, which is not evidence of the one
+/// purpose a caller asked about.
+const OID_ANY_EXTENDED_KEY_USAGE: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("2.5.29.37.0");
 
 /// OIDs of extensions that this implementation handles; all others, if critical, cause rejection.
 ///
@@ -5226,6 +5348,31 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         policy_tree: Some(policy_graph::PolicyGraph::new()),
     };
 
+    // The EKU purposes still issuable at this point in the walk, and the
+    // index of the CA that last narrowed them. `None` means unconstrained:
+    // no CA so far has restricted anything. See
+    // `ValidationPolicy::enforce_ca_eku`. Kept local rather than put in
+    // `WorkingState`, which holds RFC 5280 §6.1.2 state, because §6.1.2
+    // has no EKU variable -- this is the WebPKI profile's rule riding
+    // along the same walk.
+    //
+    // Seeded from the anchor, which is why `TrustAnchor` carries its
+    // certificate's EKU at all: the anchor is not in `chain`, so a
+    // purpose-restricted root would otherwise restrict nothing. Its index
+    // is reported as `chain.len()`, one past the last certificate, since
+    // it has no position in the chain itself.
+    let mut permitted_ekus: Option<(Vec<der::asn1::ObjectIdentifier>, usize)> = anchor
+        .extended_key_usage
+        .as_ref()
+        .filter(|_| policy.enforce_ca_eku)
+        .filter(|ekus| !ekus.contains(&OID_ANY_EXTENDED_KEY_USAGE))
+        .map(|ekus| (ekus.clone(), chain.len()));
+    if let Some((ekus, index)) = &permitted_ekus {
+        if ekus.is_empty() {
+            return Err(Error::EkuNotPermittedByIssuer { index: *index });
+        }
+    }
+
     for i in (0..chain.len()).rev() {
         // One binding for the parsed certificate, which is what every step
         // below wants, and one for the path element, which additionally
@@ -5364,6 +5511,33 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
             }
         }
 
+        // (e2a) The leaf against what the CAs above it permit. A leaf
+        //       with no EKU extension claims no purpose, so there is
+        //       nothing to contradict and this check passes it; a purpose
+        //       the caller demands is handled by (e3) below, which is
+        //       also checked against the permitted set.
+        //
+        //       Intersection rather than containment: a leaf listing
+        //       serverAuth and clientAuth under a serverAuth-only
+        //       intermediate is accepted. The extra claim is unusable,
+        //       not a reason to refuse a chain that works for the purpose
+        //       it is being used for, and that shape is common in the
+        //       real WebPKI.
+        if i == 0 && policy.enforce_ca_eku {
+            if let Some((permitted, ca_index)) = &permitted_ekus {
+                use x509_cert::ext::pkix::ExtendedKeyUsage;
+                if let Some(eku) =
+                    try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+                        .map_err(|_| Error::MalformedCertificate { index: 0 })?
+                {
+                    let claims_any = eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE);
+                    if !claims_any && !eku.0.iter().any(|o| permitted.iter().any(|p| p == o)) {
+                        return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
+                    }
+                }
+            }
+        }
+
         // (e3) Required leaf EKU OID check.
         //      Only when required_leaf_eku is Some; only on the leaf (i == 0).
         //      Uses try_find_cert_ext (fail-closed): malformed EKU DER on the leaf
@@ -5386,6 +5560,20 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
                         for req_oid in required_ekus {
                             if !eku.0.iter().any(|e| e == req_oid) {
                                 return Err(Error::MissingEku);
+                            }
+                        }
+                    }
+                }
+
+                // The leaf may list the demanded purpose while a CA above
+                // it forbids that purpose; the leaf's own EKU cannot show
+                // that. Catches a chain whose leaf has no EKU at all too,
+                // where (e2a) has nothing to compare.
+                if policy.enforce_ca_eku {
+                    if let Some((permitted, ca_index)) = &permitted_ekus {
+                        for req_oid in required_ekus {
+                            if !permitted.iter().any(|p| p == req_oid) {
+                                return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
                             }
                         }
                     }
@@ -5467,6 +5655,41 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
             .map_err(|_| Error::MalformedCertificate { index: i })?;
             if !bc.as_ref().is_some_and(|b| b.ca) {
                 return Err(Error::NotCA { index: i });
+            }
+
+            // EKU nesting: a CA restricted to some purposes cannot issue
+            // for others. Not an RFC 5280 §6.1 step -- see
+            // `ValidationPolicy::enforce_ca_eku` for why it is here and
+            // on by default. Narrowing happens as the walk descends from
+            // the anchor, so each certificate sees what everything above
+            // it permitted.
+            if policy.enforce_ca_eku {
+                use x509_cert::ext::pkix::ExtendedKeyUsage;
+                if let Some(eku) =
+                    try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+                        .map_err(|_| Error::MalformedCertificate { index: i })?
+                {
+                    // `anyExtendedKeyUsage` declines to constrain, so it
+                    // narrows nothing.
+                    if !eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE) {
+                        let narrowed: Vec<_> = match &permitted_ekus {
+                            // RFC 5280 gives EKU as SEQUENCE SIZE
+                            // (1..MAX), so an empty one is malformed; it
+                            // also permits nothing, and falls out of the
+                            // emptiness check below either way.
+                            None => eku.0.clone(),
+                            Some((prev, _)) => prev
+                                .iter()
+                                .copied()
+                                .filter(|o| eku.0.iter().any(|e| e == o))
+                                .collect(),
+                        };
+                        if narrowed.is_empty() {
+                            return Err(Error::EkuNotPermittedByIssuer { index: i });
+                        }
+                        permitted_ekus = Some((narrowed, i));
+                    }
+                }
             }
 
             // A CA has to have a name to be a CA under. Checked here and

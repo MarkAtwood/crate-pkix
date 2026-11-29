@@ -13,49 +13,7 @@
 
 ## Ground-truth disagreements
 
-41 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
-
-### `bettertls::pathbuilding::tc12`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `bettertls::pathbuilding::tc38`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `bettertls::pathbuilding::tc44`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `bettertls::pathbuilding::tc5`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `bettertls::pathbuilding::tc71`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `bettertls::pathbuilding::tc77`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
+35 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
 
 ### `rfc5280::aki::intermediate-missing-aki`
 
@@ -85,7 +43,49 @@
 * Verdicts:
   * pkix-path: Pass
 
-_(31 additional ground-truth disagreement(s) omitted; see JSON report.)_
+### `rfc5280::leaf-ku-keycertsign`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `rfc5280::nc::invalid-dnsname-leading-period`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `rfc5280::nc::nc-forbids-same-chain-ica`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(signature invalid at chain index 3)
+
+### `rfc5280::nc::not-allowed-in-ee-critical`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `rfc5280::nc::not-allowed-in-ee-noncritical`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `rfc5280::san::noncritical-with-empty-subject`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+_(25 additional ground-truth disagreement(s) omitted; see JSON report.)_
 
 ## Agreement (9731)
 

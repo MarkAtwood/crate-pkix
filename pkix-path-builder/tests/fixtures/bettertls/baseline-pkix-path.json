@@ -14,7 +14,7 @@
   "tc48": {"phase":"built_and_valid"},
   "tc51": {"phase":"built_and_valid"},
   "tc54": {"phase":"built_and_valid"},
-  "tc57": {"phase":"built_and_valid"},
+  "tc57": {"phase":"validation_failed","reason":"EkuNotPermittedByIssuer { index: 1 }"},
   "tc58": {"phase":"built_and_valid"},
   "tc59": {"phase":"built_and_valid"},
   "tc60": {"phase":"validation_failed","reason":"SignatureNotVerified { index: 3, reason: UnsupportedAlgorithm }"},

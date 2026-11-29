@@ -113942,13 +113942,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "bettertls::pathbuilding::tc12",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "ExtendedKeyUsage of the CA at index 1 does not permit this use",
+          "verdict": "fail"
         }
       ]
     },
@@ -114278,13 +114278,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "bettertls::pathbuilding::tc38",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "no path to a trusted anchor",
+          "verdict": "fail"
         }
       ]
     },
@@ -114362,13 +114362,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "bettertls::pathbuilding::tc44",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "signature invalid at chain index 1",
+          "verdict": "fail"
         }
       ]
     },
@@ -114434,13 +114434,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "bettertls::pathbuilding::tc5",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "ExtendedKeyUsage of the CA at index 1 does not permit this use",
+          "verdict": "fail"
         }
       ]
     },
@@ -114722,13 +114722,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "bettertls::pathbuilding::tc71",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "path length exceeds maximum",
+          "verdict": "fail"
         }
       ]
     },
@@ -114794,13 +114794,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "bettertls::pathbuilding::tc77",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "path length exceeds maximum",
+          "verdict": "fail"
         }
       ]
     },
@@ -116774,78 +116774,6 @@
     }
   ],
   "ground_truth_disagreements": [
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "bettertls::pathbuilding::tc12",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "bettertls::pathbuilding::tc38",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "bettertls::pathbuilding::tc44",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "bettertls::pathbuilding::tc5",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "bettertls::pathbuilding::tc71",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "bettertls::pathbuilding::tc77",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
     {
       "class": "Agreement",
       "ground_truth_agreement": false,
