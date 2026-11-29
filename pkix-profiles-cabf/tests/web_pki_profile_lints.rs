@@ -44,6 +44,13 @@ const EXPECTED_IDS: &[&str] = &[
     "cabf.br.tls.aki.root_profile",
     "cabf.br.tls.bc.ca_flag",
     "cabf.br.tls.cn.matches_san",
+    // BR §7.2, Scope::Crl (PKIX-74lu). The bundle spans scopes now, so
+    // the same runner serves run_cert and run_crl; a certificate run
+    // skips these and a CRL run skips the rest.
+    "cabf.br.tls.crl.entry.reason_code",
+    "cabf.br.tls.crl.extensions.criticality",
+    "cabf.br.tls.crl.validity.next_update",
+    "cabf.br.tls.crl.version.v2",
     "cabf.br.tls.eku.server_auth",
     "cabf.br.tls.san.criticality",
     "cabf.br.tls.san.required",

@@ -149,7 +149,9 @@ This workspace is **prelaunch**. The driving goal is "RFC 5280 X.509 for Rust, d
 
    `DeviationStore` matches on the lint id string: an operator who has accepted a finding writes that id into a deviation file. So an id is not a label, it is a key in somebody else's configuration, and renaming one is a compatibility event.
 
-   **The shape is `<spec>.cert.<area>.<rule>`**, four segments, all lowercase, `snake_case` within a segment.
+   **The shape is `<spec>.<object>.<area>.<rule>`**, four segments, all lowercase, `snake_case` within a segment.
+
+   The CA/B Forum ids predate the object segment and omit it — `cabf.br.tls.aki.root_profile`, where the object is implicitly a certificate. They stay that way: renaming a published id is a compatibility event, and PKIX-9kag's pass "is not a precedent for a second one". A forum **CRL** lint does carry the segment, because without it there is nothing to distinguish `cabf.br.tls.crl.extensions.criticality` from a certificate rule.
 
    - `<spec>` names the document — `rfc5280`, `rfc8551`, `rfc9525`, `rfc9598`. A forum document takes three segments for the family (`cabf.br.tls`), because the forum publishes several.
    - `<object>` names the thing linted. `cert` and, since `PKIX-rhmc`, `crl` — `rfc5280.crl.extensions.criticality` is the first, paired with `Scope::Crl` and `LintRunner::run_crl`. Still room for `ocsp` and `path`. The object segment is not a restatement of `scope()`: a reader of a deviation file sees the id and not the trait.

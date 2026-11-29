@@ -1385,6 +1385,16 @@ impl Lint for SanCriticalityLint {
 /// [`pkix_lint::LintProfile`] impl returns; consumers who want a ready-to-use
 /// [`pkix_lint::LintRunner`] should call `WebPkiProfile.lint_runner()` rather
 /// than wrapping this function themselves.
+///
+/// # The list spans scopes
+///
+/// Since `PKIX-74lu` it holds [`Scope::Crl`] lints for the BR §7.2 CRL
+/// profile alongside the certificate ones. One runner therefore serves
+/// all of [`run_cert`][pkix_lint::LintRunner::run_cert],
+/// [`run_path`][pkix_lint::LintRunner::run_path] and
+/// [`run_crl`][pkix_lint::LintRunner::run_crl], each reaching only its own
+/// scope — a caller holding a `WebPkiProfile` runner can lint a CRL
+/// without assembling a second one.
 #[must_use]
 pub fn all_lints() -> Vec<Box<dyn Lint>> {
     vec![
@@ -1397,7 +1407,491 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
         Box::new(CnMatchesSanLint),
         Box::new(AkiRootProfileLint),
         Box::new(SanCriticalityLint),
+        // BR §7.2, Scope::Crl.
+        Box::new(CabfCrlVersionLint),
+        Box::new(CabfCrlExtensionCriticalityLint),
+        Box::new(CabfCrlReasonCodeLint),
+        Box::new(CabfCrlNextUpdateLint),
     ]
+}
+
+// ---------------------------------------------------------------------------
+// CRL profile — CA/B Forum TLS BR §7.2
+//
+// `Scope::Crl` lints. The layer these run on arrived with PKIX-rhmc; these
+// are the forum half of it, and PKIX-74lu is the bead.
+//
+// WHAT IS NOT HERE, and why, because it is the reason this bead was filed:
+// x509-limbo's crl::structure::crl-duplicate-revoked-serial expects a CRL
+// listing one serial twice to be rejected and cites cabforum/servercert
+// issue #589. THAT ISSUE IS STILL OPEN. Its own first sentence reads
+// "Neither RFC 5280 nor the TLS Baseline Requirements (BRs) clearly
+// specify whether a serial number can be listed multiple times on a
+// Certificate Revocation List", and it closes by proposing that the BRs
+// be updated. "more than once" and "duplicate" appear nowhere in the
+// current BR text. So the rule this bead was named for does not exist in
+// any ratified document and no lint here asserts it. See
+// pkix-lint-cabf/divergences.md.
+// ---------------------------------------------------------------------------
+
+/// `cRLNumber` — RFC 5280 §5.2.3, required non-critical by BR §7.2.2.
+const OID_CRL_NUMBER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.20");
+/// `issuingDistributionPoint` — RFC 5280 §5.2.5, required critical by BR §7.2.2.
+const OID_ISSUING_DISTRIBUTION_POINT: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.28");
+/// `reasonCode` CRL entry extension — RFC 5280 §5.3.1, required
+/// non-critical by BR §7.2.2.
+const OID_CRL_REASONS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.21");
+
+/// Seconds in a day, for the §7.2 `nextUpdate` bounds.
+const SECS_PER_DAY_CRL: u64 = 86_400;
+
+/// CA/B Forum TLS BR §7.2.1: a CRL is X.509 v2.
+///
+/// > Certificate Revocation Lists MUST be of type X.509 v2.
+///
+/// RFC 5280 §5.1.2.1 says a conforming CRL issuer MUST set the version to
+/// v2 when extensions are used, which leaves a v1 CRL with no extensions
+/// conforming to RFC 5280. The forum closes that: under these
+/// Requirements every CRL is v2, extensions or not. The §7.2.2 table
+/// requires `authorityKeyIdentifier` and `CRLNumber` in any case, so a
+/// conforming CRL has extensions and could not have been v1.
+///
+/// # Behavior
+///
+/// - `version` is v2 → `Pass`.
+/// - Anything else → `Error`, naming the version found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CabfCrlVersionLint;
+
+impl Lint for CabfCrlVersionLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.crl.version.v2"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.2.1"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CRLs must be X.509 v2"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-br-tls-7.2.1")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        if crl.tbs_cert_list.version == x509_cert::Version::V2 {
+            LintResult::Pass
+        } else {
+            LintResult::error(format!(
+                "CRL version is {:?}; CA/B Forum TLS BR §7.2.1 requires X.509 v2",
+                crl.tbs_cert_list.version
+            ))
+        }
+    }
+}
+
+/// CA/B Forum TLS BR §7.2.2: the criticality column of the CRL and CRL
+/// entry extension tables.
+///
+/// Three rules, read straight off the tables:
+///
+/// | extension | critical |
+/// |---|---|
+/// | `authorityKeyIdentifier` | N |
+/// | `CRLNumber` | N |
+/// | `issuingDistributionPoint` | Y |
+///
+/// and from the `crlEntryExtensions` table, `reasonCode` "MUST NOT be
+/// marked critical".
+///
+/// # This settles two things RFC 5280 only stated declaratively
+///
+/// `rfc5280.crl.extensions.criticality` deliberately leaves out
+/// `issuingDistributionPoint` and `reasonCode`, because RFC 5280 §5.2.5
+/// and §5.3.1 describe their criticality in the form "is a critical CRL
+/// extension" without a sentence addressed to an issuer, and that lint
+/// reports `Error` only for an explicit MUST.
+///
+/// The forum states both as requirements, so they are checkable here
+/// without reinterpreting RFC 5280 — which is exactly the resolution
+/// `pkix-lint/divergences.md` anticipated. The cost is that the rule now
+/// applies only to a CA asserting BR compliance, which is the honest
+/// scope for it.
+///
+/// `authorityKeyIdentifier` and `CRLNumber` overlap
+/// `rfc5280.crl.extensions.criticality` (§5.2.3 states `cRLNumber`
+/// non-critical explicitly; §5.2.1 points at §4.2.1.1, which does). Both
+/// fire, and that is the same deliberate overlap the RFC and forum cert
+/// lints already have.
+///
+/// # Behavior
+///
+/// - No extensions and no entries → `Pass`.
+/// - Every covered extension marked as the table requires → `Pass`.
+/// - One marked against the table → `Error`, naming it and the direction.
+/// - A `reasonCode` entry extension marked critical → `Error`, naming the
+///   entry's serial.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CabfCrlExtensionCriticalityLint;
+
+impl Lint for CabfCrlExtensionCriticalityLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.crl.extensions.criticality"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.2.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CRL extensions must be marked critical as the BR §7.2.2 tables require"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-br-tls-7.2.2")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        // (oid, name, must_be_critical) from the BR §7.2.2 CRL Extensions
+        // table's Critical column.
+        const RULES: &[(ObjectIdentifier, &str, bool)] = &[
+            (
+                OID_AUTHORITY_KEY_IDENTIFIER,
+                "authorityKeyIdentifier",
+                false,
+            ),
+            (OID_CRL_NUMBER, "CRLNumber", false),
+            (
+                OID_ISSUING_DISTRIBUTION_POINT,
+                "issuingDistributionPoint",
+                true,
+            ),
+        ];
+
+        let tbs = &crl.tbs_cert_list;
+        for ext in tbs.crl_extensions.as_deref().unwrap_or(&[]) {
+            let Some((_, name, must_be_critical)) =
+                RULES.iter().find(|(oid, _, _)| *oid == ext.extn_id)
+            else {
+                continue;
+            };
+            if ext.critical == *must_be_critical {
+                continue;
+            }
+            return LintResult::error(format!(
+                "the {name} CRL extension is marked {}; CA/B Forum TLS BR §7.2.2 \
+                 requires it {}",
+                if ext.critical {
+                    "critical"
+                } else {
+                    "non-critical"
+                },
+                if *must_be_critical {
+                    "critical"
+                } else {
+                    "non-critical"
+                }
+            ));
+        }
+
+        for entry in tbs.revoked_certificates.as_deref().unwrap_or(&[]) {
+            for ext in entry.crl_entry_extensions.as_deref().unwrap_or(&[]) {
+                if ext.extn_id == OID_CRL_REASONS && ext.critical {
+                    return LintResult::error(format!(
+                        "the reasonCode CRL entry extension on the entry for serial {} \
+                         is marked critical; CA/B Forum TLS BR §7.2.2 says it MUST NOT be",
+                        entry.serial_number
+                    ));
+                }
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+/// CA/B Forum TLS BR §7.2.2: which `reasonCode` values a CRL entry may
+/// carry.
+///
+/// Two prohibitions from the CRLReasons table, both checkable from a CRL
+/// alone:
+///
+/// > **unspecified (0)** — Represented by the omission of a reasonCode.
+///
+/// So an encoded `reasonCode` of `unspecified(0)` is prohibited: the value
+/// exists in RFC 5280's enumeration but the forum's way of expressing it
+/// is to leave the extension out. A CA that encodes it is saying nothing
+/// in a way that a relying party must parse.
+///
+/// > **certificateHold (6)** — MUST NOT be included if the CRL entry is
+/// > for 1) a Certificate subject to these Requirements, or 2) [...]
+///
+/// Clause 1 is unconditional for a CA asserting BR compliance, which is
+/// the premise of every lint in this module, so `certificateHold` is
+/// reported wherever it appears. Clause 2 adds cases that depend on the
+/// certificate's `notBefore` and cannot be evaluated from a CRL; nothing
+/// is lost, because clause 1 already covers every entry a
+/// BR-compliant CA puts on a CRL within scope of these Requirements.
+///
+/// # What is not checked, and why
+///
+/// The table also says `reasonCode` "MUST be present unless the CRL entry
+/// is for a Certificate not technically capable of causing issuance and
+/// either 1) [...] revoked prior to 2023-07-15 or 2) the reason [...] is
+/// unspecified (0)". Every branch of that needs facts a CRL does not
+/// carry — whether the revoked certificate was technically capable of
+/// causing issuance, and when it was revoked relative to a date the entry
+/// itself does not state in those terms. A presence check here would
+/// report conforming CRLs, so there is none. Recorded in
+/// `pkix-lint-cabf/divergences.md`.
+///
+/// # Behavior
+///
+/// - No entries, or no `reasonCode` on any entry → `Pass`.
+/// - Every `reasonCode` is a permitted value → `Pass`.
+/// - A `reasonCode` of `unspecified(0)` or `certificateHold(6)` →
+///   `Error`, naming the entry's serial.
+/// - A `reasonCode` that does not decode → `Error`; a value a relying
+///   party cannot read is not a reason.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CabfCrlReasonCodeLint;
+
+impl Lint for CabfCrlReasonCodeLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.crl.entry.reason_code"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.2.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CRL entry reasonCode must not be unspecified or certificateHold"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-br-tls-7.2.2")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        use x509_cert::ext::pkix::CrlReason;
+
+        for entry in crl
+            .tbs_cert_list
+            .revoked_certificates
+            .as_deref()
+            .unwrap_or(&[])
+        {
+            for ext in entry.crl_entry_extensions.as_deref().unwrap_or(&[]) {
+                if ext.extn_id != OID_CRL_REASONS {
+                    continue;
+                }
+                let Ok(reason) = CrlReason::from_der(ext.extn_value.as_bytes()) else {
+                    return LintResult::error(format!(
+                        "the reasonCode on the entry for serial {} does not decode as a \
+                         CRLReason",
+                        entry.serial_number
+                    ));
+                };
+                match reason {
+                    CrlReason::Unspecified => {
+                        return LintResult::error(format!(
+                            "the entry for serial {} encodes reasonCode unspecified(0); \
+                             CA/B Forum TLS BR §7.2.2 represents that by omitting the \
+                             extension",
+                            entry.serial_number
+                        ))
+                    }
+                    CrlReason::CertificateHold => {
+                        return LintResult::error(format!(
+                            "the entry for serial {} carries reasonCode \
+                             certificateHold(6); CA/B Forum TLS BR §7.2.2 says it MUST \
+                             NOT be included for a Certificate subject to these \
+                             Requirements",
+                            entry.serial_number
+                        ))
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+/// CA/B Forum TLS BR §7.2: `nextUpdate` is present, and not too far after
+/// `thisUpdate`.
+///
+/// From the CRL Fields table:
+///
+/// > `nextUpdate` — MUST — Indicates the date by which the next CRL will
+/// > be issued. For CRLs covering Subscriber Certificates, at most 10 days
+/// > after the `thisUpdate`. For other CRLs, at most 12 months after the
+/// > `thisUpdate`.
+///
+/// RFC 5280 §5.1.2.5 makes `nextUpdate` optional; the forum requires it.
+/// `pkix-revocation` separately refuses a CRL without one, because an
+/// indefinitely valid CRL would let a stale list suppress a revocation —
+/// that is a usability decision, and this is the profile rule.
+///
+/// # Two bounds, and how the right one is chosen
+///
+/// The 10-day bound applies "for CRLs covering Subscriber Certificates",
+/// which a CRL does not state in general. It does state it in one case:
+/// an `issuingDistributionPoint` asserting `onlyContainsUserCerts` is a
+/// CRL whose scope is end-entity certificates by its own declaration, and
+/// then the 10-day bound is the applicable one. Otherwise only the
+/// 12-month bound can be applied, because assuming a CRL covers
+/// Subscriber certificates would report a conforming CA-certificate CRL.
+///
+/// # "12 months" is read as 366 days
+///
+/// Neither the BRs nor RFC 5280 define a month, and the span of twelve
+/// real months varies. 366 days is the longest twelve-month span, so
+/// using it means this lint reports only a CRL that exceeds the bound on
+/// any reading. It under-reports a CRL that exceeds twelve calendar
+/// months by less than a day, which is the right direction to miss in:
+/// the alternative is an `Error` on a conforming CRL. Recorded in
+/// `pkix-lint-cabf/divergences.md`.
+///
+/// # Behavior
+///
+/// - `nextUpdate` absent → `Error`.
+/// - `nextUpdate` at or before `thisUpdate` → `Error`; a CRL cannot be
+///   superseded before it is issued.
+/// - IDP asserts `onlyContainsUserCerts` and the span exceeds 10 days →
+///   `Error`.
+/// - Span exceeds 366 days → `Error`.
+/// - Otherwise → `Pass`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CabfCrlNextUpdateLint;
+
+impl Lint for CabfCrlNextUpdateLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.crl.validity.next_update"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CRL nextUpdate must be present and within the BR §7.2 bound"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-br-tls-7.2")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        let tbs = &crl.tbs_cert_list;
+        let this_update = tbs.this_update.to_unix_duration().as_secs();
+        let Some(next_update) = tbs.next_update.as_ref() else {
+            return LintResult::error(
+                "the CRL carries no nextUpdate; CA/B Forum TLS BR §7.2 requires one, \
+                 though RFC 5280 §5.1.2.5 leaves it optional",
+            );
+        };
+        let next_update = next_update.to_unix_duration().as_secs();
+
+        if next_update <= this_update {
+            return LintResult::error(
+                "nextUpdate is at or before thisUpdate; a CRL cannot be superseded \
+                 before it is issued",
+            );
+        }
+        let span = next_update - this_update;
+
+        // An IDP asserting onlyContainsUserCerts declares the CRL's scope
+        // to be end-entity certificates, which is what selects the 10-day
+        // bound. Any other shape leaves the scope unstated, and assuming
+        // Subscriber scope would report a conforming CA-certificate CRL.
+        let only_user_certs = tbs
+            .crl_extensions
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .find(|e| e.extn_id == OID_ISSUING_DISTRIBUTION_POINT)
+            .and_then(|e| {
+                x509_cert::ext::pkix::crl::IssuingDistributionPoint::from_der(
+                    e.extn_value.as_bytes(),
+                )
+                .ok()
+            })
+            .is_some_and(|idp| idp.only_contains_user_certs);
+
+        if only_user_certs && span > 10 * SECS_PER_DAY_CRL {
+            return LintResult::error(format!(
+                "nextUpdate is {} days after thisUpdate on a CRL whose \
+                 issuingDistributionPoint asserts onlyContainsUserCerts; CA/B Forum \
+                 TLS BR §7.2 allows at most 10 days for a CRL covering Subscriber \
+                 Certificates",
+                span / SECS_PER_DAY_CRL
+            ));
+        }
+
+        // 366 days is the longest twelve-month span; see the rustdoc.
+        if span > 366 * SECS_PER_DAY_CRL {
+            return LintResult::error(format!(
+                "nextUpdate is {} days after thisUpdate; CA/B Forum TLS BR §7.2 allows \
+                 at most 12 months",
+                span / SECS_PER_DAY_CRL
+            ));
+        }
+
+        LintResult::Pass
+    }
 }
 
 #[cfg(test)]

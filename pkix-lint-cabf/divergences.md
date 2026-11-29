@@ -41,6 +41,15 @@ currently ships lints only for TLS BR.
 | `cabf.br.tls.san.criticality` | TLS BR §7.1.2.7.12 | Error | Leaf |
 | `cabf.br.tls.cn.matches_san` | TLS BR §7.1.4.3 | Error | Leaf |
 | `cabf.br.tls.aki.root_profile` | TLS BR §7.1.2.1.3 | Error | `IntermediateCa` |
+| `cabf.br.tls.crl.version.v2` | TLS BR §7.2.1 | Error | *(CRL)* |
+| `cabf.br.tls.crl.extensions.criticality` | TLS BR §7.2.2 | Error | *(CRL)* |
+| `cabf.br.tls.crl.entry.reason_code` | TLS BR §7.2.2 | Error | *(CRL)* |
+| `cabf.br.tls.crl.validity.next_update` | TLS BR §7.2 | Error | *(CRL)* |
+
+Thirteen lints: nine certificate lints and, since `PKIX-74lu`, four
+`Scope::Crl` lints for the §7.2 CRL profile. `all_lints()` holds both
+sets, so one `LintRunner` serves `run_cert` and `run_crl` with each
+reaching only its own scope.
 
 Nine lints, up from six under PKIX-9kag. The three added then are
 recorded against AGENTS.md non-negotiable #5's marquee bar in that
@@ -56,6 +65,66 @@ return `NotApplicable` when it does not decode (PKIX-64rb).
 list is `all_lints()` plus one non-CA/B-Forum id.
 
 ## Intentional divergences
+
+### The duplicate-serial rule is not in the BRs, so no lint asserts it
+
+`PKIX-74lu` was filed to write it, and it cannot be written as stated.
+
+x509-limbo's `crl::structure::crl-duplicate-revoked-serial` expects a CRL
+listing one serial twice to be rejected, and cites
+[cabforum/servercert#589](https://github.com/cabforum/servercert/issues/589).
+**That issue is open.** Its first sentence is "Neither RFC 5280 nor the
+TLS Baseline Requirements (BRs) clearly specify whether a serial number
+can be listed multiple times on a Certificate Revocation List", and it
+ends by proposing that the BRs be changed. The words "more than once" and
+"duplicate" appear nowhere in the current BR text.
+
+So the rule exists in neither document this workspace transcribes, and a
+`cabf.br.tls.crl.*` lint for it would cite a requirement that has not
+been ratified. None does.
+
+What *is* real about the underlying concern is handled where it belongs.
+`pkix-revocation` refuses a CRL whose duplicate entry concerns the
+certificate under test (`Error::CrlDuplicateSerial`, `PKIX-rhmc`),
+because entry lookup returned the first match and the verdict therefore
+depended on encoding order — which is #589's "greater concern", stated as
+a defect rather than a profile preference. The blanket rule, covering a
+duplicate of any serial, waits for a ballot.
+
+x509-limbo's testcase stays classified `corpus-expectation` in
+`pkix-difftest/disagreements.toml` for exactly this reason.
+
+### `cabf.br.tls.crl.validity.next_update` reads "12 months" as 366 days
+
+BR §7.2 allows `nextUpdate` "at most 12 months after the `thisUpdate`"
+for CRLs not covering Subscriber Certificates. Neither the BRs nor RFC
+5280 define a month, and twelve real months span between 365 and 366
+days.
+
+The lint uses 366, the longest reading, so it reports only a CRL that
+exceeds the bound however a month is counted. It therefore under-reports
+a CRL exceeding twelve calendar months by less than a day. That is the
+right direction to miss in: the alternative is an `Error` on a
+conforming CRL, and a lint's false positive costs an operator a change
+they did not need to make.
+
+### The 10-day Subscriber bound is applied only when the CRL says so
+
+The same BR §7.2 row allows "at most 10 days" for CRLs covering
+Subscriber Certificates — a far tighter bound, and the one that bites in
+practice. Whether a CRL covers Subscriber Certificates is not generally
+visible in the CRL.
+
+It is visible in one case: an `issuingDistributionPoint` asserting
+`onlyContainsUserCerts` declares the scope to be end-entity
+certificates. The lint applies the 10-day bound then, and the 12-month
+bound otherwise.
+
+Assuming Subscriber scope in the absence of an IDP would report every
+conforming CA-certificate CRL with a monthly cadence, so the gap is
+deliberate. A caller who knows the scope out of band knows more than the
+CRL does, and nothing here can.
+
 
 ### Not predicate-comprehensive
 

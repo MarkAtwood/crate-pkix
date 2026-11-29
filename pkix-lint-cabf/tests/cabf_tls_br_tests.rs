@@ -1249,6 +1249,12 @@ fn all_lints_holds_the_whole_bundle() {
             "cabf.br.tls.aki.root_profile",
             "cabf.br.tls.bc.ca_flag",
             "cabf.br.tls.cn.matches_san",
+            // BR §7.2, Scope::Crl (PKIX-74lu). The bundle now spans
+            // scopes, so one runner serves run_cert and run_crl.
+            "cabf.br.tls.crl.entry.reason_code",
+            "cabf.br.tls.crl.extensions.criticality",
+            "cabf.br.tls.crl.validity.next_update",
+            "cabf.br.tls.crl.version.v2",
             "cabf.br.tls.eku.server_auth",
             "cabf.br.tls.san.criticality",
             "cabf.br.tls.san.required",
@@ -1294,5 +1300,405 @@ fn the_new_br_lints_declare_their_metadata() {
                 .is_some_and(|s| s.starts_with("cabf-tls-br-")),
             "{id} must carry an OSCAL-shaped spec_section_id"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CRL profile — CA/B Forum TLS BR §7.2 (PKIX-74lu)
+// ---------------------------------------------------------------------------
+//
+// CRLs are built here rather than loaded. These four lints read the
+// version field, two extension lists, and the two time fields; none
+// verifies a signature, so an assembled `CertificateList` exercises
+// exactly what they look at and the signature is a placeholder.
+//
+// Oracle: CA/B Forum TLS Baseline Requirements §7.2, §7.2.1 and §7.2.2,
+// read from docs/BR.md at cabforum/servercert (2026-11-29).
+
+mod crl_profile {
+    use der::Encode as _;
+    use pkix_lint::{Lint, LintResult, Scope, Severity};
+    use pkix_lint_cabf::cabf_tls_br::{
+        CabfCrlExtensionCriticalityLint, CabfCrlNextUpdateLint, CabfCrlReasonCodeLint,
+        CabfCrlVersionLint,
+    };
+    use x509_cert::crl::{CertificateList, RevokedCert, TbsCertList};
+
+    const DAY: u64 = 86_400;
+    const THIS_UPDATE: u64 = 1_760_000_000;
+
+    fn oid(s: &str) -> der::asn1::ObjectIdentifier {
+        der::asn1::ObjectIdentifier::new_unwrap(s)
+    }
+
+    fn time(secs: u64) -> x509_cert::time::Time {
+        x509_cert::time::Time::UtcTime(
+            der::asn1::UtcTime::from_unix_duration(core::time::Duration::from_secs(secs))
+                .expect("representable UTCTime"),
+        )
+    }
+
+    fn ext(id: &str, critical: bool, value: Vec<u8>) -> x509_cert::ext::Extension {
+        x509_cert::ext::Extension {
+            extn_id: oid(id),
+            critical,
+            extn_value: der::asn1::OctetString::new(value).expect("wrap extension value"),
+        }
+    }
+
+    /// A CRL. `version` defaults to v2, `next_update` to one day on.
+    struct Crl {
+        version: x509_cert::Version,
+        next_update: Option<u64>,
+        exts: Vec<x509_cert::ext::Extension>,
+        entries: Vec<RevokedCert>,
+    }
+
+    impl Default for Crl {
+        fn default() -> Self {
+            Self {
+                version: x509_cert::Version::V2,
+                next_update: Some(THIS_UPDATE + DAY),
+                exts: Vec::new(),
+                entries: Vec::new(),
+            }
+        }
+    }
+
+    impl Crl {
+        fn build(self) -> CertificateList {
+            let alg = x509_cert::spki::AlgorithmIdentifierOwned {
+                oid: oid("1.2.840.10045.4.3.2"),
+                parameters: None,
+            };
+            CertificateList {
+                tbs_cert_list: TbsCertList {
+                    version: self.version,
+                    signature: alg.clone(),
+                    issuer: x509_cert::name::Name::default(),
+                    this_update: time(THIS_UPDATE),
+                    next_update: self.next_update.map(time),
+                    revoked_certificates: if self.entries.is_empty() {
+                        None
+                    } else {
+                        Some(self.entries)
+                    },
+                    crl_extensions: if self.exts.is_empty() {
+                        None
+                    } else {
+                        Some(self.exts)
+                    },
+                },
+                signature_algorithm: alg,
+                signature: der::asn1::BitString::from_bytes(&[0x00])
+                    .expect("placeholder signature encodes"),
+            }
+        }
+    }
+
+    /// One revoked entry for serial 0x2a, carrying `exts`.
+    fn entry(exts: Vec<x509_cert::ext::Extension>) -> RevokedCert {
+        RevokedCert {
+            serial_number: x509_cert::serial_number::SerialNumber::new(&[0x2a])
+                .expect("one-octet serial"),
+            revocation_date: time(THIS_UPDATE),
+            crl_entry_extensions: if exts.is_empty() { None } else { Some(exts) },
+        }
+    }
+
+    /// A `reasonCode` entry extension carrying `reason`.
+    fn reason(
+        reason: x509_cert::ext::pkix::CrlReason,
+        critical: bool,
+    ) -> x509_cert::ext::Extension {
+        ext(
+            "2.5.29.21",
+            critical,
+            reason.to_der().expect("encode CRLReason"),
+        )
+    }
+
+    /// An `issuingDistributionPoint` asserting `onlyContainsUserCerts`.
+    fn idp(only_user_certs: bool, critical: bool) -> x509_cert::ext::Extension {
+        let der = x509_cert::ext::pkix::crl::IssuingDistributionPoint {
+            distribution_point: None,
+            only_contains_user_certs: only_user_certs,
+            only_contains_ca_certs: false,
+            only_some_reasons: None,
+            indirect_crl: false,
+            only_contains_attribute_certs: false,
+        }
+        .to_der()
+        .expect("encode IssuingDistributionPoint");
+        ext("2.5.29.28", critical, der)
+    }
+
+    #[track_caller]
+    fn detail(r: LintResult) -> String {
+        match r {
+            LintResult::Error(d) => d.into_owned(),
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
+    // -- §7.2.1 version ------------------------------------------------
+
+    #[test]
+    fn version_accepts_v2_and_faults_v1() {
+        assert_eq!(
+            CabfCrlVersionLint.check_crl(&Crl::default().build(), 0),
+            LintResult::Pass
+        );
+        let v1 = Crl {
+            version: x509_cert::Version::V1,
+            ..Default::default()
+        };
+        let d = detail(CabfCrlVersionLint.check_crl(&v1.build(), 0));
+        assert!(d.contains("7.2.1"), "got {d}");
+        assert!(d.contains("v2"), "got {d}");
+    }
+
+    // -- §7.2.2 criticality --------------------------------------------
+
+    /// The Critical column of the BR §7.2.2 CRL Extensions table, written
+    /// out independently of the lint's own table.
+    #[test]
+    fn criticality_follows_the_br_table() {
+        // (oid, must_be_critical)
+        for (id, must_be_critical) in [
+            ("2.5.29.35", false), // authorityKeyIdentifier — N
+            ("2.5.29.20", false), // CRLNumber — N
+            ("2.5.29.28", true),  // issuingDistributionPoint — Y
+        ] {
+            let ok = Crl {
+                exts: vec![ext(id, must_be_critical, vec![0x30, 0x00])],
+                ..Default::default()
+            };
+            assert_eq!(
+                CabfCrlExtensionCriticalityLint.check_crl(&ok.build(), 0),
+                LintResult::Pass,
+                "{id} marked as the table requires must pass"
+            );
+
+            let wrong = Crl {
+                exts: vec![ext(id, !must_be_critical, vec![0x30, 0x00])],
+                ..Default::default()
+            };
+            let d = detail(CabfCrlExtensionCriticalityLint.check_crl(&wrong.build(), 0));
+            assert!(d.contains("7.2.2"), "{id}: got {d}");
+        }
+    }
+
+    /// `issuingDistributionPoint` and `reasonCode` are the two RFC 5280
+    /// states only declaratively, which is why
+    /// `rfc5280.crl.extensions.criticality` leaves them out. The forum
+    /// states both, so these are the cases that make the pair worth
+    /// having.
+    #[test]
+    fn criticality_covers_what_rfc5280_only_stated_declaratively() {
+        let noncritical_idp = Crl {
+            exts: vec![idp(false, false)],
+            ..Default::default()
+        }
+        .build();
+        // The RFC lint says nothing...
+        assert_eq!(
+            pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint.check_crl(&noncritical_idp, 0),
+            LintResult::Pass,
+            "RFC 5280 §5.2.5 states IDP criticality only declaratively"
+        );
+        // ...and the forum lint does.
+        let d = detail(CabfCrlExtensionCriticalityLint.check_crl(&noncritical_idp, 0));
+        assert!(d.contains("issuingDistributionPoint"), "got {d}");
+
+        let critical_reason = Crl {
+            entries: vec![entry(vec![reason(
+                x509_cert::ext::pkix::CrlReason::KeyCompromise,
+                true,
+            )])],
+            ..Default::default()
+        }
+        .build();
+        assert_eq!(
+            pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint.check_crl(&critical_reason, 0),
+            LintResult::Pass,
+            "RFC 5280 §5.3.1 states reasonCode criticality only declaratively"
+        );
+        let d = detail(CabfCrlExtensionCriticalityLint.check_crl(&critical_reason, 0));
+        assert!(d.contains("reasonCode"), "got {d}");
+        assert!(
+            d.contains("2A") || d.contains("42"),
+            "names the serial: {d}"
+        );
+    }
+
+    // -- §7.2.2 CRLReasons ---------------------------------------------
+
+    #[test]
+    fn reason_code_faults_unspecified_and_certificate_hold() {
+        use x509_cert::ext::pkix::CrlReason;
+
+        for (r, needle) in [
+            (CrlReason::Unspecified, "unspecified(0)"),
+            (CrlReason::CertificateHold, "certificateHold(6)"),
+        ] {
+            let crl = Crl {
+                entries: vec![entry(vec![reason(r, false)])],
+                ..Default::default()
+            };
+            let d = detail(CabfCrlReasonCodeLint.check_crl(&crl.build(), 0));
+            assert!(d.contains(needle), "got {d}");
+            assert!(
+                d.contains("2A") || d.contains("42"),
+                "names the serial: {d}"
+            );
+        }
+    }
+
+    #[test]
+    fn reason_code_accepts_the_permitted_values_and_an_absent_extension() {
+        use x509_cert::ext::pkix::CrlReason;
+
+        for r in [
+            CrlReason::KeyCompromise,
+            CrlReason::AffiliationChanged,
+            CrlReason::Superseded,
+            CrlReason::CessationOfOperation,
+            CrlReason::PrivilegeWithdrawn,
+        ] {
+            let crl = Crl {
+                entries: vec![entry(vec![reason(r, false)])],
+                ..Default::default()
+            };
+            assert_eq!(
+                CabfCrlReasonCodeLint.check_crl(&crl.build(), 0),
+                LintResult::Pass,
+                "{r:?} is in the BR §7.2.2 CRLReasons table"
+            );
+        }
+
+        // An entry with no reasonCode at all is how the BRs represent
+        // unspecified, so it must pass.
+        let bare = Crl {
+            entries: vec![entry(vec![])],
+            ..Default::default()
+        };
+        assert_eq!(
+            CabfCrlReasonCodeLint.check_crl(&bare.build(), 0),
+            LintResult::Pass
+        );
+    }
+
+    // -- §7.2 nextUpdate -----------------------------------------------
+
+    #[test]
+    fn next_update_must_be_present() {
+        let none = Crl {
+            next_update: None,
+            ..Default::default()
+        };
+        let d = detail(CabfCrlNextUpdateLint.check_crl(&none.build(), 0));
+        assert!(d.contains("no nextUpdate"), "got {d}");
+        assert!(d.contains("5.1.2.5"), "names what the RFC allows: {d}");
+    }
+
+    #[test]
+    fn next_update_must_follow_this_update() {
+        let backwards = Crl {
+            next_update: Some(THIS_UPDATE),
+            ..Default::default()
+        };
+        let d = detail(CabfCrlNextUpdateLint.check_crl(&backwards.build(), 0));
+        assert!(d.contains("before thisUpdate"), "got {d}");
+    }
+
+    /// The 10-day bound applies only when the CRL declares its own scope
+    /// to be end-entity certificates. Without that declaration the lint
+    /// must not assume Subscriber scope, or it reports conforming
+    /// CA-certificate CRLs.
+    #[test]
+    fn next_update_applies_the_ten_day_bound_only_when_the_idp_says_user_certs() {
+        let span = Some(THIS_UPDATE + 30 * DAY);
+
+        // No IDP: scope unstated, so only the 12-month bound applies and
+        // 30 days is fine.
+        let unstated = Crl {
+            next_update: span,
+            ..Default::default()
+        };
+        assert_eq!(
+            CabfCrlNextUpdateLint.check_crl(&unstated.build(), 0),
+            LintResult::Pass,
+            "a CRL that does not state Subscriber scope gets the 12-month bound"
+        );
+
+        // IDP asserting onlyContainsUserCerts: the 10-day bound bites.
+        let user_certs = Crl {
+            next_update: span,
+            exts: vec![idp(true, true)],
+            ..Default::default()
+        };
+        let d = detail(CabfCrlNextUpdateLint.check_crl(&user_certs.build(), 0));
+        assert!(d.contains("10 days"), "got {d}");
+        assert!(d.contains("onlyContainsUserCerts"), "got {d}");
+
+        // And 10 days exactly is within the bound.
+        let exactly_ten = Crl {
+            next_update: Some(THIS_UPDATE + 10 * DAY),
+            exts: vec![idp(true, true)],
+            ..Default::default()
+        };
+        assert_eq!(
+            CabfCrlNextUpdateLint.check_crl(&exactly_ten.build(), 0),
+            LintResult::Pass,
+            "a bound of at most 10 days includes 10"
+        );
+    }
+
+    /// "12 months" is read as 366 days, the longest twelve-month span, so
+    /// the lint reports only a CRL that exceeds the bound on any reading.
+    #[test]
+    fn next_update_reads_twelve_months_as_366_days() {
+        let at_bound = Crl {
+            next_update: Some(THIS_UPDATE + 366 * DAY),
+            ..Default::default()
+        };
+        assert_eq!(
+            CabfCrlNextUpdateLint.check_crl(&at_bound.build(), 0),
+            LintResult::Pass,
+            "366 days is the longest twelve-month span and must not be reported"
+        );
+
+        let over = Crl {
+            next_update: Some(THIS_UPDATE + 367 * DAY),
+            ..Default::default()
+        };
+        let d = detail(CabfCrlNextUpdateLint.check_crl(&over.build(), 0));
+        assert!(d.contains("12 months"), "got {d}");
+        assert!(d.contains("367"), "names the span: {d}");
+    }
+
+    // -- scope ---------------------------------------------------------
+
+    /// All four are `Scope::Crl`, so none says anything about a
+    /// certificate — the trait's defaulted `check_cert` guarantees it.
+    #[test]
+    fn all_four_are_crl_scope_and_error_severity() {
+        let lints: Vec<Box<dyn Lint>> = vec![
+            Box::new(CabfCrlVersionLint),
+            Box::new(CabfCrlExtensionCriticalityLint),
+            Box::new(CabfCrlReasonCodeLint),
+            Box::new(CabfCrlNextUpdateLint),
+        ];
+        for l in &lints {
+            assert_eq!(l.scope(), Scope::Crl, "{}", l.id());
+            assert_eq!(l.severity(), Severity::Error, "{}", l.id());
+            assert!(
+                l.id().starts_with("cabf.br.tls.crl."),
+                "{} must carry the crl object segment",
+                l.id()
+            );
+            assert!(l.citation().contains("7.2"), "{}", l.id());
+        }
     }
 }
