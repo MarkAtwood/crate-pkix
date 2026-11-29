@@ -95,8 +95,34 @@ committed files against what the publisher serves now:
 python3 -I third_party/trust-stores/<store>/gen.py --check
 ```
 
-`--check` runs monthly in `.github/workflows/external-anchors.yml`. A
-failure there is a data refresh, not a release: no crate ships this.
+`--check` runs monthly in `.github/workflows/external-anchors.yml`, one
+matrix job per store. A failure there is a data refresh, not a release:
+no crate ships this.
+
+### The drift job has been run end to end
+
+Every generator's `--check` was run against its live publisher on
+2026-11-28, which is the only way to know the monthly job works rather
+than merely exists. 27 stores: **26 exit 0, 1 exit 2, no drift and no
+signature failure anywhere.** Every committed corpus matched what its
+publisher was serving.
+
+The single exit 2 is `eu-eidas`, because Cyprus's trust list was
+unreachable. That is the designed answer and the reason exit 2 exists: a
+member state being down is an outage, a TLS misconfiguration or
+geoblocking, and reporting it as drift would say the publisher changed
+something when nothing is known either way. It is the false alarm the
+code is shaped to avoid, confirmed against a real outage rather than a
+simulated one.
+
+Runtimes, for anyone tuning the workflow's `timeout-minutes: 20`. The
+whole sweep took 23 minutes sequentially; the slowest single store was
+`eu-eidas` at 333s, then `tpm-ek-roots` at 187s (it sweeps ~300 URLs
+across four vendors), `codesign-microsoft` at 177s (306 individual
+certificate fetches after the CTL), `in-cca` at 173s and `uefi-oem-pk`
+at 135s (568 signed variable updates). Sixteen stores finish in under
+half a minute. The matrix runs them in parallel, so no single job comes
+close to the timeout.
 
 Read `--check` failures carefully. A corpus that came back *short* is far
 more often a publisher that was down than a publisher that retired a CA,
