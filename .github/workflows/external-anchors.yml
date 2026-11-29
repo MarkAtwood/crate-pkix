@@ -210,6 +210,7 @@ jobs:
           - dod
           - eca
           - eu-eidas
+          - fido-mds
           - icao-csca
           - in-cca
           - jp-gpki

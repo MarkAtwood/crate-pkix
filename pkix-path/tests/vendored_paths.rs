@@ -101,7 +101,7 @@ type Row = (
 type Measured = (String, usize, usize, usize, usize, usize, usize, usize);
 
 const EXPECTED: &[Row] = &[
-    ("af-national", 2, 0, 0, 0, 2, 0, 0),
+    ("adobe-aatl", 80, 69, 9, 0, 2, 67, 2),
     ("android-attest", 0, 0, 0, 0, 0, 0, 0),
     ("apple-attest", 0, 0, 0, 0, 0, 0, 0),
     ("attest-tee", 9, 9, 0, 0, 0, 9, 0),
@@ -115,6 +115,7 @@ const EXPECTED: &[Row] = &[
     ("dod", 45, 45, 0, 0, 0, 45, 0),
     ("eca", 8, 8, 0, 0, 0, 8, 0),
     ("eu-eidas", 68, 4, 4, 0, 60, 4, 0),
+    ("fido-mds", 53, 47, 0, 0, 6, 37, 6),
     ("icao-csca", 1710, 370, 171, 98, 1071, 282, 211),
     ("in-cca", 105, 55, 43, 7, 0, 55, 0),
     ("jp-gpki", 579, 236, 1, 182, 160, 52, 40),
@@ -124,7 +125,7 @@ const EXPECTED: &[Row] = &[
     ("tpm-ek-roots", 136, 136, 0, 0, 0, 136, 0),
     ("tr-kamusm", 30, 24, 6, 0, 0, 23, 1),
     ("uefi-secureboot", 10, 10, 0, 0, 0, 10, 0),
-    ("adobe-aatl", 80, 69, 9, 0, 2, 67, 2),
+    ("af-national", 2, 0, 0, 0, 2, 0, 0),
 ];
 
 fn corpus_root() -> PathBuf {
@@ -155,10 +156,19 @@ fn store_certs(store: &str) -> Option<Vec<Certificate>> {
             + "-----END CERTIFICATE-----".len();
         let (_, doc) = der::Document::from_pem(&rest[..end])
             .unwrap_or_else(|e| panic!("{store}[{}]: {e}", out.len()));
-        out.push(
-            Certificate::from_der(doc.as_bytes())
-                .unwrap_or_else(|e| panic!("{store}[{}]: {e}", out.len())),
-        );
+        // A block that does not decode is skipped rather than fatal. Three
+        // `fido-mds` attestation roots carry a 21-octet serial number,
+        // which RFC 5280 §4.1.2.2 caps at 20, so x509-cert's profile
+        // refuses the INTEGER and they never become a `Certificate`.
+        // Which certificates those are, and why, is pinned in
+        // `pkix-truststore/tests/vendored_stores.rs` under `UNPARSEABLE`
+        // -- that is where an unexpected new one fails. Skipping here
+        // keeps the other 264 certificates of that store measurable;
+        // panicking would make one publisher's malformed serial erase a
+        // whole store from the path analysis.
+        if let Ok(cert) = Certificate::from_der(doc.as_bytes()) {
+            out.push(cert);
+        }
         rest = &rest[end..];
     }
     Some(out)

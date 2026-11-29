@@ -38,7 +38,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use der::Decode as _;
-use pkix_truststore::{AnchorDefect, LoadedAnchors};
+use pkix_truststore::AnchorDefect;
 use sha2::{Digest as _, Sha256};
 
 /// The vendored stores and the number of PEM blocks each held when this
@@ -68,6 +68,7 @@ const STORES: &[(&str, usize)] = &[
     ("dod", 49),
     ("eca", 10),
     ("eu-eidas", 510),
+    ("fido-mds", 267),
     ("icao-csca", 609),
     ("in-cca", 112),
     ("jp-gpki", 55),
@@ -112,6 +113,43 @@ const TSV_COLUMNS: &[&str] = &[
 /// The prefix is the first 16 hex digits of the SHA-256 over the DER, the
 /// same bytes the store's TSV records in full. Uniqueness within a store
 /// is asserted, not assumed.
+/// Certificates in the corpus that this workspace cannot parse at all, as
+/// `(store, sha256 prefix, why)`.
+///
+/// Distinct from [`REFUSED`], which is a profile verdict on a certificate
+/// that parsed. These do not decode, so there is no verdict to give.
+///
+/// All three are attestation roots published by one Quebec vendor in the
+/// FIDO Metadata Service, and all three carry a serial number of 21
+/// significant octets: `00AA` then twenty zero bytes, `00CA` then twenty,
+/// and `00CA` then nineteen zeros and `01`. RFC 5280 §4.1.2.2 caps the
+/// serial at 20 octets, so x509-cert's RFC 5280 profile refuses the
+/// INTEGER and the certificate never becomes a `Certificate`. OpenSSL
+/// parses all three without complaint and prints the serials happily,
+/// which is exactly why they are worth pinning: a certificate the rest of
+/// the world accepts and this workspace does not is the sharpest thing
+/// this corpus can hold.
+///
+/// Pinned rather than filtered out of the corpus. A store that quietly
+/// dropped what it could not read would be measuring its own tolerance.
+const UNPARSEABLE: &[(&str, &str, &str)] = &[
+    (
+        "fido-mds",
+        "2d865d43f92d5a58",
+        "serial 00CA + 20 zero octets: 21 significant, §4.1.2.2 caps at 20",
+    ),
+    (
+        "fido-mds",
+        "ce570fc25e9ac52c",
+        "serial 00AA + 20 zero octets: 21 significant, §4.1.2.2 caps at 20",
+    ),
+    (
+        "fido-mds",
+        "ec1a6a95577842a4",
+        "serial 00CA + 19 zeros + 01: 21 significant, §4.1.2.2 caps at 20",
+    ),
+];
+
 const REFUSED: &[(&str, &str, AnchorDefect)] = &[
     (
         "adobe-aatl",
@@ -771,6 +809,566 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
     ),
     ("eu-eidas", "fa841d63bd2fbb69", AnchorDefect::NotCa),
     (
+        "fido-mds",
+        "023465554da6ec7e",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "050d4ebb551eac10",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "092bfbdeeb3d8a38",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "0a5cc4fcf3a11bda",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "0c247f03fd5237a2",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "0fa1386f80eb8713",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "1257edeeb92a9461",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "1465fa205397b876",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "149d2d9e28fd8153",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "14b0234767ff0ba2",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "155931aead8f0db1",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "159d3653d94c1d38",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "15ba5307501e1b37",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "15f7d47c53a4495c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "1746a50d73909faf", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "193ecc39dda0027a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "1a1a3fea8ed3edf8",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "1b1678b4b9bdb1e6",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "1b4280e5c5a7465f",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "1e8a4379648841e5",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "1ed341909121479d",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "209c9167b1a2ba4d",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "215f6d7bfc47c8bf",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "22142d5363f4fa65",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "2312c8d9af126143",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "231b0f48be492013",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "29e6e22229997b6b",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "2a214e8f04063df2",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "2a9a3ae549b78971",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "2ac3f42fac1012ca",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "2c86cb00e189ca04",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "2e123e6b15a0144c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "2fbde90b7106e0c5",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "315191931582111c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "31bf17f77cc9cefc", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "363bdfc130a1c4f5",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "392dbf83064ddf77", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "3c31c38bd33dfdc4",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "3c63b3e11e9b6ded",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "3d997e79c911ddab",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "3eda70e00e7b6d68",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "410188f86bdda861",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "44797c020e3bbf89",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "44c0bed890568c95",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "48d8fe4a623a616c",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("fido-mds", "490a57a0ed4bf4b9", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "4a3f8dca88833222",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "4cef95cd06fbf320",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "4ede7e8e216a4d47",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "4eec333cceac3623",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "55c7eebac38c546a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "55ead7d79cdd2f8e",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "59dcca83d5e2a683",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "5d8b90f1d77433e3",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "62cc6c9ccc33f057",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "62e0eb7a38e284e6",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "6556c975a84e7d13",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "6ca500e490143a51",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "7195352a9b50281d",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "79d714609e0858d4",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "7bdf7e4993d36060",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "7dc9f988a21ddfd1",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "7e1513598848a1ef",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "80c71c596f6180a9",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "81c07bd46de18417",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "88f8c57107ddcf93",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "891d51b9d2877d6e",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "8c2b053f0fcab43c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "8d6e5f42cb243e02",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "8f7f4f862cb93773", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "90cdcb20e2097b5b",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "915cddba4cc45c8d",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "95f8a4634d19a151",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "96f0d1e1e1fe582a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "99523d9888dbb4c8",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "9ea907a7cbda4e3d",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "a27c2b2d79f41f0c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "a5c6dad67cb3d89c",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "a95e3a6870efe735", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "aa75a1c16c6775ef",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "ab0c31ff852ae30e",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "abacb925dfcc30b1",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "adb2d60acab69ad6", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "b122bca842a8a570",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "b4e5861240badf9a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "b535b8cb2e077150",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "b58c36983a0e33ed",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "b8b0808449cc88b9",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "b8d6f83dfcccf066",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "b8e16c7a5316f443",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "b99628e72b965c84",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "bb41587460d7cc72",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "bd77ddf3508c5bf5",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "bdb74d9c3c08444e",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "c1456017f7c70f7a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "c3846bf24b9e93ca",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "cbb8863d6eb4ed67", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "cec13601b69e8b59",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    ("fido-mds", "cf265edefc21d835", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "d03930b9eec65ec7",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "d0884db3ecfe792b",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "d1f4b155abe467b7",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "d280f05359f89045",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "fido-mds",
+        "d924bba565021678",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "da82cd09da32cf21",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    ("fido-mds", "def44196266b9155", AnchorDefect::NotCa),
+    (
+        "fido-mds",
+        "df39a02118443c64",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "e489ca78b8fc3b50",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "e48a4fc3d4fbd3d3",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "e62226a31863830f",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "e77ac5884512d5ac",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "e8db8ad570f8e55e",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "e9e1252b0c255fd9",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "ebf3c353cf5e1975",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "ef84264af7bf8716",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "f050c03c41faf509",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "f267ee75c29f5b9a",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "f711869279abcff7",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "f9791869e9473030",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "fido-mds",
+        "fa3ddb360c9989ae",
+        AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
         "icao-csca",
         "086e0d70771b3248",
         AnchorDefect::BasicConstraintsNotCritical,
@@ -938,10 +1536,31 @@ fn every_vendored_certificate_parses() {
             continue;
         };
         let text = String::from_utf8(bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for (i, der) in der_blocks(&text).iter().enumerate() {
-            x509_cert::Certificate::from_der(der)
-                .unwrap_or_else(|e| panic!("{store}[{i}] is not a certificate: {e}"));
+        let mut unparseable: Vec<String> = Vec::new();
+        for der in der_blocks(&text).iter() {
+            if x509_cert::Certificate::from_der(der).is_err() {
+                unparseable.push(hex(&Sha256::digest(der))[..PREFIX].to_string());
+            }
         }
+        unparseable.sort();
+
+        let mut expected: Vec<String> = UNPARSEABLE
+            .iter()
+            .filter(|(s, _, _)| s == store)
+            .map(|(_, p, _)| (*p).to_string())
+            .collect();
+        expected.sort();
+
+        assert_eq!(
+            unparseable,
+            expected,
+            "{store}: the set of certificates this workspace cannot parse \
+             changed. Actual, as an UNPARSEABLE table:\n{}",
+            unparseable
+                .iter()
+                .map(|p| format!("    (\"{store}\", \"{p}\", \"...\"),\n"))
+                .collect::<String>()
+        );
     }
 }
 
@@ -1044,17 +1663,25 @@ fn the_anchor_profile_refuses_exactly_the_documented_certificates() {
              so the REFUSED table cannot name them apart"
         );
 
-        let loaded: LoadedAnchors =
-            pkix_truststore::from_pem(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for r in &loaded.rejected {
-            let print = prints
-                .get(r.index)
-                .unwrap_or_else(|| panic!("{store}: rejected index {} has no block", r.index));
-            actual.push((
-                (*store).to_string(),
-                print[..PREFIX].to_string(),
-                defect_of(&r.source),
-            ));
+        // Per certificate rather than `from_pem` over the whole bundle:
+        // `Certificate::load_pem_chain` fails the entire bundle on the
+        // first block it cannot decode, and `fido-mds` holds three such
+        // blocks (see `UNPARSEABLE`). Loading per block keeps the other
+        // 264 measurable. Whether `from_pem` ought to skip-and-record an
+        // undecodable block, the way it already skip-and-records a
+        // profile-refused one, is a live design question and is not
+        // settled here: see PKIX-7fo2.10.
+        for (index, der) in blocks.iter().enumerate() {
+            if x509_cert::Certificate::from_der(der).is_err() {
+                continue; // accounted for by UNPARSEABLE
+            }
+            if let Err(e) = pkix_truststore::from_der(der) {
+                actual.push((
+                    (*store).to_string(),
+                    prints[index][..PREFIX].to_string(),
+                    defect_of_load(&e),
+                ));
+            }
         }
     }
     actual.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
@@ -1086,9 +1713,17 @@ fn render_table(rows: &[(String, String, AnchorDefect)]) -> String {
 /// Hex digits of the SHA-256 prefix the [`REFUSED`] table keys on.
 const PREFIX: usize = 16;
 
-fn defect_of(source: &pkix_truststore::AnchorError) -> AnchorDefect {
-    match source {
-        pkix_truststore::AnchorError::TrustAnchorRejected { defect } => *defect,
-        other => panic!("a rejected anchor carried an unexpected error: {other:?}"),
+/// The profile defect behind a single-certificate load failure.
+///
+/// Panics on anything else deliberately: a failure that is neither a
+/// profile refusal nor a parse failure would be a new category, and
+/// bucketing it silently would hide it.
+fn defect_of_load(e: &pkix_truststore::Error) -> AnchorDefect {
+    match e {
+        pkix_truststore::Error::AnchorRejected { source, .. } => match source {
+            pkix_truststore::AnchorError::TrustAnchorRejected { defect } => *defect,
+            other => panic!("a rejected anchor carried an unexpected error: {other:?}"),
+        },
+        other => panic!("an unexpected load failure: {other:?}"),
     }
 }
