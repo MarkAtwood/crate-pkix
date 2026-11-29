@@ -1,29 +1,26 @@
 {
-  "compaction_level": 0,
-  "content_hash": "c21c720c6da6d22d3ebca5db0b0b1c964e8d805348144381fb06e7ec30139628",
+  "id": "PKIX-tit4.29",
+  "title": "Error::MalformedAnchor struct variant lacks #[non_exhaustive], blocking non-breaking field additions",
+  "description": "The enum-level `#[non_exhaustive]` on `Error` (lib.rs:353) admits new\n*variants* in minor releases, but does NOT protect fields inside\nexisting struct variants. `Error::MalformedAnchor { index, source }`\n(lib.rs:397-402) is the only struct-variant in `Error`, and it lacks\nits own `#[non_exhaustive]` attribute.\n\nConcrete consequence: a future minor release that wants to surface\nadditional diagnostic context — e.g., the offending certificate's\nserial number, subject DN, or the raw DER bytes — cannot do so\nnon-breakingly. Every caller pattern-matching the variant with full\nfield destructuring breaks at compile time:\n\n```rust\n// Caller code that currently compiles:\nmatch err {\n    Error::MalformedAnchor { index, source } =\u003e log(index, source),\n    _ =\u003e /* enum-level non_exhaustive covered by `_` */,\n}\n```\n\nAfter adding a third field, that match must become\n`{ index, source, .. }` — a breaking change for every consumer.\n\nThis is inconsistent with the rest of the public surface:\n- `IoFailure` (lib.rs:223) is `#[non_exhaustive]` and its doc\n  explicitly promises 'future minor releases may surface additional\n  context'.\n- `TrustAnchor` in pkix-path is `#[non_exhaustive]` (pkix-path/src/lib.rs:650)\n  with the same promise.\n- The `Error` enum itself is `#[non_exhaustive]`.\n\nThe fix is one line: add `#[non_exhaustive]` to the variant declaration.\nPer-variant `#[non_exhaustive]` is stable since Rust 1.40, well within\nthe workspace MSRV of 1.73.\n\n```rust\n#[non_exhaustive]\nMalformedAnchor {\n    index: usize,\n    source: DerError,\n},\n```\n\nInternal call site in lib.rs:579-585 already uses functional update via\nthe struct-literal syntax; that pattern remains legal inside the\ndefining crate. The tests at lib.rs:740-744 use full destructuring and\nwould need `.. }` added, which is a single-character change.\n\nPre-1.0 this is a free fix; post-1.0 it becomes a 'we can't grow the\ndiagnostic surface without a major bump' problem. File now while\nbreaking changes are still free per workspace policy (AGENTS.md\n'Project phase and decision framing': breaking changes are the\nmechanism for getting the design right).\n\nEngineering basis: structural forward-compat consistency. Not opinion.",
+  "notes": "Done in 7f320df5, and it found something.\n\nTwo corrections to this bead's premise. It says MalformedAnchor \"is the\nonly struct-variant in Error\" -- false since AnchorRejected was added.\nBoth now carry #[non_exhaustive], and the four call sites that\ndestructured them exhaustively take `..`.\n\nSecond, and the real find: AnchorRejected carried an `Option\u003cusize\u003e`\nindex that nothing ever set to `Some`. Its only construction site is\n`from_der`, which is handed one certificate and passes `None`. The bundle\nloaders never produce the variant at all -- a certificate that decodes\nand cannot be an anchor goes into LoadedAnchors::rejected as a\nRejectedAnchor, which has its own index, so the rest of the bundle loads.\nSo the field was structurally always None and the Display arm for the\nindexed form was unreachable from any public entry point. Both removed.\n\nHow the attribute exposed it is an argument for the attribute beyond\nfuture-proofing, and worth keeping: tests/error_rendering.rs was building\n`AnchorRejected { index: Some(2), .. }` with a struct expression purely\nto exercise that unreachable arm. #[non_exhaustive] forbids external\nconstruction, so the test could no longer synthesise an error no caller\ncan receive -- and what it was pinning was rendering nobody would ever\nsee. The test now obtains both errors from the API; MalformedAnchor comes\nfrom from_der_iter([good, good, bad]) so the non-zero index is still\ncovered, and the message really is \"malformed certificate at position 2\",\nverified by running it.\n\nLanded in pkix-truststore 0.4.0, which was already breaking for the\nfrom_pem skip-and-record change (PKIX-7fo2.10) and unreleased -- so the\nwindow this bead needed was already open rather than having to be\ncreated.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T09:44:58Z",
   "created_by": "Mark Atwood",
-  "description": "The enum-level `#[non_exhaustive]` on `Error` (lib.rs:353) admits new\n*variants* in minor releases, but does NOT protect fields inside\nexisting struct variants. `Error::MalformedAnchor { index, source }`\n(lib.rs:397-402) is the only struct-variant in `Error`, and it lacks\nits own `#[non_exhaustive]` attribute.\n\nConcrete consequence: a future minor release that wants to surface\nadditional diagnostic context \u2014 e.g., the offending certificate's\nserial number, subject DN, or the raw DER bytes \u2014 cannot do so\nnon-breakingly. Every caller pattern-matching the variant with full\nfield destructuring breaks at compile time:\n\n```rust\n// Caller code that currently compiles:\nmatch err {\n    Error::MalformedAnchor { index, source } => log(index, source),\n    _ => /* enum-level non_exhaustive covered by `_` */,\n}\n```\n\nAfter adding a third field, that match must become\n`{ index, source, .. }` \u2014 a breaking change for every consumer.\n\nThis is inconsistent with the rest of the public surface:\n- `IoFailure` (lib.rs:223) is `#[non_exhaustive]` and its doc\n  explicitly promises 'future minor releases may surface additional\n  context'.\n- `TrustAnchor` in pkix-path is `#[non_exhaustive]` (pkix-path/src/lib.rs:650)\n  with the same promise.\n- The `Error` enum itself is `#[non_exhaustive]`.\n\nThe fix is one line: add `#[non_exhaustive]` to the variant declaration.\nPer-variant `#[non_exhaustive]` is stable since Rust 1.40, well within\nthe workspace MSRV of 1.73.\n\n```rust\n#[non_exhaustive]\nMalformedAnchor {\n    index: usize,\n    source: DerError,\n},\n```\n\nInternal call site in lib.rs:579-585 already uses functional update via\nthe struct-literal syntax; that pattern remains legal inside the\ndefining crate. The tests at lib.rs:740-744 use full destructuring and\nwould need `.. }` added, which is a single-character change.\n\nPre-1.0 this is a free fix; post-1.0 it becomes a 'we can't grow the\ndiagnostic surface without a major bump' problem. File now while\nbreaking changes are still free per workspace policy (AGENTS.md\n'Project phase and decision framing': breaking changes are the\nmechanism for getting the design right).\n\nEngineering basis: structural forward-compat consistency. Not opinion.",
-  "ephemeral": 0,
-  "id": "PKIX-tit4.29",
-  "is_template": 0,
-  "issue_type": "task",
+  "updated_at": "2026-11-29T01:21:35.217374174Z",
+  "closed_at": "2026-11-29T01:21:35.217374174Z",
+  "close_reason": "Closed",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 2,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "Error::MalformedAnchor struct variant lacks #[non_exhaustive], blocking non-breaking field additions",
-  "updated_at": "2026-05-14T09:44:58Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-tit4",
+      "type": "parent-child",
       "created_at": "2026-05-14T02:44:58Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-tit4",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }
