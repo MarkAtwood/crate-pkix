@@ -63,6 +63,17 @@ lint-oracles = [
     "dep:pkix-profiles-cabf",
 ]
 
+# The rustls-webpki path-validation oracle (PKIX-ady7.2). Off by default
+# so the baseline oracle runs do not link a second verifier, and so a
+# machine without it can still build the harness.
+#
+# This is the oracle the credibility comparison needs: webpki is the
+# verifier the Rust TLS ecosystem actually uses, and it is also the only
+# external oracle here that checks peer identity, which is what 9,796 of
+# x509-limbo's 9,807 testcases turn on. OpenSSL and pyca abstain on
+# every one of those.
+webpki-oracle = ["dep:webpki", "dep:pki-types"]
+
 [dependencies]
 # Core path validation under test. Default features give us DefaultVerifier —
 # exactly what an unsuspecting downstream consumer would get. That is the right
@@ -123,6 +134,15 @@ serde_json = { workspace = true }
 # Optional lint-domain oracle dependencies. Activated only when the
 # `lint-oracles` cargo feature is on. See the feature definition above for
 # the architectural context (PKIX-hbzo.1.1).
+# rustls-webpki, for the `webpki-oracle` feature. `default-features =
+# false` plus `ring`: the same configuration pkix-bench measures, so the
+# oracle and the size/speed columns of the comparison table are the same
+# library built the same way.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std", "ring", "alloc"], optional = true }
+# webpki's input types (CertificateDer, UnixTime, ServerName). Its own
+# crate, named here because the oracle constructs them directly.
+pki-types = { package = "rustls-pki-types", version = "1", optional = true }
+
 pkix-zlint-bridge  = { workspace = true, optional = true }
 pkix-lint          = { workspace = true, optional = true }
 pkix-lint-cabf     = { workspace = true, optional = true }

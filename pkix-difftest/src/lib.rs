@@ -95,6 +95,10 @@ pub enum OracleName {
     OpenSsl,
     /// pyca/cryptography `x509.verification.PolicyBuilder` Python sidecar.
     Pyca,
+    /// `rustls-webpki`, in-process (PKIX-ady7.2). Requires the
+    /// `webpki-oracle` feature; the variant exists unconditionally so
+    /// reports and baselines can name it either way.
+    Webpki,
 }
 
 impl OracleName {
@@ -114,7 +118,15 @@ impl OracleName {
     pub fn honours_policy_inputs(self) -> bool {
         match self {
             Self::PkixPath => true,
-            Self::OpenSsl | Self::Pyca => false,
+            // webpki implements no certificate policy processing at
+            // all -- no policy tree, no policy mapping, no
+            // inhibitAnyPolicy -- and takes no initial-policy-set. That
+            // is a design decision rather than a gap: it validates web
+            // PKI TLS chains, where none of it is used. So it abstains
+            // here for the same reason the other two do, and the
+            // comparison table says so rather than scoring 249 PKITS
+            // vectors against it.
+            Self::OpenSsl | Self::Pyca | Self::Webpki => false,
         }
     }
 
@@ -137,7 +149,13 @@ impl OracleName {
     #[must_use]
     pub fn honours_peer_identity(self) -> bool {
         match self {
-            Self::PkixPath => true,
+            // webpki does check it, via
+            // `verify_is_valid_for_subject_name`, which makes it the
+            // only external oracle here that can be compared with
+            // pkix-path on x509-limbo at all: 9,796 of limbo's 9,807
+            // testcases state an expected peer name, and OpenSSL and
+            // pyca abstain on every one. PKIX-ady7.2.
+            Self::PkixPath | Self::Webpki => true,
             Self::OpenSsl | Self::Pyca => false,
         }
     }
@@ -148,6 +166,7 @@ impl OracleName {
             OracleName::PkixPath => "pkix-path",
             OracleName::OpenSsl => "openssl",
             OracleName::Pyca => "pyca",
+            OracleName::Webpki => "webpki",
         }
     }
 }

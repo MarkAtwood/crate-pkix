@@ -8,7 +8,11 @@
 //! - `pkix_path`: implemented (PKIX-7nsf.1).
 //! - `openssl`:   implemented (PKIX-7nsf.2).
 //! - `pyca`:      implemented (PKIX-7nsf.3).
+//! - `webpki`:    implemented (PKIX-ady7.2), behind the `webpki-oracle`
+//!   feature so the default build does not pull in a second verifier.
 
 pub mod openssl;
 pub mod pkix_path;
 pub mod pyca;
+#[cfg(feature = "webpki-oracle")]
+pub mod webpki;

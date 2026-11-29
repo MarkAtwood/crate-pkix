@@ -562,6 +562,18 @@ fn run_oracle(name: OracleName, chain: &Chain) -> std::io::Result<Verdict> {
         OracleName::PkixPath => oracles::pkix_path::verify(chain),
         OracleName::OpenSsl => oracles::openssl::verify(chain),
         OracleName::Pyca => oracles::pyca::verify(chain),
+        #[cfg(feature = "webpki-oracle")]
+        OracleName::Webpki => oracles::webpki::verify(chain),
+        // The variant exists unconditionally so baselines and reports
+        // can name it either way; running it needs the feature. An
+        // error rather than a silent skip, because a run that quietly
+        // dropped an oracle would publish a comparison with a missing
+        // column and no sign of it.
+        #[cfg(not(feature = "webpki-oracle"))]
+        OracleName::Webpki => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the webpki oracle needs --features webpki-oracle",
+        )),
     }
 }
 
@@ -578,9 +590,10 @@ fn parse_oracle_name(s: &str) -> std::io::Result<OracleName> {
         "pkix-path" => Ok(OracleName::PkixPath),
         "openssl" => Ok(OracleName::OpenSsl),
         "pyca" => Ok(OracleName::Pyca),
+        "webpki" => Ok(OracleName::Webpki),
         other => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("unknown oracle: {other:?} (try pkix-path, openssl, pyca)"),
+            format!("unknown oracle: {other:?} (try pkix-path, openssl, pyca, webpki)"),
         )),
     }
 }

@@ -385,6 +385,29 @@ along with our reasoning for each, are documented in
 disagrees with another validator, that document is the first place to
 look.
 
+### Beside `rustls-webpki`
+
+[**COMPARISON.md**](COMPARISON.md) runs `pkix-path` and
+[`rustls-webpki`](https://github.com/rustls/webpki) through the *same*
+harness over three corpora — x509-limbo, BetterTLS and NIST PKITS —
+so the numbers are comparable rather than quoted from two projects'
+READMEs. It covers verdict agreement per corpus, every disagreement
+grouped by the design decision behind it, binary size and throughput.
+
+The two agree on the verdict for **9,838 of the 9,944 chains both
+attempt**. Of the 106 that differ, 53 are `webpki` being deliberately
+different and 16 are `pkix-path` being deliberately different; the
+table names which in every row.
+
+It is deliberately not a scoreboard. `rustls-webpki` validates web PKI
+TLS chains and declines certificate policy processing, delta CRLs,
+indirect CRLs and OCSP by design — PKITS is largely about exactly
+those, and scoring a scope decision as a failure would be both unfair
+and uninformative. What the size and speed columns buy is also stated
+plainly: `pkix-path` costs 1.2x to 2.0x the bytes and about 3x the
+time, and the 20x and 2x this project's own prose once claimed were
+both wrong.
+
 ## Standards
 
 | Document | Title |
