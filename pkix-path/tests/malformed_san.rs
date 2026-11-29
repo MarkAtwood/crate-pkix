@@ -111,12 +111,11 @@ fn cert(der: &[u8]) -> Certificate {
 /// checked against, is untouched. So the leaf's signature still verifies
 /// and the test reaches the name constraint check for the right reason.
 fn root_with_name_constraints(root_der: &[u8]) -> Certificate {
-    let mut permitted = GeneralSubtrees::new();
-    permitted.push(GeneralSubtree {
+    let permitted: GeneralSubtrees = vec![GeneralSubtree {
         base: GeneralName::DnsName("example.com".to_string().try_into().expect("IA5")),
         minimum: 0,
         maximum: None,
-    });
+    }];
     let nc = NameConstraints {
         permitted_subtrees: Some(permitted),
         excluded_subtrees: None,
