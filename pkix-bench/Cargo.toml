@@ -97,6 +97,13 @@ name              = "verify"
 harness           = false
 required-features = ["_pkix", "_webpki"]
 
+# Not a size target: a loop around one stage for a profiler to look at.
+# Needs no `webpki`, so it builds under either pkix feature alone.
+[[bin]]
+name              = "profile-validate"
+path              = "src/bin/profile_validate.rs"
+required-features = ["_pkix"]
+
 [[bin]]
 name              = "size-baseline"
 path              = "src/bin/size_baseline.rs"

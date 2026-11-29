@@ -7,7 +7,8 @@ workspace can stop quoting round numbers about itself.
 The claim this replaces was "20× bigger, 2× slower", which was inherited
 from conversation and never measured. Neither half survived: the size
 figure was wrong by a factor of ten to seventeen, and the speed figure
-was optimistic rather than pessimistic.
+was optimistic rather than pessimistic. Decomposing the speed figure then
+found a real defect, which is fixed; the numbers below are after it.
 
 ## How to re-run
 
@@ -67,17 +68,17 @@ x509-limbo corpus, each a corpus `SUCCESS` case carrying its own
 depends on when the benchmark ran. Criterion, 100 samples; the figures
 are the point estimate.
 
-| chain | certs | verification path | `pkix-path` | `webpki` | ratio |
-|---|---:|---|---:|---:|---:|
-| `rsa2048-d3` | 3 | RSA-2048, SHA-256 | 120.1 µs | 34.6 µs | 3.47× |
-| `rsa-mixed-d3` | 3 | RSA-2048 + RSA-4096, SHA-256/384 | 268.3 µs | 80.6 µs | 3.33× |
-| `rsa-d4` | 4 | RSA-4096 ×2 + RSA-2048 | 517.8 µs | 153.7 µs | 3.37× |
-| `p256-d2` | 2 | ECDSA P-256, SHA-256 | 157.5 µs | 46.7 µs | 3.37× |
-| `p256-p384-d3` | 3 | ECDSA P-256 + P-384 | 576.7 µs | 508.1 µs | 1.14× |
+| chain | certs | SANs on leaf | verification path | `pkix-path` | `webpki` | ratio |
+|---|---:|---:|---|---:|---:|---:|
+| `rsa2048-d3` | 3 | 3 | RSA-2048, SHA-256 | 119.3 µs | 34.1 µs | 3.50× |
+| `rsa-mixed-d3` | 3 | 65 | RSA-2048 + RSA-4096, SHA-256/384 | 265.6 µs | 80.1 µs | 3.32× |
+| `rsa-d4` | 4 | 163 | RSA-4096 ×2 + RSA-2048 | 503.6 µs | 151.1 µs | 3.33× |
+| `p256-d2` | 2 | 5 | ECDSA P-256, SHA-256 | 149.4 µs | 46.7 µs | 3.20× |
+| `p256-p384-d3` | 3 | 5 | ECDSA P-256 + P-384 | 579.6 µs | 493.0 µs | 1.18× |
 
-**3.4× slower, not 2×** — except on the P-384 chain, where the two are
-within 14% of each other because `ring`'s P-384 is also slow. The ECDSA
-rows are the ones to read carefully: P-256 is a 3.4× gap and P-384 is
+**3.3× slower, not 2×** — except on the P-384 chain, where the two are
+within 18% of each other because `ring`'s P-384 is also slow. The ECDSA
+rows are the ones to read carefully: P-256 is a 3.2× gap and P-384 is
 almost none, from the same pair of libraries on adjacent curves. A single
 "how much slower" number does not survive contact with that.
 
@@ -85,34 +86,60 @@ almost none, from the same pair of libraries on adjacent curves. A single
 
 Signature verification is removed from both sides — `pkix-path` takes a
 `SignatureVerifier`, webpki takes `&dyn SignatureVerificationAlgorithm`,
-so both accept one that does nothing — leaving parsing, name chaining,
-validity, constraints, key usage and the policy tree. Subtracting gives
-the arithmetic.
+so both accept one that does nothing — and parsing is hoisted out as far
+as each API allows. What is left is parsing, and path validation:
+name chaining, validity, constraints, key usage and the policy tree.
 
-| chain | path validation | | | signature arithmetic | | |
-|---|---:|---:|---:|---:|---:|---:|
-| | `pkix-path` | `webpki` | ratio | RustCrypto | `ring` | ratio |
-| `rsa2048-d3` | 21.7 µs | 1.21 µs | **17.9×** | 98.4 µs | 33.4 µs | 2.95× |
-| `rsa-mixed-d3` | 28.0 µs | 1.27 µs | **22.0×** | 240.3 µs | 79.3 µs | 3.03× |
-| `rsa-d4` | 54.7 µs | 1.96 µs | **27.9×** | 463.1 µs | 151.8 µs | 3.05× |
-| `p256-d2` | 12.5 µs | 0.82 µs | **15.2×** | 145.0 µs | 45.9 µs | 3.16× |
-| `p256-p384-d3` | 21.8 µs | 1.34 µs | **16.3×** | 554.9 µs | 506.7 µs | 1.10× |
+| chain | path validation | | | certificate parsing | | signature arithmetic | | |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| | `pkix-path` | `webpki` | ratio | `pkix-path` | `webpki` | RustCrypto | `ring` | ratio |
+| `rsa2048-d3` | 7.28 µs | 0.66 µs | 11.1× | 12.7 µs | 0.56 µs | 98.6 µs | 32.8 µs | 3.01× |
+| `rsa-mixed-d3` | 6.93 µs | 0.61 µs | 11.4× | 11.3 µs | 0.60 µs | 247.0 µs | 78.8 µs | 3.13× |
+| `rsa-d4` | 11.73 µs | 1.37 µs | 8.6× | 18.2 µs | 0.66 µs | 472.5 µs | 149.1 µs | 3.17× |
+| `p256-d2` | 3.26 µs | 0.13 µs | 25.3× | 8.1 µs | 0.64 µs | 137.8 µs | 45.9 µs | 3.00× |
+| `p256-p384-d3` | 6.87 µs | 0.62 µs | 11.0× | 11.2 µs | 0.55 µs | 560.7 µs | 491.8 µs | 1.14× |
 
-Two findings, and the second is the uncomfortable one.
+Three separate stories, and they have nothing to do with each other.
 
-The crypto gap is about 3×, consistently, and it is RustCrypto's portable
+**The crypto gap is a consistent 3×**, and it is RustCrypto's portable
 Rust against `ring`'s hand-written assembly. It is not a fact about
-either verifier, it is the price of the `no_std` pure-Rust posture, and
-a caller who wants it back can supply their own `SignatureVerifier` —
-which is what that trait is for.
+either verifier, it is the price of the pure-Rust posture, and a caller
+who wants it back can supply their own `SignatureVerifier` — which is
+what that trait is for. It is also the whole of the end-to-end headline:
+signature arithmetic is 83–97% of every row above.
 
-**The path validation gap is 15× to 28×, and that part is ours.** It is
-small in absolute terms — 20 to 50 µs on chains whose crypto costs 100
-to 500 µs, so 15–20% of the end-to-end figure — which is why it hides
-inside the 3.4× headline. It also grows with chain depth faster than
-webpki's does: four certificates cost `pkix-path` 2.5× what three do,
-against webpki's 1.6×. Not measured here: where it goes. See
-`PKIX-ady7.4`.
+**The parsing gap is 13–28× and is not about path validation at all.**
+`x509_cert::Certificate` is a fully owned tree — every string, name and
+extension allocated and copied out of the DER — while webpki holds
+`untrusted::Input` slices over the caller's bytes and decodes lazily.
+Those are different data structures serving different purposes, and
+`pkix-path` takes `x509_cert::Certificate` on purpose, so that the rest
+of the RustCrypto ecosystem composes with it.
+
+**The path validation gap is 8.6× to 25×**, and that part belongs to this
+workspace. Of what remains, callgrind puts 59% in
+`encode_tbs_certificate`: re-serialising the TBSCertificate to recover
+the bytes that were signed, because `x509_cert::Certificate` does not
+retain the bytes it was decoded from. Three certificates, two structural
+passes each through a generic DER encoder. That is not reachable from
+inside `pkix-path` — see `PKIX-ady7.5`.
+
+The rest is name comparison: `names_match` 19%, `check_issuer_linkage`
+11%, `is_self_issued_cert` 4%, which between them normalise every
+distinguished name in the path under RFC 4518 before comparing it. webpki
+compares DN bytes.
+
+Note what is *not* in that list any more. The first measurement of this
+put the path validation gap at 15× to 28×, growing with chain depth
+— and the growth was not depth. It was the `subjectAltName` extension:
+one decode of the 163 `dNSName` entries on the microsoft.com leaf was 49%
+of `validate_path`, on a chain that read none of them, because it has no
+name constraints. `pkix-path` now decodes the extension only where
+something reads it, which took `rsa-d4` from 35.1 µs to 11.7 µs and
+`rsa-mixed-d3` from 14.7 µs to 6.9 µs. With that gone, four
+certificates cost 1.61× what three do against webpki's 2.07×: depth
+scaling is now the better of the two, and the apparent superlinearity was
+one unusually large certificate all along.
 
 ### What the comparison does and does not control for
 
@@ -126,10 +153,12 @@ What this one does instead:
   intermediates its path needs, so its search has one candidate at every
   step. It pays for the search machinery, not for dead branches.
 - **Measured, not argued.** The EKU check webpki performs and
-  `validate_path` does not costs **34 ns** — 2.8% of webpki's path
-  validation time and 0.1% of its end-to-end time. The `eku-cost` group
-  runs one chain with `KeyUsage::server_auth()` and once with a validator
-  that accepts anything, and that is the gap.
+  `validate_path` does not costs on the order of **100 ns** — under 10%
+  of webpki's path validation time and under 0.5% of its end-to-end time.
+  The `eku-cost` group runs one chain with `KeyUsage::server_auth()` and
+  once with a validator that accepts anything. Successive runs put the gap
+  between 34 ns and 110 ns, which is the honest precision available at
+  that scale; either figure settles the question it was asked.
 - **Named, not removed.** The `pre-parsed` benchmark group hoists parsing
   out of the timed region, and hoists a *different amount* on each side:
   `validate_path` takes parsed certificates and a prepared anchor, so all

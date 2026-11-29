@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-ady7.5",
+  "title": "encode_tbs_certificate is 59% of path validation, and pkix-path cannot fix it alone",
+  "description": "Measured with callgrind on the 4-certificate chain in pkix-bench, with\nsignature verification stubbed out and parsing hoisted, so the figure is\npath validation and nothing else:\n\n  encode_tbs_certificate      59.0%\n  names_match                 19.0%\n  check_issuer_linkage        10.9%\n  is_self_issued_cert          4.4%\n  PolicyGraph::add_certificate_policies  3.9%\n\nencode_tbs_certificate re-serialises the TBSCertificate to recover the\nbytes that were signed. It has to, because x509_cert::Certificate is a\nparsed tree that does not retain the DER it was decoded from, and\nvalidate_path is handed only the parsed form. Three certificates per\nchain, and der's Encode::encode_to_vec makes two structural passes per\nfield (encoded_len, then encode), over a TBS that is kilobytes once a\nleaf carries a real subjectAltName.\n\nwebpki pays none of this: its certificate is untrusted::Input slices\nover the caller's bytes, so the signed message is a subslice it already\nhas.\n\nWhat has already been taken, in the commit that filed this: a capacity\nhint sized from the extension values, so `body` stops reallocating and\nmemcpying its way up through the doublings. Worth about 14% of\nvalidate_path on the 4-certificate chain. There is nothing else to win\ninside the function -- the remaining cost is two generic passes over\nreal bytes.\n\nSo the fix is architectural and is a maintainer's call, not a local\noptimisation. Three shapes, in increasing order of invasiveness:\n\n1. Upstream. Ask x509-cert to retain the TBSCertificate's source slice\n   on decode (it already holds the full DER lifetime in the borrowed\n   decode path). Every consumer that verifies a signature needs this,\n   so it is not a PKIX-specific request. Cheapest if accepted, slowest\n   to land.\n2. A validate_path variant that takes the DER alongside the parsed\n   certificate, and uses the slice as the signed message when given\n   one. Every caller already has the bytes -- they parsed the\n   certificate from them -- so this asks for nothing a caller does not\n   have. Costs an API surface.\n3. A certificate wrapper in pkix-path that owns DER plus a parsed view.\n   Most control, most duplication of x509-cert's job.\n\nWorth noting before anyone acts: re-encoding is also a latent\ncorrectness hazard, not only a cost. A certificate whose TBS is not\ncanonical DER re-encodes to different bytes than were signed, and the\nsignature then fails on a certificate that is cryptographically fine.\nUsing the original slice removes that whole class. That may be the\nstronger argument for doing it at all.\n\nLower priority than it looks: this is 59% of 7-12 us, behind 100-500 us\nof signature arithmetic, so it is 2% of an end-to-end TLS path\nvalidation. It matters for callers with a hardware verifier, a\nresumption cache, or a no-crypto conformance pass, and for nobody else.\n\nMeasured 2026-11-28. Method: pkix-bench/README.md, and\n`target/release/profile-validate validate rsa-d4 200` under\n`valgrind --tool=callgrind`.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T05:44:23.108894976Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T05:44:23.108894976Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ady7.5",
+      "depends_on_id": "PKIX-ady7",
+      "type": "parent-child",
+      "created_at": "2026-11-29T05:44:23.259820159Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
