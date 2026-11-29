@@ -126,36 +126,39 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,759 chains, 40 ground-truth disagreements, all 40
+# x509-limbo Tier-2, 9,759 chains, 38 ground-truth disagreements, all 38
 # classified in classify-disagreements.py, where each rationale sits next
 # to the group it justifies. The budget is zero and must stay there: a
 # new disagreement now fails this gate until someone says what it is.
 #
 # 32 are scope -- rules this workspace leaves to pkix-lint and
-# pkix-lint-cabf -- 3 are the harness's own configuration, and 5 ARE
-# OUTSTANDING AGAINST THIS WORKSPACE, each with a bead. That last number
-# was zero until PKIX-ady7.3, and the five did not appear because
-# anything regressed: they appeared because 28 testcases that had been
-# dropped at load time started being evaluated.
+# pkix-lint-cabf -- 3 are the harness's own configuration, 2 are corpus
+# expectations disputed on the record, and 1 is outstanding against this
+# workspace with a bead.
 #
-# The loader used to drop every testcase carrying any `features` tag. The
-# filter is now per-feature (`Feature::out_of_scope` in
-# corpus/limbo.rs), because a tag names a subsystem and the only
-# question worth asking is whether this workspace implements it. Lifting
-# the four that it does -- has-crl, has-policy-constraints,
-# has-cert-policies/no-cert-policies, name-constraint-dn -- added 28
-# chains and found five defects:
+# THE NUMBER WENT 35 -> 40 -> 38 IN ONE SITTING, and the arithmetic
+# matters more than the total. PKIX-ady7.3 replaced the loader's blanket
+# "any feature tag means out of scope" filter with one decision per
+# feature, which added 28 chains and found five defects. PKIX-1y95 and
+# PKIX-rhmc then fixed four of them:
 #
-#   PKIX-1y95  RFC 5280 6.3.3(f) is skipped when the CRL issuer is the
-#              trust anchor, so PKIX-4ech's RFC 10007 work was
-#              unobservable from any corpus    1 chain
-#   PKIX-rhmc  cRLNumber presence and criticality unchecked (5.2.3), and
-#              a duplicate revoked serial accepted  3 chains
-#   PKIX-0qb8  no lint checks that policyConstraints is critical
-#              (4.2.1.11)                      1 chain
+#   PKIX-1y95  step (f) now runs when the CRL issuer is the trust
+#              anchor, so crl::issuer-missing-crlsign agrees -- and
+#              crl::issuer-no-keyusage-extension began diverging,
+#              deliberately, because it quotes the pre-RFC-10007
+#              wording of 6.3.3(f) verbatim in its own description.
+#   PKIX-rhmc  cRLNumber presence and criticality (5.2.3) are enforced,
+#              so crl::crlnumber-missing and crl::crlnumber-critical
+#              agree. The duplicate-entry ambiguity is refused for the
+#              serial under test, which leaves
+#              crl-duplicate-revoked-serial disagreeing on the blanket
+#              CA/Browser Forum rule this workspace does not implement.
 #
-# name-constraint-dn produced NO disagreements across its five chains:
-# directoryName subtrees were already right.
+# 20 of the 22 CRL chains now agree, and both remainders are deliberate.
+#
+# The one still outstanding is PKIX-0qb8: nothing checks that
+# policyConstraints is marked critical (4.2.1.11), and that bead is about
+# the class of extension-criticality MUSTs rather than the one instance.
 #
 # The lesson worth keeping is about the shape of the old filter rather
 # than any one defect. A blanket "any feature tag means out of scope"
@@ -163,6 +166,9 @@ standing alone.
 # pieces of implemented behaviour -- CRL checking, policy constraints,
 # directoryName constraints -- had no corpus evidence either way, and
 # nobody could tell which of the three was which from the gate's output.
+# Worse, two of the defects it hid were in code with unit tests passing:
+# PKIX-4ech's RFC 10007 check was unreachable from every chain shape the
+# corpus ships, and nothing anywhere said so.
 #
 # It was 42, and the seven that left were the whole return on the
 # exercise: rfc5280::ca-empty-subject, a CA:TRUE certificate with an

@@ -154,6 +154,7 @@ def crl(issuer_name, key, indirect, dp_name=None):
             ),
             critical=True,
         )
+        .add_extension(x509.CRLNumber(1), critical=False)
         .sign(key, hashes.SHA256())
     )
 

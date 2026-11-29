@@ -53,7 +53,7 @@ const CRL_EMPTY: &[u8] = include_bytes!("fixtures/http-crl-empty.der");
 
 /// Validation timestamp inside the test CRL's thisUpdate / nextUpdate
 /// window. Same value as the sync suite.
-const NOW: u64 = 1_780_272_000;
+const NOW: u64 = 1_797_292_800;
 
 fn parse_cert(b: &[u8]) -> Certificate {
     Certificate::from_der(b).unwrap()

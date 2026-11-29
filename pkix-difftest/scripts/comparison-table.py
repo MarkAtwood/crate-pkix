@@ -142,11 +142,14 @@ PKIX_FAILS: list[Cause] = [
     Cause(r"revocation: .*(undetermined|status of cert)", "undetermined revocation status", "harness",
           "pkix-path could not determine a status and fails closed; the "
           "harness runs webpki with UnknownStatusPolicy::Allow. Two "
-          "reasons reach this row and only one is about coverage: a "
-          "chain's CRLs need not cover every certificate in it, and "
-          "separately pkix-path refuses a CRL outright under RFC 5280 "
-          "6.3.3(f) when its issuer is not certified to sign CRLs "
-          "(PKIX-4ech, PKIX-1y95) -- a refusal webpki does not make"),
+          "shapes reach this row and only one is about coverage. A "
+          "chain's CRLs need not cover every certificate in it. "
+          "Separately, pkix-path refuses a CRL outright for an RFC 5280 "
+          "chapter 5 profile violation webpki does not check -- a CRL "
+          "issuer not certified to sign CRLs (6.3.3(f), as amended by "
+          "RFC 10007), a missing or critical cRLNumber (5.2.3), a "
+          "duplicate entry for the serial under test -- and a refused "
+          "CRL leaves the status undetermined rather than clear"),
     Cause(r"path length exceeds", "pathLenConstraint accounting", "both, differently",
           "basicConstraints pathLenConstraint accounting"),
     Cause(r"signature invalid", "path building", "both, differently",

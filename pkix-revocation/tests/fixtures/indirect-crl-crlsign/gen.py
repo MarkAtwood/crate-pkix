@@ -152,6 +152,7 @@ def main():
             ),
             critical=True,
         )
+        .add_extension(x509.CRLNumber(1), critical=False)
         .sign(crl_issuer_key, hashes.SHA256())
     )
 
@@ -164,8 +165,45 @@ def main():
         .issuer_name(ca_name)
         .last_update(CRL_THIS)
         .next_update(CRL_NEXT)
+        .add_extension(x509.CRLNumber(1), critical=False)
         .sign(ca_key, hashes.SHA256())
     )
+
+    # RFC 5280 §5.2.3 and the duplicate-entry ambiguity (PKIX-rhmc). Three
+    # CRLs from the CA itself, all properly signed, because the checks
+    # under test sit after the signature verification and an edited CRL
+    # reports CrlSignatureInvalid before reaching them.
+    def dated_entry(serial):
+        return (
+            x509.RevokedCertificateBuilder()
+            .serial_number(serial)
+            .revocation_date(CRL_THIS)
+            .build()
+        )
+
+    def ca_crl_revoking(serials):
+        b = (
+            x509.CertificateRevocationListBuilder()
+            .issuer_name(ca_name)
+            .last_update(CRL_THIS)
+            .next_update(CRL_NEXT)
+            .add_extension(x509.CRLNumber(1), critical=False)
+        )
+        for s in serials:
+            b = b.add_revoked_certificate(dated_entry(s))
+        return b.sign(ca_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+
+    # The leaf's own serial, once: the ordinary revocation, which the
+    # duplicate guard must not have cost.
+    write("direct-crl-revokes-leaf.der", ca_crl_revoking([0xB004]))
+    # The leaf's own serial twice. Entry lookup used to return the first
+    # match, so the verdict depended on encoding order.
+    write("direct-crl-dup-leaf.der", ca_crl_revoking([0xB004, 0xB004]))
+    # An unrelated serial twice, and the leaf absent. RFC 5280 §5.1.2.6
+    # does not forbid this and it says nothing about the leaf, so the CRL
+    # stays usable -- the limit that leaves x509-limbo's
+    # crl::structure::crl-duplicate-revoked-serial disagreeing.
+    write("direct-crl-dup-other.der", ca_crl_revoking([0x424242, 0x424242]))
 
     write("ca.der", ca.public_bytes(serialization.Encoding.DER))
     write("direct-crl.der", direct.public_bytes(serialization.Encoding.DER))

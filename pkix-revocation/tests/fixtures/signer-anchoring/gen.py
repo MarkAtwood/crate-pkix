@@ -100,6 +100,7 @@ def crl(issuer, key):
         .issuer_name(issuer)
         .last_update(CRL_THIS)
         .next_update(CRL_NEXT)
+        .add_extension(x509.CRLNumber(1), critical=False)
         .sign(key, hashes.SHA256())
     )
 

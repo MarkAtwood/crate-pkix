@@ -13,21 +13,7 @@
 
 ## Ground-truth disagreements
 
-40 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
-
-### `crl::crlnumber-critical`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
-### `crl::crlnumber-missing`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
+38 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
 
 ### `crl::issuer-no-keyusage-extension`
 
@@ -85,7 +71,21 @@
 * Verdicts:
   * pkix-path: Pass
 
-_(30 additional ground-truth disagreement(s) omitted; see JSON report.)_
+### `rfc5280::nc::nc-forbids-same-chain-ica`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(signature invalid at chain index 3)
+
+### `rfc5280::nc::not-allowed-in-ee-critical`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+_(28 additional ground-truth disagreement(s) omitted; see JSON report.)_
 
 ## Agreement (9759)
 

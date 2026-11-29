@@ -172,7 +172,7 @@ mod tests {
 
     /// Validation timestamp: 2026-06-01 00:00:00 UTC. Matches the CRL's
     /// thisUpdate / nextUpdate window from the gen script.
-    const NOW: u64 = 1_780_272_000;
+    const NOW: u64 = 1_797_292_800;
 
     /// Mock fetcher backed by a fixed URL → bytes map. Records each
     /// requested URL so tests can assert call counts without eyeballing

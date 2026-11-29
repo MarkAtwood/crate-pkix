@@ -349,37 +349,43 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         ["crl::issuer-no-keyusage-extension"],
     ),
     (
-        "bug",
-        "cRLNumber is not checked, and a duplicate revoked serial is accepted",
+        "corpus-expectation",
+        "a duplicate revoked serial unrelated to the certificate",
         """
-        `PKIX-rhmc`. Three CRL-structure requirements nothing here
-        checks:
+        `crl::structure::crl-duplicate-revoked-serial` ships a CRL listing
+        one serial twice and expects the chain rejected. Its description
+        cites a CA/Browser Forum servercert issue, not an RFC clause, and
+        there is no RFC clause to cite: RFC 5280 5.1.2.6 does not forbid a
+        duplicate entry.
 
-        `crl::crlnumber-missing` -- RFC 5280 5.2.3: "Conforming CRL
-        issuers MUST include this extension in all CRLs". A CRL without
-        it is accepted and used.
+        `PKIX-rhmc` refused the part of this that is a defect rather than a
+        profile preference. Entry lookup returned the FIRST match, so a
+        serial listed once with `removeFromCRL` and once with
+        `keyCompromise` resolved by encoding order, and two CRLs holding
+        the same entries in a different order gave different answers about
+        the same certificate. That is now `Error::CrlDuplicateSerial`.
 
-        `crl::crlnumber-critical` -- the same section: the extension is
-        mandatory but "MUST be marked as non-critical". A critical one is
-        accepted. Note that `pkix-revocation` *does* reject unknown
-        critical CRL extensions (`crl::structure::crl-unknown-critical-extension`
-        agrees), so the gap is specifically that a *known* extension's
-        criticality is not checked.
+        It is scoped to the serial being asked about, which is why this
+        entry remains. In this testcase the duplicated serial is
+        `600D7D27...` while the leaf's is `78EB39BF...` -- the duplicate
+        says nothing about the certificate under test, the leaf is not on
+        the CRL at all, and its status is determined and clear. Refusing
+        the whole CRL anyway would be enforcing a CA/Browser Forum CRL
+        profile, which by AGENTS.md non-negotiable #5 is not
+        `pkix-revocation`'s business: standards-body specifications are
+        transcribed in-workspace and industry-forum policy shells out.
 
-        `crl::structure::crl-duplicate-revoked-serial` -- a CRL listing
-        one serial twice. RFC 5280 5.1 does not forbid it in so many
-        words, and the corpus cites a CA/Browser Forum servercert issue
-        rather than an RFC clause, so this one is a profile-hygiene rule
-        and the bead's first job is to decide whether it belongs in a
-        CRL lint rather than in the checker. There is no CRL lint layer
-        at all today, which is why it cannot be classified `scope`: that
-        class requires an owning lint that actually fires.
+        Classified `corpus-expectation` and not `scope` deliberately.
+        `scope` requires an owning lint that fires on the chain, and there
+        is no CRL lint layer at all -- `pkix_lint::Scope` is `Certificate`
+        and `Path`. Building one is a larger piece than this finding and
+        is noted on `PKIX-rhmc` rather than smuggled in here.
+
+        The two sibling cases agree as of `PKIX-rhmc`:
+        `crl::crlnumber-missing` and `crl::crlnumber-critical`, both plain
+        RFC 5280 5.2.3 violations, which this checker now refuses.
         """,
-        [
-            "crl::crlnumber-missing",
-            "crl::crlnumber-critical",
-            "crl::structure::crl-duplicate-revoked-serial",
-        ],
+        ["crl::structure::crl-duplicate-revoked-serial"],
     ),
     (
         "bug",

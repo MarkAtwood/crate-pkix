@@ -130,7 +130,7 @@ mod tests {
     const RESP_GOOD: &[u8] = include_bytes!("../tests/fixtures/http-ocsp-good.der");
     const RESP_REVOKED: &[u8] = include_bytes!("../tests/fixtures/http-ocsp-revoked.der");
 
-    const NOW: u64 = 1_780_272_000;
+    const NOW: u64 = 1_797_292_800;
 
     /// Mock async OCSP fetcher. Records each call so tests can assert
     /// POST shape (URL + body + Content-Type) — the OCSP regression

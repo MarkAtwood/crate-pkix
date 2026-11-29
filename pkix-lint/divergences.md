@@ -166,6 +166,36 @@ inherited:
 So a certificate carrying one gets a finding telling the CA to stop, and
 a path containing one is still constrained by it.
 
+### A duplicate CRL entry is refused only for the serial under test
+
+RFC 5280 §5.1.2.6 does not forbid a CRL listing one serial twice, and
+`pkix-revocation` refuses the part of that which is a defect rather than
+a profile preference.
+
+Entry lookup returned the **first** match, so a serial listed once with
+`removeFromCRL` and once with `keyCompromise` resolved by encoding order,
+and two CRLs holding the same entries in a different order gave different
+answers about the same certificate. That ambiguity is now
+`Error::CrlDuplicateSerial`, scoped to the certificate being asked about.
+
+A duplicate of some *other* serial is left alone. It says nothing about
+the certificate under test, and refusing the whole CRL for one would be
+enforcing a CA/Browser Forum CRL profile — which AGENTS.md non-negotiable
+#5 puts outside this workspace, standards-body specifications being
+transcribed in-workspace while industry-forum policy shells out.
+
+x509-limbo's `crl::structure::crl-duplicate-revoked-serial` therefore
+still disagrees: its duplicated serial is not the leaf's, and its own
+description cites a CA/Browser Forum servercert issue rather than an RFC
+clause. Classified `corpus-expectation` in
+`pkix-difftest/disagreements.toml`.
+
+**There is no CRL lint layer to put the blanket rule in.**
+`pkix_lint::Scope` is `Certificate` and `Path`; nothing lints a
+`CertificateList`. That is why this is recorded as a scope limit rather
+than as a lint that exists — `PKIX-rhmc` carries the note that building
+one is a larger piece than the finding that exposed it.
+
 ## Interpretations
 
 ### `rfc5280.cert.serial_number.max_octets` reads "20 octets" as encoded content

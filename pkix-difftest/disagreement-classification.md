@@ -5,7 +5,7 @@ not edit. PKIX-hbzo.2 was filed because an attribution in
 `baseline-limbo-analysis.md` was unverified at this scale; the
 counts here come from the baseline and the certificates.
 
-**40 entries disagree with the corpus's own expected result.**
+**38 entries disagree with the corpus's own expected result.**
 
 ## Who dissents
 
@@ -13,7 +13,7 @@ Derived from the verdicts, never the reason strings: those move
 with OpenSSL and pyca releases, which is why `ci-diff-baseline.sh`
 strips them.
 
-- `uncorroborated` — 40
+- `uncorroborated` — 38
 
 `uncorroborated` is the whole set, and that is a property of the
 harness rather than of these chains: OpenSSL and pyca abstain on
@@ -33,10 +33,8 @@ is about profile strictness rather than path validation.
 
 | entry | corpus | pkix-path | ossl | strict | class |
 |---|---|---|---|---|---|
-| `crl::crlnumber-critical` | failure | pass | pass | pass | bug |
-| `crl::crlnumber-missing` | failure | pass | pass | pass | bug |
 | `crl::issuer-no-keyusage-extension` | success | fail | pass | fail | corpus-expectation |
-| `crl::structure::crl-duplicate-revoked-serial` | failure | pass | pass | pass | bug |
+| `crl::structure::crl-duplicate-revoked-serial` | failure | pass | pass | pass | corpus-expectation |
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
@@ -75,7 +73,7 @@ is about profile strictness rather than path validation.
 | `webpki::san::san-critical-with-nonempty-subject` | failure | pass | pass | pass | scope |
 
 **Permissive OpenSSL reaches the same verdict as `pkix-path` on
-35 of 40.** Two independent implementations
+33 of 38.** Two independent implementations
 accepting what the corpus expects to fail is the strongest evidence
 available here that the entry is about which rules a path validator
 owns, not about getting path validation wrong.
@@ -91,8 +89,8 @@ a defect falls on — which matters here, because two of those three
 were classified away as out-of-scope in this very file before
 anyone wrote the test down.
 
-- **bug** — 4
-- **corpus-expectation** — 1
+- **bug** — 1
+- **corpus-expectation** — 2
 - **harness** — 3
 - **scope** — 32
 
@@ -182,12 +180,10 @@ The only entry in the whole set where `pkix-path` is *stricter* than the corpus.
 
 - `crl::issuer-no-keyusage-extension`
 
-### bug: cRLNumber is not checked, and a duplicate revoked serial is accepted
+### corpus-expectation: a duplicate revoked serial unrelated to the certificate
 
-`PKIX-rhmc`. Three CRL-structure requirements nothing here checks: `crl::crlnumber-missing` -- RFC 5280 5.2.3: "Conforming CRL issuers MUST include this extension in all CRLs". A CRL without it is accepted and used. `crl::crlnumber-critical` -- the same section: the extension is mandatory but "MUST be marked as non-critical". A critical one is accepted. Note that `pkix-revocation` *does* reject unknown critical CRL extensions (`crl::structure::crl-unknown-critical-extension` agrees), so the gap is specifically that a *known* extension's criticality is not checked. `crl::structure::crl-duplicate-revoked-serial` -- a CRL listing one serial twice. RFC 5280 5.1 does not forbid it in so many words, and the corpus cites a CA/Browser Forum servercert issue rather than an RFC clause, so this one is a profile-hygiene rule and the bead's first job is to decide whether it belongs in a CRL lint rather than in the checker. There is no CRL lint layer at all today, which is why it cannot be classified `scope`: that class requires an owning lint that actually fires.
+`crl::structure::crl-duplicate-revoked-serial` ships a CRL listing one serial twice and expects the chain rejected. Its description cites a CA/Browser Forum servercert issue, not an RFC clause, and there is no RFC clause to cite: RFC 5280 5.1.2.6 does not forbid a duplicate entry. `PKIX-rhmc` refused the part of this that is a defect rather than a profile preference. Entry lookup returned the FIRST match, so a serial listed once with `removeFromCRL` and once with `keyCompromise` resolved by encoding order, and two CRLs holding the same entries in a different order gave different answers about the same certificate. That is now `Error::CrlDuplicateSerial`. It is scoped to the serial being asked about, which is why this entry remains. In this testcase the duplicated serial is `600D7D27...` while the leaf's is `78EB39BF...` -- the duplicate says nothing about the certificate under test, the leaf is not on the CRL at all, and its status is determined and clear. Refusing the whole CRL anyway would be enforcing a CA/Browser Forum CRL profile, which by AGENTS.md non-negotiable #5 is not `pkix-revocation`'s business: standards-body specifications are transcribed in-workspace and industry-forum policy shells out. Classified `corpus-expectation` and not `scope` deliberately. `scope` requires an owning lint that fires on the chain, and there is no CRL lint layer at all -- `pkix_lint::Scope` is `Certificate` and `Path`. Building one is a larger piece than this finding and is noted on `PKIX-rhmc` rather than smuggled in here. The two sibling cases agree as of `PKIX-rhmc`: `crl::crlnumber-missing` and `crl::crlnumber-critical`, both plain RFC 5280 5.2.3 violations, which this checker now refuses.
 
-- `crl::crlnumber-critical`
-- `crl::crlnumber-missing`
 - `crl::structure::crl-duplicate-revoked-serial`
 
 ### bug: policyConstraints criticality is unchecked by any lint

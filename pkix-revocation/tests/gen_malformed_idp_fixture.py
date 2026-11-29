@@ -110,6 +110,7 @@ crl = (
     .issuer_name(ca_name)
     .last_update(THIS_2026)
     .next_update(NEXT_2027)
+    .add_extension(x509.CRLNumber(1), critical=False)
     .add_extension(malformed_idp_ext, critical=True)
     .sign(ca_key, hashes.SHA256())
 )

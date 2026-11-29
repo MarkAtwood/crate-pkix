@@ -134,7 +134,7 @@ mod tests {
     const CRL_EMPTY: &[u8] = include_bytes!("../tests/fixtures/http-crl-empty.der");
 
     /// Validation timestamp matching the CRL window in the gen script.
-    const NOW: u64 = 1_780_272_000;
+    const NOW: u64 = 1_797_292_800;
 
     /// Mock async fetcher backed by a fixed URL → bytes map. Mutex
     /// (not RefCell) because `AsyncRevocationFetcher: Sync` and unit

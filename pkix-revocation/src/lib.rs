@@ -473,6 +473,64 @@ pub enum Error {
     /// [rfc10007]: https://www.rfc-editor.org/rfc/rfc10007#section-4
     CrlSignerKeyUsageMissing,
 
+    /// The CRL carries no `cRLNumber` extension (RFC 5280 §5.2.3).
+    ///
+    /// > CRL issuers conforming to this profile MUST include this
+    /// > extension in all CRLs and MUST mark this extension as
+    /// > non-critical.
+    ///
+    /// Enforced because the number is load-bearing rather than
+    /// decorative. §5.2.3's own first paragraph says what it is for:
+    /// the extension "allows users to easily determine when a particular
+    /// CRL supersedes another CRL" and the numbers "support the
+    /// identification of complementary complete CRLs and delta CRLs". A
+    /// CRL that cannot be ordered against the issuer's other CRLs cannot
+    /// be shown to be the current one, and the delta-CRL machinery in
+    /// this crate compares numbers to decide whether a pairing is
+    /// coherent — see [`DeltaCrlBaseMismatch`][Self::DeltaCrlBaseMismatch]
+    /// and [`CrlNumberMismatch`][Self::CrlNumberMismatch].
+    ///
+    /// The precedent in this crate is `nextUpdate`: §5.1.2.5 leaves it
+    /// optional in the ASN.1 and this checker treats its absence as
+    /// [`CrlExpired`][Self::CrlExpired], because an indefinitely valid
+    /// CRL would let a stale list suppress a revocation. Same shape, same
+    /// answer.
+    CrlNumberMissing,
+
+    /// The CRL's `cRLNumber` extension is marked critical (RFC 5280
+    /// §5.2.3, which requires it non-critical).
+    ///
+    /// Distinct from [`CrlNumberMissing`][Self::CrlNumberMissing] because
+    /// the remediation differs: one CA has to add an extension, the other
+    /// has to clear a bit.
+    ///
+    /// Note that this is *not* the §5.2 unknown-critical-extension rule —
+    /// that one fires via
+    /// [`CrlUnsupportedCriticalExtension`][Self::CrlUnsupportedCriticalExtension]
+    /// and does not apply here, because `cRLNumber` is an extension this
+    /// crate does process. §5.2.3's requirement is separate and is about
+    /// the issuer's encoding rather than the verifier's capability.
+    CrlNumberCritical,
+
+    /// The certificate's serial number appears more than once in the
+    /// CRL's `revokedCertificates` list.
+    ///
+    /// RFC 5280 §5.1.2.6 does not forbid a duplicate entry, so this is
+    /// not a profile check. It is refused because the duplicate creates
+    /// an ambiguity this code would otherwise resolve by position: entry
+    /// lookup returns the **first** match, so a serial listed once with
+    /// `removeFromCRL` and once with `keyCompromise` yields whichever the
+    /// CA happened to encode first. Two CRLs with the same entries in a
+    /// different order would give different answers about the same
+    /// certificate.
+    ///
+    /// Scoped to the certificate being checked. A duplicate of some other
+    /// serial changes nothing about this certificate's status, and
+    /// refusing the whole CRL for it would be a CA/Browser Forum profile
+    /// rule rather than an RFC 5280 one — see
+    /// `pkix-lint/divergences.md`.
+    CrlDuplicateSerial,
+
     /// Path-level CRL signer discovery (RFC 5280 §6.3.3(f)) could not
     /// locate a certificate in the caller-supplied bundle that signed
     /// the CRL.
@@ -695,6 +753,18 @@ impl core::fmt::Display for Error {
             Self::CrlSignMissing => {
                 f.write_str("CRL issuer KeyUsage does not include cRLSign (RFC 5280 §6.3.3(f))")
             }
+            Self::CrlNumberMissing => f.write_str(
+                "CRL carries no cRLNumber extension (RFC 5280 §5.2.3 requires one in \
+                 all CRLs)",
+            ),
+            Self::CrlNumberCritical => f.write_str(
+                "CRL cRLNumber extension is marked critical (RFC 5280 §5.2.3 requires \
+                 it non-critical)",
+            ),
+            Self::CrlDuplicateSerial => f.write_str(
+                "the certificate's serial number appears more than once in the CRL, so \
+                 its status depends on entry order",
+            ),
             Self::CrlSignerKeyUsageMissing => f.write_str(
                 "CRL issuer is a v3 certificate with no KeyUsage extension \
                  (RFC 5280 §6.3.3(f) as amended by RFC 10007 §4)",
@@ -1021,6 +1091,9 @@ mod display_tests {
             Error::IndirectCrlIssuerUnexpected,
             Error::CrlSignMissing,
             Error::CrlSignerKeyUsageMissing,
+            Error::CrlNumberMissing,
+            Error::CrlNumberCritical,
+            Error::CrlDuplicateSerial,
             Error::CrlSignerNotFound,
             Error::CrlSignerNotTrusted,
             Error::DeltaCrlBaseMismatch,

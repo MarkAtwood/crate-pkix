@@ -1101,10 +1101,30 @@ fn check_revocation_status_indirect(
 }
 
 /// Walk `entries` in DER order, tracking the effective issuer per RFC 5280
-/// §5.3.3, and return the first entry whose `(effective_issuer, serial)`
-/// matches `(cert_issuer, cert_serial)`. The `is_indirect` flag gates
-/// whether `certificateIssuer` extensions are honored — for direct CRLs
-/// the effective issuer is always `crl_default_issuer`.
+/// §5.3.3, and return the entry whose `(effective_issuer, serial)` matches
+/// `(cert_issuer, cert_serial)`. The `is_indirect` flag gates whether
+/// `certificateIssuer` extensions are honored — for direct CRLs the
+/// effective issuer is always `crl_default_issuer`.
+///
+/// # A second match is refused, not ignored
+///
+/// This returned the *first* match until `PKIX-rhmc`, which made the
+/// answer depend on encoding order: a serial listed once with
+/// `removeFromCRL` and once with `keyCompromise` resolved to whichever the
+/// CA happened to put first, and two CRLs holding the same entries in a
+/// different order gave different answers about the same certificate.
+///
+/// RFC 5280 §5.1.2.6 does not forbid a duplicate entry, so this is not a
+/// profile check — it refuses an ambiguity rather than a non-conformance.
+/// [`Error::CrlDuplicateSerial`] says so.
+///
+/// Scoped to the certificate being asked about. A duplicate of some *other*
+/// serial changes nothing about this certificate's status, and refusing the
+/// whole CRL for one would be a CA/Browser Forum profile rule rather than
+/// an RFC 5280 one — `pkix-lint/divergences.md` records that limit and the
+/// x509-limbo testcase it leaves disagreeing. Keeping the scan to the one
+/// serial also keeps it the single O(n) pass it already was, which matters:
+/// a CRL with tens of thousands of entries is ordinary.
 ///
 /// Errors out (`CrlParseError`) if a `certificateIssuer` extension is
 /// present but cannot be parsed; this is the fail-closed treatment for a
@@ -1117,6 +1137,10 @@ fn find_matching_entry<'a>(
     is_indirect: bool,
 ) -> crate::Result<Option<&'a RevokedCert>> {
     let mut effective: Cow<'_, x509_cert::name::Name> = Cow::Borrowed(crl_default_issuer);
+    // The walk continues past a match rather than returning, so that a
+    // second entry for the same serial is seen. The effective-issuer state
+    // is carried forward either way, so this changes nothing else.
+    let mut found: Option<&'a RevokedCert> = None;
     for entry in entries {
         // Only honor certificateIssuer in indirect CRLs (where it has
         // defined semantics per RFC 5280 §5.2.5/§5.3.3). Direct CRLs
@@ -1132,10 +1156,13 @@ fn find_matching_entry<'a>(
             }
         }
         if &entry.serial_number == cert_serial && names_match(&effective, cert_issuer) {
-            return Ok(Some(entry));
+            if found.is_some() {
+                return Err(Error::CrlDuplicateSerial);
+            }
+            found = Some(entry);
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 /// Parse the `certificateIssuer` CRL entry extension (RFC 5280 §5.3.3),
@@ -1322,7 +1349,75 @@ fn check_crl_usable_as_complete(crl: &CertificateList) -> crate::Result<()> {
     if has_delta_crl_indicator(crl) {
         return Err(Error::DeltaCrlAsComplete);
     }
+    check_crl_number(crl)?;
     check_crl_critical_extensions(crl)
+}
+
+/// RFC 5280 §5.2.3: a CRL carries a `cRLNumber`, marked non-critical.
+///
+/// > CRL issuers conforming to this profile MUST include this extension
+/// > in all CRLs and MUST mark this extension as non-critical.
+///
+/// # Why a verifier enforces an issuer's profile rule here
+///
+/// Because the number is load-bearing. §5.2.3's own first paragraph says
+/// what for: the extension "allows users to easily determine when a
+/// particular CRL supersedes another CRL" and the numbers "support the
+/// identification of complementary complete CRLs and delta CRLs". A CRL
+/// with no number cannot be ordered against the issuer's other CRLs, so
+/// nothing can establish it as the current one, and
+/// [`CrlChecker::with_delta`] compares numbers to decide whether a
+/// (base, delta) pairing is coherent at all.
+///
+/// The precedent is `nextUpdate`. §5.1.2.5 leaves it optional in the
+/// ASN.1 and this checker treats its absence as [`Error::CrlExpired`],
+/// because an indefinitely valid CRL would let a stale list suppress a
+/// revocation. Enforcing §5.2.3 is the same move for the same reason, and
+/// §6.3.3 is silent about both.
+///
+/// # Criticality is a separate rule from §5.2's
+///
+/// [`check_crl_critical_extensions`] implements §5.2's
+/// unknown-critical-extension rule, which does not apply to `cRLNumber`:
+/// this crate processes that extension, so §5.2 permits using the CRL.
+/// §5.2.3's "MUST mark this extension as non-critical" is a requirement
+/// on the issuer's encoding rather than on the verifier's capability, and
+/// is checked here.
+///
+/// # Scope
+///
+/// The complete or base CRL. A delta CRL is refused by the caller before
+/// this runs ([`Error::DeltaCrlAsComplete`]); a delta's *own* `cRLNumber`
+/// is checked only where [`CrlChecker::with_delta`] already compares
+/// numbers, which is a narrower rule than §5.2.3's "all CRLs" and is left
+/// as it stands.
+///
+/// # Errors
+///
+/// - [`Error::CrlNumberMissing`] — no `cRLNumber` extension.
+/// - [`Error::CrlNumberCritical`] — present and marked critical.
+/// - [`Error::CrlParseError`] — present but not a decodable `INTEGER`.
+fn check_crl_number(crl: &CertificateList) -> crate::Result<()> {
+    let Some(ext) = crl
+        .tbs_cert_list
+        .crl_extensions
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .find(|e| e.extn_id == OID_CRL_NUMBER)
+    else {
+        return Err(Error::CrlNumberMissing);
+    };
+    if ext.critical {
+        return Err(Error::CrlNumberCritical);
+    }
+    // Decoded rather than merely located: an undecodable number is no
+    // more orderable than an absent one, and `crl_number` is consulted
+    // for delta pairing where a parse failure would otherwise surface as
+    // a confusing mismatch instead of a malformed CRL.
+    der::asn1::Uint::from_der(ext.extn_value.as_bytes())
+        .map(|_| ())
+        .map_err(|e| Error::CrlParseError(crate::DerError::new(e)))
 }
 
 /// Raw DER of the value of the CRL extension `oid`, if present.
@@ -1373,7 +1468,11 @@ fn uint_to_u64(n: &der::asn1::Uint) -> Option<u64> {
 /// Extract the CRL number from a `CertificateList`'s extensions.
 ///
 /// Returns:
-/// - `None` — `CRLNumber` extension absent (field is optional per RFC 5280 §5.2.3)
+/// - `None` — `CRLNumber` extension absent. Optional in the ASN.1 and
+///   **not** optional in the profile: RFC 5280 §5.2.3 requires it in all
+///   CRLs, which [`check_crl_number`] enforces before this is reached on
+///   a complete CRL. This arm remains because a delta CRL reaches
+///   [`CrlChecker::with_delta`] without passing that gate.
 /// - `Some(Ok(n))` — extension present and successfully decoded
 /// - `Some(Err(e))` — extension present but the INTEGER value is malformed or
 ///   too large to fit in a `u64` (a `CRLNumber` > 2^64 is implausible in any

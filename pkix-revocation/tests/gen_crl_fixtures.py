@@ -107,6 +107,7 @@ def make_crl(
         .issuer_name(ca_name)
         .last_update(this_update)
         .next_update(next_update)
+        .add_extension(x509.CRLNumber(1), critical=False)
     )
     for r in revoked:
         builder = builder.add_revoked_certificate(r)

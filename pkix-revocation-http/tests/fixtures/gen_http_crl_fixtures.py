@@ -47,8 +47,62 @@ def gen_rsa_key():
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
+def ca_key_persisted():
+    """Load the committed CA key, generating and writing it the first time.
+
+    THIS SCRIPT COULD NOT BE RE-RUN BEFORE THIS. Every invocation made a
+    fresh CA key, which changed every certificate and therefore every OCSP
+    response's certID, so the committed OCSP fixtures stopped matching.
+    Worse, `cryptography` 41 cannot pin an OCSP response's `producedAt`
+    (`OCSPResponseBuilder.sign` takes only a key and a hash), so a
+    regenerated response is stamped "now" while the tests pin
+    `NOW = 1_780_272_000` -- and `pkix_revocation::ocsp` rejects a
+    `producedAt` after `now_unix`, correctly. The fixtures were therefore
+    unreproducible from the day that instant passed.
+
+    Persisting the key fixes the first half: with it and the pinned serial
+    numbers, the certificates and CRLs come out byte-identical. The OCSP
+    half is handled by not rewriting those two files -- see `write_ocsp`.
+
+    Committing a test key is established practice here; `pkix-ac/tests/fixtures`
+    carries several.
+    """
+    path = os.path.join(FIXTURES, CA_KEY_PEM)
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return serialization.load_pem_private_key(f.read(), password=None)
+    key = gen_rsa_key()
+    with open(path, "wb") as f:
+        f.write(
+            key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            )
+        )
+    print(f"{CA_KEY_PEM}: generated (first run)")
+    return key
+
+
+def write_ocsp(name: str, data: bytes) -> None:
+    """Write an OCSP fixture only when it does not already exist.
+
+    `producedAt` is stamped at signing time and cannot be pinned, so
+    rewriting one of these makes it future-dated relative to the tests'
+    fixed clock and `pkix_revocation::ocsp` refuses it. Delete the file
+    deliberately to force a rebuild, and expect to move the tests' `NOW`
+    with it.
+    """
+    if os.path.exists(os.path.join(FIXTURES, name)):
+        print(f"{name}: kept (producedAt cannot be pinned; delete to rebuild)")
+        return
+    write(name, data)
+
+
+CA_KEY_PEM = "http-ca-key.pem"
+
 # ----- CA -----
-ca_key = gen_rsa_key()
+ca_key = ca_key_persisted()
 ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test HTTP CRL CA")])
 ca_cert = (
     x509.CertificateBuilder()
@@ -152,6 +206,9 @@ def build_crl(*, revoked_serials: list[int]):
         .issuer_name(ca_name)
         .last_update(CRL_THIS)
         .next_update(CRL_NEXT)
+        # RFC 5280 §5.2.3 requires cRLNumber in all CRLs, non-critical;
+        # pkix-revocation enforces it since PKIX-rhmc.
+        .add_extension(x509.CRLNumber(1), critical=False)
     )
     for s in revoked_serials:
         rc = (
@@ -177,8 +234,14 @@ write("http-crl-empty.der", crl_empty.public_bytes(serialization.Encoding.DER))
 from cryptography.x509 import ocsp
 
 PRODUCED_AT = datetime.datetime(2026, 6, 1, tzinfo=UTC)
-THIS_UPDATE = datetime.datetime(2026, 6, 1, tzinfo=UTC)
-NEXT_UPDATE = datetime.datetime(2026, 7, 1, tzinfo=UTC)
+# The OCSP validity window must bracket the tests' pinned NOW
+# (1_797_292_800 = 2026-12-15), and NOW must in turn be at or after the
+# response's `producedAt`, which is stamped at signing time and cannot be
+# pinned in cryptography 41. `write_ocsp` keeps an existing response
+# rather than restamping it, so this window only has to hold for the one
+# regeneration that created the committed files.
+THIS_UPDATE = datetime.datetime(2026, 12, 1, tzinfo=UTC)
+NEXT_UPDATE = datetime.datetime(2027, 1, 15, tzinfo=UTC)
 
 
 def build_ocsp_response(*, leaf_cert, status):
@@ -199,7 +262,7 @@ def build_ocsp_response(*, leaf_cert, status):
 ocsp_good = build_ocsp_response(
     leaf_cert=leaf_good, status=ocsp.OCSPCertStatus.GOOD
 )
-write("http-ocsp-good.der", ocsp_good.public_bytes(serialization.Encoding.DER))
+write_ocsp("http-ocsp-good.der", ocsp_good.public_bytes(serialization.Encoding.DER))
 
 # Revoked needs a different builder shape: the helper above conflates good
 # and revoked. Redo with explicit revocation_time for the revoked case.
@@ -215,4 +278,4 @@ revoked_builder = revoked_builder.add_response(
     revocation_reason=None,
 ).responder_id(ocsp.OCSPResponderEncoding.HASH, ca_cert)
 ocsp_revoked = revoked_builder.sign(ca_key, hashes.SHA256())
-write("http-ocsp-revoked.der", ocsp_revoked.public_bytes(serialization.Encoding.DER))
+write_ocsp("http-ocsp-revoked.der", ocsp_revoked.public_bytes(serialization.Encoding.DER))
