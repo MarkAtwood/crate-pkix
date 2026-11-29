@@ -327,6 +327,59 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
     ),
 ]
 
+GROUPS.append(
+    (
+        "bug",
+        "an emailProtection-only CA can issue a TLS server certificate",
+        """
+        BetterTLS states the intended rejection reason in its own
+        metadata -- `requiredFeatures` `["BRANCHING",
+        "INVALID_REASON_BAD_EKU"]`, `expected` `REJECT` -- and limbo
+        copies it faithfully (`limbo/testcases/bettertls.py` maps
+        `expected == "REJECT"` to `fails()`).
+
+        Checked rather than taken on trust: enumerating every complete
+        path to the trusted root in all three, with real signature
+        verification, and reading the EKU of each CA along it gives 1, 5
+        and 5 paths respectively and **not one of the eleven** is free of
+        an `emailProtection`-only CA. So there is no acceptable path for a
+        TLS server certificate in any of them and the corpus is right.
+
+        tc44 is the minimal case. Two certificates share the subject
+        `CN=ICA` *and* the same key -- genuine cross-certification, not a
+        name collision -- one issued by an untrusted `Root1`, the other
+        by the trusted root. The path through the trusted root is
+        cryptographically valid, and that certificate's EKU is
+        `emailProtection`. `openssl verify -purpose sslserver` rejects it
+        at depth 1 with "unsuitable certificate purpose"; permissive
+        OpenSSL fails these for an unrelated reason, because it picks the
+        cross-signed sibling and declines to backtrack, which is why
+        these three were the ones where it did not corroborate
+        `pkix-path`.
+
+        `required_leaf_eku` exists and pkix-profiles sets it -- WebPKI
+        gets `serverAuth` -- but it is leaf-only, and the leaf's EKU is
+        correct in all three. RFC 5280 §6.1.4 constrains an issuing
+        certificate by basicConstraints, keyUsage, pathLenConstraint,
+        name constraints and policies; EKU is not among them, and nothing
+        else in the workspace constrains a CA's EKU either.
+
+        Classified `bug` rather than `scope` because `scope` would be a
+        claim that someone else here does it, and nobody does; and rather
+        than `unimplemented`, which requires the stance to be on record
+        in the crate's documentation and there is no such stance. §6.1
+        genuinely has no EKU step -- the nesting rule is the WebPKI
+        profile's -- but the consequence is cross-purpose CA confusion,
+        which is what EKU on a CA exists to prevent. Filed as PKIX-etms.
+        """,
+        [
+            "bettertls::pathbuilding::tc44",
+            "bettertls::pathbuilding::tc71",
+            "bettertls::pathbuilding::tc77",
+        ],
+    )
+)
+
 #: Entries that were classified `bug` here and have since been fixed, so
 #: they no longer disagree. Kept because a classification file that only
 #: ever shows the current set cannot show that the exercise found
@@ -347,11 +400,7 @@ FIXED: dict[str, str] = {
 #: Entries nobody has read yet. Listed, not hidden: the gate counts them
 #: against `unexamined_budget` in `disagreements.toml`, and the budget
 #: can only ratchet down.
-UNEXAMINED: dict[str, str] = {
-    "bettertls::pathbuilding::tc44": "PKIX-mv0e",
-    "bettertls::pathbuilding::tc71": "PKIX-mv0e",
-    "bettertls::pathbuilding::tc77": "PKIX-mv0e",
-}
+UNEXAMINED: dict[str, str] = {}
 
 
 def _openssl(tc: dict, strict: bool) -> tuple[str, str]:

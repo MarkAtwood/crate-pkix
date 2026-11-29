@@ -261,7 +261,7 @@ The current state:
 | corpus | disagreements | classified | unexamined |
 |---|---:|---:|---:|
 | `pkits` | 1 | 1 | 0 |
-| `limbo` | 41 | 38 | 3 |
+| `limbo` | 41 | 41 | 0 |
 | `ct-tier3` | 0 | — | 0 |
 | `ct-tier3-allfeatures` | 0 | — | 0 |
 
@@ -271,10 +271,8 @@ anyway, because an undeclared baseline fails the gate and that is the
 right default — a new corpus should have to state its posture rather
 than be silently exempt.
 
-The three unexamined are `bettertls::pathbuilding` tc44, tc71 and tc77,
-tracked in PKIX-mv0e. They are the only entries where permissive OpenSSL
-disagrees with `pkix-path` rather than corroborating it, so the
-reasoning that settled tc5, tc12 and tc38 does not carry over to them.
+Nothing is unexamined now, so the budget is zero and a new disagreement
+fails this gate until someone says what it is.
 
 ### The 2,902, and why it is 42
 
@@ -314,14 +312,25 @@ Two lessons are baked into the current design:
   classifications rest on. Wiring the abstaining oracles properly is
   PKIX-rnsv.
 
-The exercise returned one defect, which is worth stating plainly against
-the 41: `rfc5280::ca-empty-subject`, a CA:TRUE certificate with an empty
-subject accepted as an issuer and as a trust anchor, against RFC 5280
-§4.1.2.6. Fixing it (PKIX-5wak) also closed a name-chaining bypass found
-on the way: `check_issuer_linkage` used to skip the §6.1.3(a)(4) DN
-comparison whenever the working issuer had an empty subject and a
-critical SAN, so a leaf naming *any* issuer validated under an unnamed
-CA.
+The exercise returned **two** defects out of the 41, which is worth
+stating plainly in both directions — 32 of the 41 are rules this
+workspace deliberately leaves to `pkix-lint` and `pkix-lint-cabf`, and
+reading past those is what the other two cost:
+
+- `rfc5280::ca-empty-subject` — a CA:TRUE certificate with an empty
+  subject accepted as an issuer and as a trust anchor, against RFC 5280
+  §4.1.2.6. Fixed in PKIX-5wak, which also closed a name-chaining bypass
+  found on the way: `check_issuer_linkage` used to skip the §6.1.3(a)(4)
+  DN comparison whenever the working issuer had an empty subject and a
+  critical SAN, so a leaf naming *any* issuer validated under an unnamed
+  CA.
+- `bettertls::pathbuilding` tc44, tc71 and tc77 — an
+  `emailProtection`-only CA can issue a TLS server certificate, because
+  `required_leaf_eku` is leaf-only and nothing constrains a CA's EKU.
+  Open as PKIX-etms.
+
+Both were in the minority where permissive OpenSSL did *not* corroborate
+`pkix-path`, which is the column that earned its keep.
 
 
 ## Tier-2: x509-limbo corpus

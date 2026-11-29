@@ -94,9 +94,10 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,731 chains, 41 ground-truth disagreements. 38 are
+# x509-limbo Tier-2, 9,731 chains, 41 ground-truth disagreements, all 41
 # classified in classify-disagreements.py, where each rationale sits next
-# to the group it justifies; 3 are not yet read.
+# to the group it justifies. The budget is zero and must stay there: a
+# new disagreement now fails this gate until someone says what it is.
 #
 # It was 42. The one entry classified `bug` -- rfc5280::ca-empty-subject,
 # a CA:TRUE certificate with an empty subject accepted as an issuer,
@@ -125,12 +126,14 @@ standing alone.
 # the current harness; disagreement-classification.md records what that
 # attribution got right and what retired it.
 rules = []
-unexamined_budget = 3
+unexamined_budget = 0
 
-# The three are bettertls::pathbuilding tc44, tc71 and tc77, and they are
-# the only entries where permissive OpenSSL disagrees with pkix-path
-# rather than corroborating it -- so the reasoning that settled tc5, tc12
-# and tc38 does not carry over and the chains have to be read. PKIX-mv0e.
+# The last three to be read were bettertls::pathbuilding tc44, tc71 and
+# tc77 (PKIX-mv0e), the only entries where permissive OpenSSL disagreed
+# with pkix-path rather than corroborating it. They turned out to be the
+# second defect this exercise found: every path to the trusted root in
+# all three runs through an emailProtection-only CA, and nothing here
+# constrains a CA's EKU. PKIX-etms.
 
 # ---------------------------------------------------------------------------
 

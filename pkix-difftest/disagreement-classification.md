@@ -35,10 +35,10 @@ is about profile strictness rather than path validation.
 |---|---|---|---|---|---|
 | `bettertls::pathbuilding::tc12` | failure | pass | pass | fail | corpus-expectation |
 | `bettertls::pathbuilding::tc38` | failure | pass | pass | fail | corpus-expectation |
-| `bettertls::pathbuilding::tc44` | failure | pass | fail | fail | **unexamined** |
+| `bettertls::pathbuilding::tc44` | failure | pass | fail | fail | bug |
 | `bettertls::pathbuilding::tc5` | failure | pass | pass | fail | corpus-expectation |
-| `bettertls::pathbuilding::tc71` | failure | pass | fail | fail | **unexamined** |
-| `bettertls::pathbuilding::tc77` | failure | pass | fail | fail | **unexamined** |
+| `bettertls::pathbuilding::tc71` | failure | pass | fail | fail | bug |
+| `bettertls::pathbuilding::tc77` | failure | pass | fail | fail | bug |
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
@@ -83,10 +83,10 @@ owns, not about getting path validation wrong.
 
 ## The classification
 
+- **bug** — 3
 - **corpus-expectation** — 3
 - **harness** — 3
 - **scope** — 32
-- **unexamined** — 3
 
 ### scope: CABF BR CN/SAN consistency, which is a lint not a path check
 
@@ -176,16 +176,13 @@ Three `bettertls::pathbuilding` testcases expecting FAILURE that both `pkix-path
 - `bettertls::pathbuilding::tc38`
 - `bettertls::pathbuilding::tc5`
 
-### unexamined
+### bug: an emailProtection-only CA can issue a TLS server certificate
 
-Nobody has read these yet, and this file says so rather than
-rounding them off. `check-disagreements.py` counts them against
-`unexamined_budget` in `disagreements.toml`, which can only
-ratchet down.
+BetterTLS states the intended rejection reason in its own metadata -- `requiredFeatures` `["BRANCHING", "INVALID_REASON_BAD_EKU"]`, `expected` `REJECT` -- and limbo copies it faithfully (`limbo/testcases/bettertls.py` maps `expected == "REJECT"` to `fails()`). Checked rather than taken on trust: enumerating every complete path to the trusted root in all three, with real signature verification, and reading the EKU of each CA along it gives 1, 5 and 5 paths respectively and **not one of the eleven** is free of an `emailProtection`-only CA. So there is no acceptable path for a TLS server certificate in any of them and the corpus is right. tc44 is the minimal case. Two certificates share the subject `CN=ICA` *and* the same key -- genuine cross-certification, not a name collision -- one issued by an untrusted `Root1`, the other by the trusted root. The path through the trusted root is cryptographically valid, and that certificate's EKU is `emailProtection`. `openssl verify -purpose sslserver` rejects it at depth 1 with "unsuitable certificate purpose"; permissive OpenSSL fails these for an unrelated reason, because it picks the cross-signed sibling and declines to backtrack, which is why these three were the ones where it did not corroborate `pkix-path`. `required_leaf_eku` exists and pkix-profiles sets it -- WebPKI gets `serverAuth` -- but it is leaf-only, and the leaf's EKU is correct in all three. RFC 5280 §6.1.4 constrains an issuing certificate by basicConstraints, keyUsage, pathLenConstraint, name constraints and policies; EKU is not among them, and nothing else in the workspace constrains a CA's EKU either. Classified `bug` rather than `scope` because `scope` would be a claim that someone else here does it, and nobody does; and rather than `unimplemented`, which requires the stance to be on record in the crate's documentation and there is no such stance. §6.1 genuinely has no EKU step -- the nesting rule is the WebPKI profile's -- but the consequence is cross-purpose CA confusion, which is what EKU on a CA exists to prevent. Filed as PKIX-etms.
 
-- `bettertls::pathbuilding::tc44` — PKIX-mv0e
-- `bettertls::pathbuilding::tc71` — PKIX-mv0e
-- `bettertls::pathbuilding::tc77` — PKIX-mv0e
+- `bettertls::pathbuilding::tc44`
+- `bettertls::pathbuilding::tc71`
+- `bettertls::pathbuilding::tc77`
 
 ## Fixed, and no longer disagreeing
 
