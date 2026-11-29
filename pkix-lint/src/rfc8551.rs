@@ -34,7 +34,7 @@ const OID_EXTENDED_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2
 const ID_KP_EMAIL_PROTECTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.4");
 
 // ---------------------------------------------------------------------------
-// rfc8551.cert.eku.email_protection_required
+// rfc8551.cert.eku.email_protection
 // ---------------------------------------------------------------------------
 
 /// RFC 5280 §4.2.1.12 + RFC 8551 §3.3: S/MIME certificates MUST assert
@@ -77,7 +77,7 @@ pub struct Rfc8551EkuEmailProtectionLint;
 
 impl Lint for Rfc8551EkuEmailProtectionLint {
     fn id(&self) -> &'static str {
-        "rfc8551.cert.eku.email_protection_required"
+        "rfc8551.cert.eku.email_protection"
     }
 
     fn citation(&self) -> &'static str {
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn email_protection_lint_metadata_matches_rfc_section() {
         let lint = Rfc8551EkuEmailProtectionLint;
-        assert_eq!(lint.id(), "rfc8551.cert.eku.email_protection_required");
+        assert_eq!(lint.id(), "rfc8551.cert.eku.email_protection");
         assert_eq!(lint.citation(), "RFC 8551 §3.3 (+ RFC 5280 §4.2.1.12)");
         assert_eq!(
             lint.title(),

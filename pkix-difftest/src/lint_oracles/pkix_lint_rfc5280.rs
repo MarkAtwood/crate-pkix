@@ -34,7 +34,7 @@
 //! Built via [`LintOracle::lint_cert_at`] so each certificate is linted
 //! at its real [`SubjectKind`]. [`LintOracle::lint_cert`] assumes
 //! `Leaf`, which is correct for a bare certificate with no chain context
-//! and wrong for an intermediate — `rfc5280.cert.bc.ca_false_for_leaf`
+//! and wrong for an intermediate — `rfc5280.cert.bc.leaf_not_ca`
 //! asks something of a leaf and must not be asked of a CA.
 //!
 //! [`SubjectKind`]: pkix_lint::SubjectKind
@@ -43,7 +43,7 @@ use der::Decode as _;
 use pkix_lint::{
     rfc5280::{
         Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
-        Rfc5280EkuServerAuthLint, Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignRequiresCaLint,
+        Rfc5280EkuServerAuthLint, Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint,
         Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
         Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
         Rfc5280SanDnsNameSyntaxLint, Rfc5280SanRequiredWhenSubjectEmptyLint,
@@ -84,7 +84,7 @@ impl PkixLintRfc5280Oracle {
             Box::new(Rfc5280NameConstraintsNonEmptyLint),
             Box::new(Rfc5280NameConstraintsDnsNameSyntaxLint),
             Box::new(Rfc5280SanDnsNameSyntaxLint),
-            Box::new(Rfc5280KeyCertSignRequiresCaLint),
+            Box::new(Rfc5280KeyCertSignCaOnlyLint),
             Box::new(Rfc5280AiaNonEmptyLint),
             // PKIX-64rb: this one owns every extension decode, so the
             // thirteen above are free to return NotApplicable on an
@@ -164,24 +164,24 @@ mod tests {
             [
                 "rfc5280.cert.aia.non_empty",
                 "rfc5280.cert.aki.required",
-                "rfc5280.cert.bc.ca_false_for_leaf",
-                "rfc5280.cert.eku.server_auth_required",
+                "rfc5280.cert.bc.leaf_not_ca",
+                "rfc5280.cert.eku.server_auth",
                 "rfc5280.cert.extensions.syntax",
-                "rfc5280.cert.keyusage.keycertsign_requires_ca",
+                "rfc5280.cert.ku.keycertsign_ca_only",
                 "rfc5280.cert.nc.ca_only",
                 "rfc5280.cert.nc.dnsname_syntax",
                 "rfc5280.cert.nc.non_empty",
                 "rfc5280.cert.san.dnsname_syntax",
                 "rfc5280.cert.san.required_when_subject_empty",
                 "rfc5280.cert.serial_number.max_octets",
-                "rfc5280.cert.signature_algorithm_match",
+                "rfc5280.cert.signature.algorithm_match",
                 "rfc5280.cert.ski.required",
             ]
         );
     }
 
     /// Position changes applicability, which is the whole reason
-    /// `lint_cert_at` exists. `rfc5280.cert.bc.ca_false_for_leaf` asks
+    /// `lint_cert_at` exists. `rfc5280.cert.bc.leaf_not_ca` asks
     /// something of a leaf; asked of a CA it must not fire, or every
     /// intermediate in every chain reports a finding and the coverage
     /// measurement this oracle was built for reads as 32 of 32.
@@ -203,7 +203,7 @@ mod tests {
             as_leaf
                 .findings
                 .iter()
-                .any(|f| f.id == "rfc5280.cert.bc.ca_false_for_leaf"),
+                .any(|f| f.id == "rfc5280.cert.bc.leaf_not_ca"),
             "a cA=TRUE certificate asked a leaf's question should fail it; \
              got {:?}",
             as_leaf.findings
@@ -212,7 +212,7 @@ mod tests {
             !as_ca
                 .findings
                 .iter()
-                .any(|f| f.id == "rfc5280.cert.bc.ca_false_for_leaf"),
+                .any(|f| f.id == "rfc5280.cert.bc.leaf_not_ca"),
             "the same certificate at its real position must not; got {:?}",
             as_ca.findings
         );

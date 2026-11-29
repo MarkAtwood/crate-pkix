@@ -62,14 +62,14 @@ the chain position the lint asks about; see `SubjectKind` and
 | ID | Rule | Scope |
 |----|------|-------|
 | `rfc5280.cert.serial_number.max_octets` | `serialNumber` length cap (§4.1.2.2) | Any |
-| `rfc5280.cert.signature_algorithm_match` | Outer `signatureAlgorithm` equals `tbsCertificate.signature` (§4.1.1.2) | Any |
+| `rfc5280.cert.signature.algorithm_match` | Outer `signatureAlgorithm` equals `tbsCertificate.signature` (§4.1.1.2) | Any |
 | `rfc5280.cert.aki.required` | `authorityKeyIdentifier` `keyIdentifier` present unless self-issued (§4.2.1.1) | Any |
 | `rfc5280.cert.ski.required` | `subjectKeyIdentifier` present on a `cA=TRUE` certificate (§4.2.1.2) | `IntermediateCa` |
-| `rfc5280.cert.keyusage.keycertsign_requires_ca` | `keyCertSign` only with `cA=TRUE` (§4.2.1.9) | Any |
-| `rfc5280.cert.bc.ca_false_for_leaf` | End-entity must not assert `cA=TRUE` (§4.2.1.9) | Leaf |
+| `rfc5280.cert.ku.keycertsign_ca_only` | `keyCertSign` only with `cA=TRUE` (§4.2.1.9) | Any |
+| `rfc5280.cert.bc.leaf_not_ca` | End-entity must not assert `cA=TRUE` (§4.2.1.9) | Leaf |
 | `rfc5280.cert.san.required_when_subject_empty` | Critical `subjectAltName` when the subject is empty (§4.2.1.6) | Any |
 | `rfc5280.cert.san.dnsname_syntax` | `dNSName` SAN entries in the preferred name syntax (§4.2.1.6) | Any |
-| `rfc5280.cert.eku.server_auth_required` | `id-kp-serverAuth` on a TLS server leaf (§4.2.1.12) | Leaf |
+| `rfc5280.cert.eku.server_auth` | `id-kp-serverAuth` on a TLS server leaf (§4.2.1.12) | Leaf |
 | `rfc5280.cert.nc.ca_only` | `nameConstraints` only in a CA certificate (§4.2.1.10) | Leaf |
 | `rfc5280.cert.nc.non_empty` | `nameConstraints` constrains something (§4.2.1.10) | Any |
 | `rfc5280.cert.nc.dnsname_syntax` | `dNSName` constraint bases in the preferred name syntax (§4.2.1.10) | Any |
@@ -78,7 +78,7 @@ the chain position the lint asks about; see `SubjectKind` and
 
 Two notes the module documentation expands on.
 
-`rfc5280.cert.eku.server_auth_required` is use-case specific to TLS server
+`rfc5280.cert.eku.server_auth` is use-case specific to TLS server
 certificates and must be registered through a profile that bundles it with
 other TLS-server lints, not against arbitrary leaves.
 

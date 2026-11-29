@@ -15,7 +15,7 @@
 //! - [`crate::lint_oracles::pkix_lint_cabf::PkixLintCabfOracle`] —
 //!   in-process pkix-lint-cabf reference CA/B Forum TLS BR lints (six
 //!   lints currently: `cabf.br.tls.validity.max`,
-//!   `cabf.br.tls.alg.sha1_prohibited`, `cabf.br.tls.rsa.min_key_size`,
+//!   `cabf.br.tls.signature.sha1_prohibited`, `cabf.br.tls.spki.rsa_key_size`,
 //!   `cabf.br.tls.san.required`, `cabf.br.tls.eku.server_auth`,
 //!   `cabf.br.tls.bc.ca_flag`).
 //! - `PkilintOracle` — planned. Tracked as `PKIX-hbzo.1.2`, blocked on
@@ -237,7 +237,7 @@ pub trait LintOracle: Send + Sync {
     /// Lint a single certificate at a stated position in a chain.
     ///
     /// Position matters to a lint's applicability, not just to its
-    /// message: `rfc5280.cert.bc.ca_false_for_leaf` asks something of a
+    /// message: `rfc5280.cert.bc.leaf_not_ca` asks something of a
     /// leaf, and any lint about a CA's own extensions has to be run
     /// against a CA. An oracle that cannot tell one position from another
     /// can only answer for the position it assumes, which is how

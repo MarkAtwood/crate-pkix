@@ -89,8 +89,9 @@ This workspace is **prelaunch**. The driving goal is "RFC 5280 X.509 for Rust, d
    **Spec-taxonomy principle for `-cabf` crates** (decided 2026-05-13 per PKIX-mzsk / PKIX-jbvb):
 
    - **Subscriber-cert taxonomy is in scope.** `-cabf` crates ship idiomatic Rust `Profile` types for each subscriber-certificate profile/tier explicitly named in the underlying CA/B Forum BR. Variant subdivisions within a subscriber profile (e.g., EV vs. non-EV TLS, EV vs. non-EV code signing, Mailbox-/Organization-/Sponsor-/Individual-validated S/MIME) are included.
-   - **CA-cert / Root-cert profiles are out of scope.** Those are path-validator concerns handled by RFC 5280 §6.1 in `pkix-path`, not by per-tier `Profile` shells in `-cabf`.
+   - **CA-cert / Root-cert `Profile` types are out of scope. CA-cert `Lint`s are not.** No per-tier `Profile` shell for a CA or Root certificate: path validation is RFC 5280 §6.1's job in `pkix-path`. A `Lint` whose rule happens to be about a CA certificate is a different thing and is admitted — `cabf.br.tls.bc.ca_flag` and `cabf.br.tls.aki.root_profile` both are. The bar is on taxonomy shells, not on which certificate a predicate talks about. (Clarified 2026-11-29 under PKIX-9kag: the bar had been written as "profiles" and read as "anything about CA certs", which is not what it meant.)
    - **Per-predicate Lint enforcement is out of scope.** `pkix-lint-cabf` ships a small curated marquee subset of BR predicates as `Lint` impls; comprehensive predicate coverage is `pkix-policy-zlint`'s job. The intent is operational: a caller writing `verify_smime_signer(..., &SmimeSponsorValidated, ...)` gets correct tier-aware enforcement without ever invoking zlint.
+   - **Corpus coverage is not a reason to add a `-cabf` lint.** "x509-limbo has N cases nothing catches" argues for the lint set getting *complete*, which is the goal this rule assigns to `pkix-policy-zlint`. The test for admitting a BR predicate here is whether it is *marquee* — the kind of rule a reader comparing their interpretation against this workspace would expect to find. The marquee test is the bar; a corpus count is evidence of nothing but a corpus. (PKIX-9kag grew the set 6 → 9 on a coverage motive before this was written down. The three lints were kept — `cabf.br.tls.cn.matches_san` is as marquee as the BR gets — but the motive was wrong and the next one argued that way should be refused.)
    - **Maintenance threshold acknowledges AI-grinding.** "Small curated reference set" formerly meant "what one human can author and review by hand." With AI grinding the transcription, the practical threshold is "what AI can grind faithfully from each BR refresh under human review." That widens the subscriber-cert taxonomy in scope but does not relax the CA-cert / per-predicate / horizontal-expansion bars.
 
    This exception is **not a template** — no equivalent `-mozilla`, `-fedramp`, `-dod`, `-etsi` crates are admitted without explicit human re-decision. Distinguishing the two coverage axes: the `-cabf` crates own **taxonomy coverage** (one `Profile` per BR-named subscriber-cert tier), and `pkix-policy-zlint` owns **predicate coverage** (matching zlint's per-section rule scope per BR family).
@@ -143,6 +144,21 @@ This workspace is **prelaunch**. The driving goal is "RFC 5280 X.509 for Rust, d
    Stance: PKIX-e3nl (this codification), PKIX-kgnk (the `now_unix`
    rustdoc half), PKIX-jy95 (`pkix-policy-zlint`, where historical-
    regime replay lives).
+
+8. **A lint id is an operator's config key. Name it by rule, and expect to keep it.**
+
+   `DeviationStore` matches on the lint id string: an operator who has accepted a finding writes that id into a deviation file. So an id is not a label, it is a key in somebody else's configuration, and renaming one is a compatibility event.
+
+   **The shape is `<spec>.cert.<area>.<rule>`**, four segments, all lowercase, `snake_case` within a segment.
+
+   - `<spec>` names the document — `rfc5280`, `rfc6125`, `rfc8398`, `rfc8551`. A forum document takes three segments for the family (`cabf.br.tls`), because the forum publishes several.
+   - `cert` names the object linted, leaving room for `crl`, `ocsp` and `path` later.
+   - `<area>` names the field or extension the rule is about. Use the standard short name when the thing is an X.509 extension that has one — `bc`, `nc`, `ku`, `eku`, `san`, `ian`, `aki`, `ski`, `aia`, `sia`. Spell it out when it is not an extension: `serial_number`, `validity`, `signature`, `spki`, `extensions`, `cn`.
+   - `<rule>` names the requirement as a terse noun phrase, not a sentence, and not a restatement that the rule is required. `leaf_not_ca`, not `ca_false_for_leaf`. `server_auth`, not `server_auth_required` — every lint states a requirement, so saying so adds nothing. Drop what the other segments already imply: an `rfc8398` lint does not need `smime` in its rule segment.
+
+   **Renaming is possible and is not free.** `pkix_lint::ids::RETIRED_LINT_IDS` maps every retired id to the one that replaced it, and `DeviationStore` runs both sides of every match through `canonical_lint_id`, so an operator's deviation against a retired id keeps working. Entries are permanent and the table only grows. Nothing warns the operator their id is stale, so a rename still costs them a silent surprise the first time they read the table rather than their config.
+
+   Eleven ids were retired at once on 2026-11-29 (PKIX-9kag's naming pass), which is where the rule above comes from — the ids had been coined one lint at a time and drifted. Two of the eleven were not merely inconsistent: `cabf.br.tls.rsa.min_key_size` named one requirement after the lint was widened to check two, and `rfc5280.cert.signature_algorithm_match` had three segments. **That pass is not a precedent for a second one.** The next id that merely reads awkwardly stays as it is.
 
 ## What already exists (and why we are not using it)
 

@@ -34,7 +34,7 @@ use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
 const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
 
 // ---------------------------------------------------------------------------
-// rfc6125.cert.san.tls_server_dns_or_ip_required
+// rfc6125.cert.san.dns_or_ip
 // ---------------------------------------------------------------------------
 
 /// RFC 6125 §6.4.1: TLS server certificates MUST carry a `subjectAltName`
@@ -85,7 +85,7 @@ pub struct Rfc6125TlsServerSanLint;
 
 impl Lint for Rfc6125TlsServerSanLint {
     fn id(&self) -> &'static str {
-        "rfc6125.cert.san.tls_server_dns_or_ip_required"
+        "rfc6125.cert.san.dns_or_ip"
     }
 
     fn citation(&self) -> &'static str {
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn tls_server_san_lint_metadata_matches_rfc_section() {
         let lint = Rfc6125TlsServerSanLint;
-        assert_eq!(lint.id(), "rfc6125.cert.san.tls_server_dns_or_ip_required");
+        assert_eq!(lint.id(), "rfc6125.cert.san.dns_or_ip");
         assert_eq!(lint.citation(), "RFC 6125 §6.4.1");
         assert_eq!(
             lint.title(),

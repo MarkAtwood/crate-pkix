@@ -91,7 +91,7 @@ fn the_former_happy_path_fixture_fails_only_the_cn_rule() {
 #[test]
 fn check_web_pki_shape_err_on_sha1_signature() {
     // leaf-rsa2048-sha1.der: RSA-2048 with sha1WithRSAEncryption signature.
-    // Must fire cabf.br.tls.alg.sha1_prohibited.
+    // Must fire cabf.br.tls.signature.sha1_prohibited.
     let cert = load_cert!("leaf-rsa2048-sha1.der");
     let result = check_web_pki_shape(&cert, NOW_2026_JUN_01);
     assert!(
@@ -102,8 +102,8 @@ fn check_web_pki_shape_err_on_sha1_signature() {
     assert!(
         findings
             .iter()
-            .any(|f| f.lint_id == "cabf.br.tls.alg.sha1_prohibited"),
-        "expected cabf.br.tls.alg.sha1_prohibited among: {:?}",
+            .any(|f| f.lint_id == "cabf.br.tls.signature.sha1_prohibited"),
+        "expected cabf.br.tls.signature.sha1_prohibited among: {:?}",
         findings.iter().map(|f| &f.lint_id).collect::<Vec<_>>()
     );
 }
@@ -111,7 +111,7 @@ fn check_web_pki_shape_err_on_sha1_signature() {
 #[test]
 fn check_web_pki_shape_err_on_rsa1024() {
     // leaf-rsa1024-365d-san-eku.der: RSA-1024 leaf (below 2048-bit floor).
-    // Must fire cabf.br.tls.rsa.min_key_size.
+    // Must fire cabf.br.tls.spki.rsa_key_size.
     let cert = load_cert!("leaf-rsa1024-365d-san-eku.der");
     let result = check_web_pki_shape(&cert, NOW_2026_JUN_01);
     assert!(
@@ -122,8 +122,8 @@ fn check_web_pki_shape_err_on_rsa1024() {
     assert!(
         findings
             .iter()
-            .any(|f| f.lint_id == "cabf.br.tls.rsa.min_key_size"),
-        "expected cabf.br.tls.rsa.min_key_size among: {:?}",
+            .any(|f| f.lint_id == "cabf.br.tls.spki.rsa_key_size"),
+        "expected cabf.br.tls.spki.rsa_key_size among: {:?}",
         findings.iter().map(|f| &f.lint_id).collect::<Vec<_>>()
     );
 }

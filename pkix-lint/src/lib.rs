@@ -365,6 +365,7 @@ pub(crate) mod raw_cert;
 
 pub mod cert;
 pub mod deviation;
+pub mod ids;
 #[cfg(feature = "oscal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
 pub mod oscal;
@@ -2275,7 +2276,7 @@ mod tests {
     #[test]
     fn finding_display_renders_id_severity_and_detail() {
         let base = Finding {
-            lint_id: std::borrow::Cow::Borrowed("rfc5280.cert.bc.ca_false_for_leaf"),
+            lint_id: std::borrow::Cow::Borrowed("rfc5280.cert.bc.leaf_not_ca"),
             citation: std::borrow::Cow::Borrowed("RFC 5280 §4.2.1.9"),
             rule_bundle_version: std::borrow::Cow::Borrowed(""),
             result: LintResult::Pass,
@@ -2290,23 +2291,23 @@ mod tests {
 
         assert_eq!(
             with(LintResult::Pass).to_string(),
-            "rfc5280.cert.bc.ca_false_for_leaf [pass]"
+            "rfc5280.cert.bc.leaf_not_ca [pass]"
         );
         assert_eq!(
             with(LintResult::NotApplicable).to_string(),
-            "rfc5280.cert.bc.ca_false_for_leaf [n/a]"
+            "rfc5280.cert.bc.leaf_not_ca [n/a]"
         );
         assert_eq!(
             with(LintResult::warn("advisory")).to_string(),
-            "rfc5280.cert.bc.ca_false_for_leaf [warn]: advisory"
+            "rfc5280.cert.bc.leaf_not_ca [warn]: advisory"
         );
         assert_eq!(
             with(LintResult::error("cA=TRUE on a leaf")).to_string(),
-            "rfc5280.cert.bc.ca_false_for_leaf [error]: cA=TRUE on a leaf"
+            "rfc5280.cert.bc.leaf_not_ca [error]: cA=TRUE on a leaf"
         );
         assert_eq!(
             with(LintResult::fatal("unparseable")).to_string(),
-            "rfc5280.cert.bc.ca_false_for_leaf [fatal]: unparseable"
+            "rfc5280.cert.bc.leaf_not_ca [fatal]: unparseable"
         );
     }
 

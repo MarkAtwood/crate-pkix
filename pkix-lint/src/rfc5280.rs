@@ -383,7 +383,7 @@ impl Lint for Rfc5280MaxSerialLengthLint {
 }
 
 // ---------------------------------------------------------------------------
-// rfc5280.cert.bc.ca_false_for_leaf
+// rfc5280.cert.bc.leaf_not_ca
 // ---------------------------------------------------------------------------
 
 /// RFC 5280 §4.2.1.9: end-entity certificates MUST NOT assert `cA=TRUE`.
@@ -414,7 +414,7 @@ pub struct Rfc5280BasicConstraintsCaLeafLint;
 
 impl Lint for Rfc5280BasicConstraintsCaLeafLint {
     fn id(&self) -> &'static str {
-        "rfc5280.cert.bc.ca_false_for_leaf"
+        "rfc5280.cert.bc.leaf_not_ca"
     }
 
     fn citation(&self) -> &'static str {
@@ -480,7 +480,7 @@ impl Lint for Rfc5280BasicConstraintsCaLeafLint {
 }
 
 // ---------------------------------------------------------------------------
-// rfc5280.cert.eku.server_auth_required
+// rfc5280.cert.eku.server_auth
 // ---------------------------------------------------------------------------
 
 /// RFC 5280 §4.2.1.12: TLS server end-entity certificates MUST assert
@@ -536,7 +536,7 @@ pub struct Rfc5280EkuServerAuthLint;
 
 impl Lint for Rfc5280EkuServerAuthLint {
     fn id(&self) -> &'static str {
-        "rfc5280.cert.eku.server_auth_required"
+        "rfc5280.cert.eku.server_auth"
     }
 
     fn citation(&self) -> &'static str {
@@ -706,7 +706,7 @@ impl Lint for Rfc5280SanRequiredWhenSubjectEmptyLint {
 }
 
 // ---------------------------------------------------------------------------
-// rfc5280.cert.signature_algorithm_match
+// rfc5280.cert.signature.algorithm_match
 // ---------------------------------------------------------------------------
 
 /// RFC 5280 §4.1.1.2: outer `signatureAlgorithm` MUST equal inner
@@ -764,7 +764,7 @@ pub struct Rfc5280SignatureAlgorithmMatchLint;
 
 impl Lint for Rfc5280SignatureAlgorithmMatchLint {
     fn id(&self) -> &'static str {
-        "rfc5280.cert.signature_algorithm_match"
+        "rfc5280.cert.signature.algorithm_match"
     }
 
     fn citation(&self) -> &'static str {
@@ -979,7 +979,7 @@ fn decode_name_constraints(cert: &Certificate) -> Option<x509_cert::ext::pkix::N
 /// [`Scope::Certificate`]. The one case a single certificate settles is
 /// a self-issued CA, where the issuer is the certificate itself; CA/B
 /// Forum BR §7.1.2.1.3 states that case as its own requirement and
-/// `pkix_lint_cabf::cabf_tls_br::AkiRootFieldsLint` checks it.
+/// `pkix_lint_cabf::cabf_tls_br::AkiRootProfileLint` checks it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rfc5280AkiRequiredLint;
 
@@ -1552,7 +1552,7 @@ impl Lint for Rfc5280SanDnsNameSyntaxLint {
 }
 
 // ---------------------------------------------------------------------------
-// rfc5280.cert.keyusage.keycertsign_requires_ca
+// rfc5280.cert.ku.keycertsign_ca_only
 // ---------------------------------------------------------------------------
 
 /// RFC 5280 §4.2.1.9: a certificate that does not assert `cA` must not
@@ -1592,11 +1592,11 @@ impl Lint for Rfc5280SanDnsNameSyntaxLint {
 /// - `keyCertSign` asserted and `basicConstraints` absent, `cA=FALSE`,
 ///   or malformed → `Error`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Rfc5280KeyCertSignRequiresCaLint;
+pub struct Rfc5280KeyCertSignCaOnlyLint;
 
-impl Lint for Rfc5280KeyCertSignRequiresCaLint {
+impl Lint for Rfc5280KeyCertSignCaOnlyLint {
     fn id(&self) -> &'static str {
-        "rfc5280.cert.keyusage.keycertsign_requires_ca"
+        "rfc5280.cert.ku.keycertsign_ca_only"
     }
 
     fn citation(&self) -> &'static str {
@@ -1814,11 +1814,10 @@ impl Lint for Rfc5280AiaNonEmptyLint {
 /// # Which extensions
 ///
 /// The seventeen RFC 5280 defines for a certificate: §4.2.1.1 through
-/// §4.2.1.15 and §4.2.2.1 through §4.2.2.2, listed in
-/// [`CERTIFICATE_EXTENSION_DECODERS`]. The list is the specification's,
-/// not this workspace's lint set — a lint whose coverage depended on
-/// which *other* lints a consumer registered would be a poor thing to
-/// publish.
+/// §4.2.1.15 and §4.2.2.1 through §4.2.2.2. The list is the
+/// specification's, not this workspace's lint set — a lint whose
+/// coverage depended on which *other* lints a consumer registered would
+/// be a poor thing to publish.
 ///
 /// Extensions outside that set are not examined, including the private
 /// and vendor extensions real certificates are full of. This lint
@@ -1870,25 +1869,34 @@ where
 /// One entry of [`CERTIFICATE_EXTENSION_DECODERS`]: an extension OID, the
 /// RFC 5280 section that defines it, and a decoder for the type that
 /// section names.
+///
+/// Private, deliberately. Nothing outside this crate needs the table,
+/// and the shape is a poor thing to commit to: a bare `fn` pointer and
+/// a section number as a string. Adding a field, carrying the
+/// extension's name, or returning the decoded value instead of
+/// discarding it would each be a breaking change to a public type that
+/// no caller ever wanted.
 #[derive(Clone, Copy, Debug)]
-pub struct CertificateExtensionDecoder {
+struct CertificateExtensionDecoder {
     /// The extension's `extnID`.
-    pub oid: ObjectIdentifier,
+    oid: ObjectIdentifier,
     /// The RFC 5280 section that defines it, as a bare number such as
     /// `"4.2.1.6"`. [`Rfc5280ExtensionSyntaxLint`] quotes it in the
     /// finding, so an operator reading one has the citation without
     /// looking anything up.
-    pub section: &'static str,
+    section: &'static str,
     /// Decode `extnValue` as the type [`Self::oid`] names, keeping only
     /// whether it decoded.
-    pub decode: fn(&[u8]) -> Result<(), der::Error>,
+    decode: fn(&[u8]) -> Result<(), der::Error>,
 }
 
 /// The extensions RFC 5280 defines for a certificate, each with the
 /// section that defines it and a decoder for the type its OID names.
 ///
-/// Order follows the RFC.
-pub static CERTIFICATE_EXTENSION_DECODERS: &[CertificateExtensionDecoder] = {
+/// Order follows the RFC. Private for the reasons on
+/// [`CertificateExtensionDecoder`]; the tests that walk it live in this
+/// crate.
+static CERTIFICATE_EXTENSION_DECODERS: &[CertificateExtensionDecoder] = {
     use x509_cert::ext::pkix;
     &[
         CertificateExtensionDecoder {
@@ -2451,7 +2459,7 @@ mod tests {
     #[test]
     fn bc_ca_leaf_lint_metadata_matches_rfc_section() {
         let lint = Rfc5280BasicConstraintsCaLeafLint;
-        assert_eq!(lint.id(), "rfc5280.cert.bc.ca_false_for_leaf");
+        assert_eq!(lint.id(), "rfc5280.cert.bc.leaf_not_ca");
         assert_eq!(lint.citation(), "RFC 5280 §4.2.1.9");
         assert_eq!(
             lint.title(),
@@ -2524,7 +2532,7 @@ mod tests {
     #[test]
     fn eku_server_auth_lint_metadata_matches_rfc_section() {
         let lint = Rfc5280EkuServerAuthLint;
-        assert_eq!(lint.id(), "rfc5280.cert.eku.server_auth_required");
+        assert_eq!(lint.id(), "rfc5280.cert.eku.server_auth");
         assert_eq!(lint.citation(), "RFC 5280 §4.2.1.12");
         assert_eq!(
             lint.title(),
@@ -2895,7 +2903,7 @@ mod tests {
     #[test]
     fn signature_algorithm_match_metadata_matches_rfc_section() {
         let lint = Rfc5280SignatureAlgorithmMatchLint;
-        assert_eq!(lint.id(), "rfc5280.cert.signature_algorithm_match");
+        assert_eq!(lint.id(), "rfc5280.cert.signature.algorithm_match");
         assert_eq!(lint.citation(), "RFC 5280 §4.1.1.2");
         assert_eq!(
             lint.title(),
@@ -3570,7 +3578,7 @@ mod tests {
         );
     }
 
-    // --- rfc5280.cert.keyusage.keycertsign_requires_ca ----------------
+    // --- rfc5280.cert.ku.keycertsign_ca_only ----------------
 
     /// §4.2.1.9's rule is conditional on a keyUsage extension existing.
     #[test]
@@ -3578,7 +3586,7 @@ mod tests {
         let leaf = load_cert("leaf-p256-365d-san-eku.der");
         assert!(find_extension(&leaf, OID_KEY_USAGE).is_none());
         assert_eq!(
-            Rfc5280KeyCertSignRequiresCaLint.check_cert(&leaf, SubjectKind::Leaf, 0),
+            Rfc5280KeyCertSignCaOnlyLint.check_cert(&leaf, SubjectKind::Leaf, 0),
             LintResult::NotApplicable
         );
     }
@@ -3589,7 +3597,7 @@ mod tests {
     fn keycertsign_accepts_a_ca_asserting_both() {
         for name in ["root-p256.der", "int-p256.der"] {
             assert_eq!(
-                Rfc5280KeyCertSignRequiresCaLint.check_cert(
+                Rfc5280KeyCertSignCaOnlyLint.check_cert(
                     &load_cert(name),
                     SubjectKind::IntermediateCa,
                     0
@@ -3612,7 +3620,7 @@ mod tests {
             &ku_der(&[KeyUsages::DigitalSignature, KeyUsages::KeyCertSign]),
         );
         let detail =
-            error_detail(Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, SubjectKind::Leaf, 0));
+            error_detail(Rfc5280KeyCertSignCaOnlyLint.check_cert(&cert, SubjectKind::Leaf, 0));
         assert!(detail.contains("does not assert cA=TRUE"), "got {detail}");
     }
 
@@ -3632,7 +3640,7 @@ mod tests {
             &ku_der(&[KeyUsages::KeyCertSign]),
         );
         let detail =
-            error_detail(Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, SubjectKind::Leaf, 0));
+            error_detail(Rfc5280KeyCertSignCaOnlyLint.check_cert(&cert, SubjectKind::Leaf, 0));
         assert!(detail.contains("no basicConstraints"), "got {detail}");
     }
 
@@ -3649,7 +3657,7 @@ mod tests {
         ] {
             let cert = with_ext(&load_cert(name), OID_KEY_USAGE, true, &value);
             assert_eq!(
-                Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, kind, 0),
+                Rfc5280KeyCertSignCaOnlyLint.check_cert(&cert, kind, 0),
                 LintResult::Pass,
                 "{name}"
             );
@@ -3677,7 +3685,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, kind, 0),
+                    Rfc5280KeyCertSignCaOnlyLint.check_cert(&cert, kind, 0),
                     LintResult::Error(_)
                 ),
                 "at {kind:?}"
@@ -3941,7 +3949,7 @@ mod tests {
 
         let cases: Vec<(&str, Certificate, LintResult)> = vec![
             (
-                "rfc5280.cert.bc.ca_false_for_leaf",
+                "rfc5280.cert.bc.leaf_not_ca",
                 with_ext(&leaf, OID_BASIC_CONSTRAINTS, true, b"x"),
                 Rfc5280BasicConstraintsCaLeafLint.check_cert(
                     &with_ext(&leaf, OID_BASIC_CONSTRAINTS, true, b"x"),
@@ -3950,7 +3958,7 @@ mod tests {
                 ),
             ),
             (
-                "rfc5280.cert.eku.server_auth_required",
+                "rfc5280.cert.eku.server_auth",
                 with_ext(&leaf, OID_EXTENDED_KEY_USAGE, false, b"x"),
                 Rfc5280EkuServerAuthLint.check_cert(
                     &with_ext(&leaf, OID_EXTENDED_KEY_USAGE, false, b"x"),
@@ -3995,9 +4003,9 @@ mod tests {
                 ),
             ),
             (
-                "rfc5280.cert.keyusage.keycertsign_requires_ca",
+                "rfc5280.cert.ku.keycertsign_ca_only",
                 with_ext(&leaf, OID_KEY_USAGE, true, b"x"),
-                Rfc5280KeyCertSignRequiresCaLint.check_cert(
+                Rfc5280KeyCertSignCaOnlyLint.check_cert(
                     &with_ext(&leaf, OID_KEY_USAGE, true, b"x"),
                     SubjectKind::Leaf,
                     0,
@@ -4096,8 +4104,8 @@ mod tests {
                 SubjectKind::Any,
             ),
             (
-                &Rfc5280KeyCertSignRequiresCaLint,
-                "rfc5280.cert.keyusage.keycertsign_requires_ca",
+                &Rfc5280KeyCertSignCaOnlyLint,
+                "rfc5280.cert.ku.keycertsign_ca_only",
                 "RFC 5280 §4.2.1.9",
                 SubjectKind::Any,
             ),

@@ -312,7 +312,7 @@ It was 4 of 32 when PKIX-x2gx first measured it: 27 entries named a
 rule no lint in this workspace implemented, and 1 named a lint that
 existed and missed its case. `PKIX-9kag` wrote the missing ones — eight
 RFC 5280 lints, three CA/B Forum TLS BR lints, and the widening of
-`cabf.br.tls.rsa.min_key_size` to BR 6.1.5's second bullet (the modulus
+`cabf.br.tls.spki.rsa_key_size` to BR 6.1.5's second bullet (the modulus
 bit length being a multiple of 8, which the RSA-2052 root of
 `webpki::forbidden-rsa-not-divisible-by-8-in-root` is not).
 
@@ -330,7 +330,7 @@ became eleven lints and a widening:
   reach for a certificate-scope lint, needing the issuer's SKI. For a
   *root* the issuer is the certificate itself, so the comparison is an
   ordinary single-certificate check. All five AKI entries are therefore
-  one lint, `cabf.br.tls.aki.root_fields`. BR §7.1.2.11.1 says the same
+  one lint, `cabf.br.tls.aki.root_profile`. BR §7.1.2.11.1 says the same
   thing about non-roots and genuinely is out of reach; that is the one
   the lint declines.
 - `webpki::san::san-critical-with-nonempty-subject` was filed against

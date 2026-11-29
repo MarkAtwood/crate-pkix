@@ -193,7 +193,7 @@ PKIX-x2gx measured 4 of 32. The answer the stance assumed was 32;
 27 entries named a rule no lint here implemented and 1 named a
 lint that existed and missed its case. PKIX-9kag wrote the
 missing ones: eight RFC 5280 lints, three CA/B Forum TLS BR
-lints, and one widening of `cabf.br.tls.rsa.min_key_size` to the
+lints, and one widening of `cabf.br.tls.spki.rsa_key_size` to the
 second bullet of BR 6.1.5. Three of the ids below are not the
 ones PKIX-9kag planned, because the plan had the owning
 document or the reachability wrong; `OWNING_LINT` in
@@ -206,7 +206,7 @@ entry it applies to.
 |---|---|---|
 | `rfc5280::aki::intermediate-missing-aki` | `rfc5280.cert.aki.required` | fires |
 | `rfc5280::aki::leaf-missing-aki` | `rfc5280.cert.aki.required` | fires |
-| `rfc5280::leaf-ku-keycertsign` | `rfc5280.cert.keyusage.keycertsign_requires_ca` | fires |
+| `rfc5280::leaf-ku-keycertsign` | `rfc5280.cert.ku.keycertsign_ca_only` | fires |
 | `rfc5280::nc::invalid-dnsname-leading-period` | `rfc5280.cert.nc.dnsname_syntax` | fires |
 | `rfc5280::nc::not-allowed-in-ee-critical` | `rfc5280.cert.nc.ca_only` | fires |
 | `rfc5280::nc::not-allowed-in-ee-noncritical` | `rfc5280.cert.nc.ca_only` | fires |
@@ -214,12 +214,12 @@ entry it applies to.
 | `rfc5280::san::underscore-dns` | `rfc5280.cert.san.dnsname_syntax` | fires |
 | `rfc5280::ski::intermediate-missing-ski` | `rfc5280.cert.ski.required` | fires |
 | `rfc5280::ski::root-missing-ski` | `rfc5280.cert.ski.required` | fires |
-| `webpki::aki::root-with-aki-all-fields` | `cabf.br.tls.aki.root_fields` | fires |
-| `webpki::aki::root-with-aki-authoritycertissuer` | `cabf.br.tls.aki.root_fields` | fires |
-| `webpki::aki::root-with-aki-authoritycertserialnumber` | `cabf.br.tls.aki.root_fields` | fires |
-| `webpki::aki::root-with-aki-missing-keyidentifier` | `cabf.br.tls.aki.root_fields` | fires |
-| `webpki::aki::root-with-aki-ski-mismatch` | `cabf.br.tls.aki.root_fields` | fires |
-| `webpki::ca-as-leaf` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
+| `webpki::aki::root-with-aki-all-fields` | `cabf.br.tls.aki.root_profile` | fires |
+| `webpki::aki::root-with-aki-authoritycertissuer` | `cabf.br.tls.aki.root_profile` | fires |
+| `webpki::aki::root-with-aki-authoritycertserialnumber` | `cabf.br.tls.aki.root_profile` | fires |
+| `webpki::aki::root-with-aki-missing-keyidentifier` | `cabf.br.tls.aki.root_profile` | fires |
+| `webpki::aki::root-with-aki-ski-mismatch` | `cabf.br.tls.aki.root_profile` | fires |
+| `webpki::ca-as-leaf` | `rfc5280.cert.bc.leaf_not_ca` | fires |
 | `webpki::cn::case-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::ipv4-hex-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::ipv4-leading-zeros-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
@@ -229,9 +229,9 @@ entry it applies to.
 | `webpki::cn::not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::punycode-not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::utf8-vs-punycode-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
-| `webpki::ee-basicconstraints-ca` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
-| `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
-| `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
+| `webpki::ee-basicconstraints-ca` | `rfc5280.cert.bc.leaf_not_ca` | fires |
+| `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.spki.rsa_key_size` | fires |
+| `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.spki.rsa_key_size` | fires |
 | `webpki::malformed-aia` | `rfc5280.cert.extensions.syntax` | fires |
 | `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences` | `rfc5280.cert.nc.non_empty` | fires |
 | `webpki::nc::intermediate-permitted-excluded-subtrees-both-null` | `rfc5280.cert.nc.non_empty` | fires |

@@ -26,7 +26,7 @@
 use der::Decode as _;
 use pkix_lint::{Lint, LintResult, SubjectKind};
 use pkix_lint_cabf::cabf_tls_br::{
-    BcCaFlagLint, EkuServerAuthLint, RsaMinKeySizeLint, SanRequiredLint, Sha1ProhibitedLint,
+    BcCaFlagLint, EkuServerAuthLint, RsaKeySizeLint, SanRequiredLint, Sha1ProhibitedLint,
     ValidityMaxLint,
 };
 use x509_cert::Certificate;
@@ -331,7 +331,7 @@ fn validity_max_error_inverted_validity() {
 }
 
 // ---------------------------------------------------------------------------
-// Lint 2 — cabf.br.tls.alg.sha1_prohibited
+// Lint 2 — cabf.br.tls.signature.sha1_prohibited
 // ---------------------------------------------------------------------------
 //
 // Oracle: TLS BR §7.1.3 prohibits sha1WithRSAEncryption (1.2.840.113549.1.1.5)
@@ -435,7 +435,7 @@ fn sha1_prohibited_error_on_sha1_cert() {
 }
 
 // ---------------------------------------------------------------------------
-// Lint 3 — cabf.br.tls.rsa.min_key_size
+// Lint 3 — cabf.br.tls.spki.rsa_key_size
 // ---------------------------------------------------------------------------
 //
 // Oracle: TLS BR §6.1.5 — RSA key modulus must be >= 2048 bits.
@@ -454,7 +454,7 @@ fn sha1_prohibited_error_on_sha1_cert() {
 #[test]
 fn rsa_min_key_size_pass_rsa2048() {
     let cert = load_cert!("leaf-rsa2048-365d-san-eku.der");
-    let lint = RsaMinKeySizeLint;
+    let lint = RsaKeySizeLint;
     let result = lint.check_cert(&cert, SubjectKind::Leaf, 0);
     assert_eq!(
         result,
@@ -466,7 +466,7 @@ fn rsa_min_key_size_pass_rsa2048() {
 #[test]
 fn rsa_min_key_size_error_rsa1024() {
     let cert = load_cert!("leaf-rsa1024-365d-san-eku.der");
-    let lint = RsaMinKeySizeLint;
+    let lint = RsaKeySizeLint;
     let result = lint.check_cert(&cert, SubjectKind::Leaf, 0);
     assert!(
         matches!(result, LintResult::Error(_)),
@@ -484,7 +484,7 @@ fn rsa_min_key_size_error_rsa2047() {
     // Oracle: openssl x509 -in leaf-rsa2047-365d-san-eku.der -inform DER
     //   -text -noout reports `Public-Key: (2047 bit)`.
     let cert = load_cert!("leaf-rsa2047-365d-san-eku.der");
-    let lint = RsaMinKeySizeLint;
+    let lint = RsaKeySizeLint;
     let result = lint.check_cert(&cert, SubjectKind::Leaf, 0);
     assert!(
         matches!(result, LintResult::Error(_)),
@@ -496,7 +496,7 @@ fn rsa_min_key_size_error_rsa2047() {
 fn rsa_min_key_size_not_applicable_for_ecdsa() {
     // P-256 cert → NotApplicable (lint only checks RSA keys).
     let cert = load_cert!("webpki-self-signed-365d.der");
-    let lint = RsaMinKeySizeLint;
+    let lint = RsaKeySizeLint;
     let result = lint.check_cert(&cert, SubjectKind::Leaf, 0);
     assert_eq!(
         result,
@@ -736,7 +736,7 @@ fn metadata_validity_max() {
 #[test]
 fn metadata_sha1_prohibited() {
     let lint = Sha1ProhibitedLint;
-    assert_eq!(lint.id(), "cabf.br.tls.alg.sha1_prohibited");
+    assert_eq!(lint.id(), "cabf.br.tls.signature.sha1_prohibited");
     assert_eq!(lint.title(), "SHA-1 signature algorithm prohibited");
     assert_eq!(lint.spec_section_id(), Some("cabf-tls-br-7.1.3"));
     assert_eq!(lint.spec_url(), None);
@@ -744,8 +744,8 @@ fn metadata_sha1_prohibited() {
 
 #[test]
 fn metadata_rsa_min_key_size() {
-    let lint = RsaMinKeySizeLint;
-    assert_eq!(lint.id(), "cabf.br.tls.rsa.min_key_size");
+    let lint = RsaKeySizeLint;
+    assert_eq!(lint.id(), "cabf.br.tls.spki.rsa_key_size");
     assert_eq!(
         lint.title(),
         "RSA modulus must be at least 2048 bits and a multiple of 8 bits"
@@ -846,7 +846,7 @@ fn metadata_title_defaults_to_id_when_not_overridden() {
 // ---------------------------------------------------------------------------
 
 use pkix_lint::{Scope, Severity};
-use pkix_lint_cabf::cabf_tls_br::{AkiRootFieldsLint, CnMatchesSanLint, SanCriticalityLint};
+use pkix_lint_cabf::cabf_tls_br::{AkiRootProfileLint, CnMatchesSanLint, SanCriticalityLint};
 
 macro_rules! load_br_fixture {
     ($path:literal) => {{
@@ -1004,7 +1004,7 @@ fn cn_matches_san_is_a_subscriber_rule() {
     ));
 }
 
-// --- cabf.br.tls.aki.root_fields ------------------------------------------
+// --- cabf.br.tls.aki.root_profile ------------------------------------------
 
 /// BR 7.1.2.1.3's field table, violated one field at a time by
 /// x509-limbo's four `webpki::aki::root-with-aki-*` roots, and its
@@ -1031,14 +1031,14 @@ fn aki_root_fields_faults_every_limbo_violation() {
     ];
     for (cert, expected) in cases {
         let detail =
-            br_error_detail(AkiRootFieldsLint.check_cert(cert, SubjectKind::IntermediateCa, 0));
+            br_error_detail(AkiRootProfileLint.check_cert(cert, SubjectKind::IntermediateCa, 0));
         assert!(detail.contains(expected), "want {expected:?}; got {detail}");
         assert!(detail.contains("7.1.2.1.3"), "got {detail}");
     }
 
     // The fifth carries both forbidden fields at once, and the finding
     // must list both rather than stopping at the first.
-    let detail = br_error_detail(AkiRootFieldsLint.check_cert(
+    let detail = br_error_detail(AkiRootProfileLint.check_cert(
         &load_br_fixture!("aki-root-all-fields.der"),
         SubjectKind::IntermediateCa,
         0,
@@ -1066,7 +1066,7 @@ fn aki_root_fields_accepts_a_conforming_root() {
         ("no authorityKeyIdentifier", load_cert!("root-p256.der")),
     ] {
         assert_eq!(
-            AkiRootFieldsLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
+            AkiRootProfileLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
             LintResult::Pass,
             "{name}"
         );
@@ -1078,7 +1078,7 @@ fn aki_root_fields_accepts_a_conforming_root() {
 /// violation of §7.1.2.1.3 and not merely of §7.1.2.1.2.
 #[test]
 fn aki_root_fields_faults_an_aki_with_no_ski_to_match() {
-    let detail = br_error_detail(AkiRootFieldsLint.check_cert(
+    let detail = br_error_detail(AkiRootProfileLint.check_cert(
         &load_br_fixture!("aki-root-no-ski.der"),
         SubjectKind::IntermediateCa,
         0,
@@ -1098,7 +1098,7 @@ fn aki_root_fields_says_nothing_about_a_certificate_that_is_not_a_root() {
     // A CA whose issuer differs from its subject, carrying both
     // authorityCertIssuer and authorityCertSerialNumber.
     assert_eq!(
-        AkiRootFieldsLint.check_cert(
+        AkiRootProfileLint.check_cert(
             &load_br_fixture!("aki-subordinate-aci.der"),
             SubjectKind::IntermediateCa,
             0
@@ -1107,7 +1107,7 @@ fn aki_root_fields_says_nothing_about_a_certificate_that_is_not_a_root() {
     );
     // And a self-issued certificate that does not assert cA.
     assert_eq!(
-        AkiRootFieldsLint.check_cert(
+        AkiRootProfileLint.check_cert(
             &load_br_fixture!("san-critical-empty-subject.der"),
             SubjectKind::IntermediateCa,
             0
@@ -1176,7 +1176,7 @@ fn san_criticality_ignores_a_certificate_with_no_san() {
     );
 }
 
-// --- cabf.br.tls.rsa.min_key_size, widened to BR 6.1.5's second bullet ----
+// --- cabf.br.tls.spki.rsa_key_size, widened to BR 6.1.5's second bullet ----
 
 /// x509-limbo's `webpki::forbidden-rsa-not-divisible-by-8-in-root`
 /// conveys an RSA-2052 key: over the 2048-bit floor and not a multiple
@@ -1185,7 +1185,7 @@ fn san_criticality_ignores_a_certificate_with_no_san() {
 /// did not catch the case.
 #[test]
 fn rsa_min_key_size_faults_a_modulus_not_divisible_by_eight() {
-    let detail = br_error_detail(RsaMinKeySizeLint.check_cert(
+    let detail = br_error_detail(RsaKeySizeLint.check_cert(
         &load_br_fixture!("rsa-2052-root.der"),
         SubjectKind::IntermediateCa,
         0,
@@ -1201,7 +1201,7 @@ fn rsa_min_key_size_faults_a_modulus_not_divisible_by_eight() {
 /// three fixtures.
 #[test]
 fn rsa_min_key_size_distinguishes_the_two_bullets_of_6_1_5() {
-    let detail = br_error_detail(RsaMinKeySizeLint.check_cert(
+    let detail = br_error_detail(RsaKeySizeLint.check_cert(
         &load_cert!("leaf-rsa1024-365d-san-eku.der"),
         SubjectKind::Leaf,
         0,
@@ -1212,7 +1212,7 @@ fn rsa_min_key_size_distinguishes_the_two_bullets_of_6_1_5() {
 
     // 2047 bits fails the floor, and is also not a multiple of 8; the
     // floor is reported, because it is the stronger statement.
-    let detail = br_error_detail(RsaMinKeySizeLint.check_cert(
+    let detail = br_error_detail(RsaKeySizeLint.check_cert(
         &load_cert!("leaf-rsa2047-365d-san-eku.der"),
         SubjectKind::Leaf,
         0,
@@ -1221,7 +1221,7 @@ fn rsa_min_key_size_distinguishes_the_two_bullets_of_6_1_5() {
     assert!(detail.contains("at least 2048"), "got {detail}");
 
     assert_eq!(
-        RsaMinKeySizeLint.check_cert(
+        RsaKeySizeLint.check_cert(
             &load_cert!("leaf-rsa2048-365d-san-eku.der"),
             SubjectKind::Leaf,
             0
@@ -1246,14 +1246,14 @@ fn all_lints_holds_the_whole_bundle() {
     assert_eq!(
         ids,
         [
-            "cabf.br.tls.aki.root_fields",
-            "cabf.br.tls.alg.sha1_prohibited",
+            "cabf.br.tls.aki.root_profile",
             "cabf.br.tls.bc.ca_flag",
             "cabf.br.tls.cn.matches_san",
             "cabf.br.tls.eku.server_auth",
-            "cabf.br.tls.rsa.min_key_size",
             "cabf.br.tls.san.criticality",
             "cabf.br.tls.san.required",
+            "cabf.br.tls.signature.sha1_prohibited",
+            "cabf.br.tls.spki.rsa_key_size",
             "cabf.br.tls.validity.max",
         ]
     );
@@ -1271,8 +1271,8 @@ fn the_new_br_lints_declare_their_metadata() {
             SubjectKind::Leaf,
         ),
         (
-            &AkiRootFieldsLint,
-            "cabf.br.tls.aki.root_fields",
+            &AkiRootProfileLint,
+            "cabf.br.tls.aki.root_profile",
             "CA/B Forum TLS BR §7.1.2.1.3",
             SubjectKind::IntermediateCa,
         ),

@@ -55,7 +55,7 @@
     {
       "findings": [
         {
-          "id": "rfc5280.cert.keyusage.keycertsign_requires_ca",
+          "id": "rfc5280.cert.ku.keycertsign_ca_only",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
         },
@@ -273,7 +273,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.aki.root_fields",
+          "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }
@@ -297,7 +297,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.aki.root_fields",
+          "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }
@@ -321,7 +321,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.aki.root_fields",
+          "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }
@@ -345,7 +345,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.aki.root_fields",
+          "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }
@@ -369,7 +369,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.aki.root_fields",
+          "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }
@@ -382,12 +382,12 @@
     {
       "findings": [
         {
-          "id": "rfc5280.cert.bc.ca_false_for_leaf",
+          "id": "rfc5280.cert.bc.leaf_not_ca",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
         },
         {
-          "id": "rfc5280.cert.eku.server_auth_required",
+          "id": "rfc5280.cert.eku.server_auth",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
         },
@@ -627,7 +627,7 @@
     {
       "findings": [
         {
-          "id": "rfc5280.cert.bc.ca_false_for_leaf",
+          "id": "rfc5280.cert.bc.leaf_not_ca",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
         },
@@ -661,7 +661,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.rsa.min_key_size",
+          "id": "cabf.br.tls.spki.rsa_key_size",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }
@@ -685,7 +685,7 @@
     {
       "findings": [
         {
-          "id": "cabf.br.tls.rsa.min_key_size",
+          "id": "cabf.br.tls.spki.rsa_key_size",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }

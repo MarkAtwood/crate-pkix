@@ -1065,15 +1065,22 @@ impl DeviationStore {
     }
 
     /// Return all deviations targeting `lint_id` that are active at `now_unix`.
+    ///
+    /// Both sides of the match run through
+    /// [`canonical_lint_id`][crate::ids::canonical_lint_id], so a
+    /// deviation written against a retired id still matches the lint
+    /// that replaced it. See [`crate::ids`].
     #[must_use = "iterator is lazy; collect or iterate to use results"]
     pub fn active_for_lint<'a>(
         &'a self,
         lint_id: &'a str,
         now_unix: u64,
     ) -> impl Iterator<Item = &'a Deviation> {
-        self.deviations
-            .iter()
-            .filter(move |d| d.target_lint.as_str() == lint_id && d.is_active_at(now_unix))
+        let wanted = crate::ids::canonical_lint_id(lint_id);
+        self.deviations.iter().filter(move |d| {
+            crate::ids::canonical_lint_id(d.target_lint.as_ref()) == wanted
+                && d.is_active_at(now_unix)
+        })
     }
 
     /// Return all deviations that have expired as of `now_unix`.
@@ -1114,9 +1121,12 @@ impl DeviationStore {
         // max_by_key on (priority, -index) would also work, but
         // iter().enumerate() lets us tie-break by insertion order
         // (low index wins for equal priority) via a stable max walk.
+        let wanted = crate::ids::canonical_lint_id(lint_id);
         let mut best: Option<&Deviation> = None;
         for d in &self.deviations {
-            if d.target_lint.as_str() == lint_id && d.applies_to(cert, now_unix) {
+            if crate::ids::canonical_lint_id(d.target_lint.as_ref()) == wanted
+                && d.applies_to(cert, now_unix)
+            {
                 match best {
                     None => best = Some(d),
                     Some(prev) if d.priority > prev.priority => best = Some(d),
@@ -1154,9 +1164,10 @@ impl DeviationStore {
         chain: &[Certificate],
         now_unix: u64,
     ) -> Option<&Deviation> {
+        let wanted = crate::ids::canonical_lint_id(lint_id);
         let mut best: Option<&Deviation> = None;
         for d in &self.deviations {
-            if d.target_lint.as_str() == lint_id
+            if crate::ids::canonical_lint_id(d.target_lint.as_ref()) == wanted
                 && chain.iter().any(|cert| d.applies_to(cert, now_unix))
             {
                 match best {

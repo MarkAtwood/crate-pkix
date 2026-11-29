@@ -326,7 +326,7 @@ It was 4 of 32 when PKIX-x2gx first ran that measurement: 27 entries
 named a rule no lint here implemented and 1 named a lint that existed
 and missed its case. PKIX-9kag wrote the missing ones — eight RFC 5280
 lints, three CA/B Forum TLS BR lints, and the widening of
-`cabf.br.tls.rsa.min_key_size` to BR 6.1.5's second bullet. The gap is
+`cabf.br.tls.spki.rsa_key_size` to BR 6.1.5's second bullet. The gap is
 recorded rather than quietly closed: the stance in this section was
 asserted before anyone checked it, and only the check made it true.
 

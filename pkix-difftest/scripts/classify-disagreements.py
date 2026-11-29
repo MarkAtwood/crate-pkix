@@ -309,7 +309,7 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
 #:
 #: Written out per entry rather than per group because the owner differs
 #: inside a group: the two CA/B Forum key-floor entries both want
-#: `cabf.br.tls.rsa.min_key_size`, but one needs it to check the modulus
+#: `cabf.br.tls.spki.rsa_key_size`, but one needs it to check the modulus
 #: bit length is a multiple of 8 and the other only the 2048-bit floor.
 #:
 #: **An id here is not a claim that the lint exists.** That is the point:
@@ -331,8 +331,8 @@ OWNING_LINT: dict[str, str] = {
     "webpki::cn::punycode-not-in-san": "cabf.br.tls.cn.matches_san",
     "webpki::cn::utf8-vs-punycode-mismatch": "cabf.br.tls.cn.matches_san",
     # CA/B Forum 6.1.5 key floor.
-    "webpki::forbidden-weak-rsa-key-in-root": "cabf.br.tls.rsa.min_key_size",
-    "webpki::forbidden-rsa-not-divisible-by-8-in-root": "cabf.br.tls.rsa.min_key_size",
+    "webpki::forbidden-weak-rsa-key-in-root": "cabf.br.tls.spki.rsa_key_size",
+    "webpki::forbidden-rsa-not-divisible-by-8-in-root": "cabf.br.tls.spki.rsa_key_size",
     # RFC 5280 4.2.1.1 / 4.2.1.2: AKI and SKI must appear.
     "rfc5280::aki::intermediate-missing-aki": "rfc5280.cert.aki.required",
     "rfc5280::aki::leaf-missing-aki": "rfc5280.cert.aki.required",
@@ -370,9 +370,9 @@ OWNING_LINT: dict[str, str] = {
     # the key usage extension MUST NOT be asserted" -- and the cases
     # worth catching are the ones where position and cA disagree, so the
     # lint is named and scoped for the rule as written.
-    "rfc5280::leaf-ku-keycertsign": "rfc5280.cert.keyusage.keycertsign_requires_ca",
-    "webpki::ca-as-leaf": "rfc5280.cert.bc.ca_false_for_leaf",
-    "webpki::ee-basicconstraints-ca": "rfc5280.cert.bc.ca_false_for_leaf",
+    "rfc5280::leaf-ku-keycertsign": "rfc5280.cert.ku.keycertsign_ca_only",
+    "webpki::ca-as-leaf": "rfc5280.cert.bc.leaf_not_ca",
+    "webpki::ee-basicconstraints-ca": "rfc5280.cert.bc.leaf_not_ca",
     # AKI content, and AIA syntax.
     #
     # All five AKI entries are one CABF lint, not the `rfc5280.cert.aki.
@@ -393,13 +393,13 @@ OWNING_LINT: dict[str, str] = {
     # comparison is an ordinary single-cert check. CABF 7.1.2.11.1 says
     # the same thing about non-roots and IS out of reach; that is the
     # one the lint declines.
-    "webpki::aki::root-with-aki-all-fields": "cabf.br.tls.aki.root_fields",
-    "webpki::aki::root-with-aki-authoritycertissuer": "cabf.br.tls.aki.root_fields",
+    "webpki::aki::root-with-aki-all-fields": "cabf.br.tls.aki.root_profile",
+    "webpki::aki::root-with-aki-authoritycertissuer": "cabf.br.tls.aki.root_profile",
     "webpki::aki::root-with-aki-authoritycertserialnumber": (
-        "cabf.br.tls.aki.root_fields"
+        "cabf.br.tls.aki.root_profile"
     ),
-    "webpki::aki::root-with-aki-missing-keyidentifier": "cabf.br.tls.aki.root_fields",
-    "webpki::aki::root-with-aki-ski-mismatch": "cabf.br.tls.aki.root_fields",
+    "webpki::aki::root-with-aki-missing-keyidentifier": "cabf.br.tls.aki.root_profile",
+    "webpki::aki::root-with-aki-ski-mismatch": "cabf.br.tls.aki.root_profile",
     # PKIX-64rb moved this one. The AIA value is the nine ASCII bytes of
     # the word "malformed", so what it violates is RFC 5280 4.2's
     # requirement that an extnValue be the DER encoding of the type its
@@ -435,30 +435,30 @@ IMPLEMENTED_LINTS = frozenset(
         "rfc5280.cert.aia.non_empty",
         "rfc5280.cert.aki.required",
         "rfc5280.cert.extensions.syntax",
-        "rfc5280.cert.bc.ca_false_for_leaf",
-        "rfc5280.cert.eku.server_auth_required",
-        "rfc5280.cert.keyusage.keycertsign_requires_ca",
+        "rfc5280.cert.bc.leaf_not_ca",
+        "rfc5280.cert.eku.server_auth",
+        "rfc5280.cert.ku.keycertsign_ca_only",
         "rfc5280.cert.nc.ca_only",
         "rfc5280.cert.nc.dnsname_syntax",
         "rfc5280.cert.nc.non_empty",
         "rfc5280.cert.san.dnsname_syntax",
         "rfc5280.cert.san.required_when_subject_empty",
         "rfc5280.cert.serial_number.max_octets",
-        "rfc5280.cert.signature_algorithm_match",
+        "rfc5280.cert.signature.algorithm_match",
         "rfc5280.cert.ski.required",
-        "cabf.br.tls.aki.root_fields",
-        "cabf.br.tls.alg.sha1_prohibited",
+        "cabf.br.tls.aki.root_profile",
+        "cabf.br.tls.signature.sha1_prohibited",
         "cabf.br.tls.bc.ca_flag",
         "cabf.br.tls.cn.matches_san",
         "cabf.br.tls.eku.server_auth",
-        "cabf.br.tls.rsa.min_key_size",
+        "cabf.br.tls.spki.rsa_key_size",
         "cabf.br.tls.san.criticality",
         "cabf.br.tls.san.required",
         "cabf.br.tls.validity.max",
-        "rfc6125.cert.san.tls_server_dns_or_ip_required",
-        "rfc8398.cert.san.smime_mailbox_equivalent",
-        "rfc8398.cert.san.smime_mailbox_required",
-        "rfc8551.cert.eku.email_protection_required",
+        "rfc6125.cert.san.dns_or_ip",
+        "rfc8398.cert.san.mailbox_equivalence",
+        "rfc8398.cert.san.mailbox",
+        "rfc8551.cert.eku.email_protection",
     }
 )
 
@@ -746,7 +746,7 @@ def render(path, entries, assigned, probe, corpus) -> str:
         "27 entries named a rule no lint here implemented and 1 named a\n"
         "lint that existed and missed its case. PKIX-9kag wrote the\n"
         "missing ones: eight RFC 5280 lints, three CA/B Forum TLS BR\n"
-        "lints, and one widening of `cabf.br.tls.rsa.min_key_size` to the\n"
+        "lints, and one widening of `cabf.br.tls.spki.rsa_key_size` to the\n"
         "second bullet of BR 6.1.5. Three of the ids below are not the\n"
         "ones PKIX-9kag planned, because the plan had the owning\n"
         "document or the reachability wrong; `OWNING_LINT` in\n"

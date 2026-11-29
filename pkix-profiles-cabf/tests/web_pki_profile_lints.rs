@@ -41,14 +41,14 @@ const T_2026_JAN_01: u64 = 1_767_225_600;
 /// one that reports the decode. A bundle with the readers and not the
 /// reporter would pass a certificate whose extension no parser accepts.
 const EXPECTED_IDS: &[&str] = &[
-    "cabf.br.tls.aki.root_fields",
-    "cabf.br.tls.alg.sha1_prohibited",
+    "cabf.br.tls.aki.root_profile",
     "cabf.br.tls.bc.ca_flag",
     "cabf.br.tls.cn.matches_san",
     "cabf.br.tls.eku.server_auth",
-    "cabf.br.tls.rsa.min_key_size",
     "cabf.br.tls.san.criticality",
     "cabf.br.tls.san.required",
+    "cabf.br.tls.signature.sha1_prohibited",
+    "cabf.br.tls.spki.rsa_key_size",
     "cabf.br.tls.validity.max",
     "rfc5280.cert.extensions.syntax",
 ];

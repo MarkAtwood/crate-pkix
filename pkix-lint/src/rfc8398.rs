@@ -36,7 +36,7 @@ const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5
 const ID_ON_SMTP_UTF8_MAILBOX: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.8.9");
 
 // ---------------------------------------------------------------------------
-// rfc8398.cert.san.smime_mailbox_required
+// rfc8398.cert.san.mailbox
 // ---------------------------------------------------------------------------
 
 /// RFC 8398 §3 + RFC 5280 §4.2.1.6: S/MIME certificates MUST carry a
@@ -83,7 +83,7 @@ pub struct Rfc8398SmimeSanLint;
 
 impl Lint for Rfc8398SmimeSanLint {
     fn id(&self) -> &'static str {
-        "rfc8398.cert.san.smime_mailbox_required"
+        "rfc8398.cert.san.mailbox"
     }
 
     fn citation(&self) -> &'static str {
@@ -159,7 +159,7 @@ impl Lint for Rfc8398SmimeSanLint {
 }
 
 // ---------------------------------------------------------------------------
-// rfc8398.cert.san.smime_mailbox_equivalent
+// rfc8398.cert.san.mailbox_equivalence
 // ---------------------------------------------------------------------------
 
 /// RFC 8398 §3: when both `rfc822Name` and `SmtpUTF8Mailbox` SAN entries
@@ -226,7 +226,7 @@ pub struct Rfc8398SmimeMailboxEquivalenceLint;
 
 impl Lint for Rfc8398SmimeMailboxEquivalenceLint {
     fn id(&self) -> &'static str {
-        "rfc8398.cert.san.smime_mailbox_equivalent"
+        "rfc8398.cert.san.mailbox_equivalence"
     }
 
     fn citation(&self) -> &'static str {
@@ -610,7 +610,7 @@ mod tests {
     #[test]
     fn smime_san_lint_metadata_matches_rfc_section() {
         let lint = Rfc8398SmimeSanLint;
-        assert_eq!(lint.id(), "rfc8398.cert.san.smime_mailbox_required");
+        assert_eq!(lint.id(), "rfc8398.cert.san.mailbox");
         assert_eq!(lint.citation(), "RFC 8398 §3 (+ RFC 5280 §4.2.1.6)");
         assert_eq!(
             lint.title(),
@@ -778,7 +778,7 @@ mod tests {
     #[test]
     fn smime_mailbox_equiv_lint_metadata_matches_rfc_section() {
         let lint = Rfc8398SmimeMailboxEquivalenceLint;
-        assert_eq!(lint.id(), "rfc8398.cert.san.smime_mailbox_equivalent");
+        assert_eq!(lint.id(), "rfc8398.cert.san.mailbox_equivalence");
         assert_eq!(lint.citation(), "RFC 8398 §3");
         assert_eq!(
             lint.title(),

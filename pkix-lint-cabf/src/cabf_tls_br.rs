@@ -12,14 +12,14 @@
 //! | ID | Citation | Severity | Applies to |
 //! |----|----------|----------|-----------|
 //! | [`cabf.br.tls.validity.max`](ValidityMaxLint) | [TLS BR §6.3.2](https://github.com/cabforum/servercert/blob/main/docs/BR.md#632-certificate-operational-periods-and-key-pair-usage-periods) (SC-081) | Error | Leaf |
-//! | [`cabf.br.tls.alg.sha1_prohibited`](Sha1ProhibitedLint) | [TLS BR §7.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#713-algorithm-object-identifiers) | Error | Any |
-//! | [`cabf.br.tls.rsa.min_key_size`](RsaMinKeySizeLint) | [TLS BR §6.1.5](https://github.com/cabforum/servercert/blob/main/docs/BR.md#615-key-sizes) | Error | Any |
+//! | [`cabf.br.tls.signature.sha1_prohibited`](Sha1ProhibitedLint) | [TLS BR §7.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#713-algorithm-object-identifiers) | Error | Any |
+//! | [`cabf.br.tls.spki.rsa_key_size`](RsaKeySizeLint) | [TLS BR §6.1.5](https://github.com/cabforum/servercert/blob/main/docs/BR.md#615-key-sizes) | Error | Any |
 //! | [`cabf.br.tls.san.required`](SanRequiredLint) | [TLS BR §7.1.2.7.12](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name) | Error | Leaf |
 //! | [`cabf.br.tls.san.criticality`](SanCriticalityLint) | [TLS BR §7.1.2.7.12](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name) | Error | Leaf |
 //! | [`cabf.br.tls.eku.server_auth`](EkuServerAuthLint) | [TLS BR §7.1.2.7.10](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712710-subscriber-certificate-extended-key-usage) | Error | Leaf |
 //! | [`cabf.br.tls.bc.ca_flag`](BcCaFlagLint) | [TLS BR §7.1.2.10.4](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712104-ca-certificate-basic-constraints) | Error | `IntermediateCa` |
 //! | [`cabf.br.tls.cn.matches_san`](CnMatchesSanLint) | [TLS BR §7.1.4.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#7143-subscriber-certificate-common-name-attribute) | Error | Leaf |
-//! | [`cabf.br.tls.aki.root_fields`](AkiRootFieldsLint) | [TLS BR §7.1.2.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#71213-root-ca-authority-key-identifier) | Error | `IntermediateCa` |
+//! | [`cabf.br.tls.aki.root_profile`](AkiRootProfileLint) | [TLS BR §7.1.2.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#71213-root-ca-authority-key-identifier) | Error | `IntermediateCa` |
 //!
 //! # Bundling these lints into a profile
 //!
@@ -46,7 +46,7 @@
 //! # Position matters, so pass the real one
 //!
 //! Four of the nine are not `SubjectKind::Any`, and two of those four
-//! ([`AkiRootFieldsLint`] and [`BcCaFlagLint`]) ask questions only a CA
+//! ([`AkiRootProfileLint`] and [`BcCaFlagLint`]) ask questions only a CA
 //! certificate owes an answer to. Running a whole chain through
 //! [`pkix_lint::LintRunner::run_cert`] with `SubjectKind::Leaf` for every
 //! position therefore does not merely miss findings, it manufactures
@@ -247,7 +247,7 @@ impl Lint for ValidityMaxLint {
 }
 
 // ---------------------------------------------------------------------------
-// Lint 2 — cabf.br.tls.alg.sha1_prohibited
+// Lint 2 — cabf.br.tls.signature.sha1_prohibited
 // ---------------------------------------------------------------------------
 
 /// No certificate in the chain may use SHA-1 as its signature algorithm.
@@ -265,7 +265,7 @@ pub struct Sha1ProhibitedLint;
 
 impl Lint for Sha1ProhibitedLint {
     fn id(&self) -> &'static str {
-        "cabf.br.tls.alg.sha1_prohibited"
+        "cabf.br.tls.signature.sha1_prohibited"
     }
 
     fn citation(&self) -> &'static str {
@@ -305,7 +305,7 @@ impl Lint for Sha1ProhibitedLint {
 }
 
 // ---------------------------------------------------------------------------
-// Lint 3 — cabf.br.tls.rsa.min_key_size
+// Lint 3 — cabf.br.tls.spki.rsa_key_size
 // ---------------------------------------------------------------------------
 
 /// RSA certificates (leaf and intermediate CA) must have a modulus of at least
@@ -371,11 +371,11 @@ impl Lint for Sha1ProhibitedLint {
 /// — a lint that existed, was named as the owner of a ground-truth
 /// disagreement, and did not catch it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct RsaMinKeySizeLint;
+pub struct RsaKeySizeLint;
 
-impl Lint for RsaMinKeySizeLint {
+impl Lint for RsaKeySizeLint {
     fn id(&self) -> &'static str {
-        "cabf.br.tls.rsa.min_key_size"
+        "cabf.br.tls.spki.rsa_key_size"
     }
 
     fn citation(&self) -> &'static str {
@@ -1110,7 +1110,7 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 }
 
 // ---------------------------------------------------------------------------
-// Lint 8 — cabf.br.tls.aki.root_fields
+// Lint 8 — cabf.br.tls.aki.root_profile
 // ---------------------------------------------------------------------------
 
 /// A Root CA certificate's `authorityKeyIdentifier`, if present, carries
@@ -1171,11 +1171,11 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 ///
 /// [TLS BR §7.1.2.1.3 Root CA Authority Key Identifier](https://github.com/cabforum/servercert/blob/main/docs/BR.md#71213-root-ca-authority-key-identifier).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct AkiRootFieldsLint;
+pub struct AkiRootProfileLint;
 
-impl Lint for AkiRootFieldsLint {
+impl Lint for AkiRootProfileLint {
     fn id(&self) -> &'static str {
-        "cabf.br.tls.aki.root_fields"
+        "cabf.br.tls.aki.root_profile"
     }
 
     fn citation(&self) -> &'static str {
@@ -1390,12 +1390,12 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
     vec![
         Box::new(ValidityMaxLint),
         Box::new(Sha1ProhibitedLint),
-        Box::new(RsaMinKeySizeLint),
+        Box::new(RsaKeySizeLint),
         Box::new(SanRequiredLint),
         Box::new(EkuServerAuthLint),
         Box::new(BcCaFlagLint),
         Box::new(CnMatchesSanLint),
-        Box::new(AkiRootFieldsLint),
+        Box::new(AkiRootProfileLint),
         Box::new(SanCriticalityLint),
     ]
 }

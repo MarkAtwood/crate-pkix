@@ -33,11 +33,27 @@ currently ships lints only for TLS BR.
 | Lint | Citation | Severity | Applies to |
 |---|---|---|---|
 | `cabf.br.tls.validity.max` | TLS BR §6.3.2 (SC-081) | Error | Leaf |
-| `cabf.br.tls.alg.sha1_prohibited` | TLS BR §7.1.3 | Error | Any |
-| `cabf.br.tls.rsa.min_key_size` | TLS BR §6.1.5 | Error | Any |
+| `cabf.br.tls.signature.sha1_prohibited` | TLS BR §7.1.3 | Error | Any |
+| `cabf.br.tls.spki.rsa_key_size` | TLS BR §6.1.5 | Error | Any |
 | `cabf.br.tls.san.required` | TLS BR §7.1.2.7.12 | Error | Leaf |
 | `cabf.br.tls.eku.server_auth` | TLS BR §7.1.2.7.10 | Error | Leaf |
 | `cabf.br.tls.bc.ca_flag` | TLS BR §7.1.2.10.4 | Error | `IntermediateCa` |
+| `cabf.br.tls.san.criticality` | TLS BR §7.1.2.7.12 | Error | Leaf |
+| `cabf.br.tls.cn.matches_san` | TLS BR §7.1.4.3 | Error | Leaf |
+| `cabf.br.tls.aki.root_profile` | TLS BR §7.1.2.1.3 | Error | `IntermediateCa` |
+
+Nine lints, up from six under PKIX-9kag. The three added then are
+recorded against AGENTS.md non-negotiable #5's marquee bar in that
+bead: `cn.matches_san` clears it comfortably, and the other two were
+admitted on a corpus-coverage motive that the rule now explicitly
+refuses. They were kept; the motive was not.
+
+A lint set holding any of these must also hold
+`rfc5280.cert.extensions.syntax`, which is the one lint that reports a
+malformed extension — five of the nine read an extension's contents and
+return `NotApplicable` when it does not decode (PKIX-64rb).
+`pkix_profiles_cabf::WebPkiProfile` bundles it, which is why its lint
+list is `all_lints()` plus one non-CA/B-Forum id.
 
 ## Intentional divergences
 
