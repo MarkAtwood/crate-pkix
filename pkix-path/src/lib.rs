@@ -2900,11 +2900,29 @@ fn ava_values_match(a: &der::Any, b: &der::Any) -> bool {
 /// # Normalization strategy by string type
 ///
 /// **Passed through — bytes already comparable as UTF-8/ASCII:**
-/// `UTF8String`, `PrintableString`, `IA5String`, `VisibleString`. These
-/// types are encoded as ASCII (or UTF-8 in the case of `UTF8String`) at
-/// the DER level. The bytes are fed directly to `NormalizedIter`
-/// which applies ASCII case-folding and insignificant-space handling
-/// (RFC 4518 §2.4 step 6 subset).
+/// `UTF8String`, `PrintableString`, `IA5String`, `VisibleString`,
+/// `NumericString`. These types are encoded as ASCII (or UTF-8 in the case
+/// of `UTF8String`) at the DER level. The bytes are fed directly to
+/// `NormalizedIter` which applies ASCII case-folding and
+/// insignificant-space handling (RFC 4518 §2.4 step 6 subset).
+///
+/// `NumericString` is here although `DirectoryString` (§4.1.2.4) does not
+/// admit it. An `AttributeTypeAndValue`'s `value` is `ANY`, and an
+/// attribute type outside the standard set defines its own syntax: Russia's
+/// `OGRN` (1.2.643.100.1) and legal-entity `INN` (1.2.643.100.4) are
+/// `NumericString`, and six of the eight roots in
+/// `third_party/trust-stores/ru-national/` carry them. X.680 restricts the
+/// type to the digits `0`-`9` and SPACE, so the content is ASCII and needs
+/// no transcoding, and case-folding is a no-op on it; what the shared
+/// pipeline adds is insignificant-space handling, which LDAP's
+/// `numericStringMatch` (RFC 4517 §4.2.22, over the RFC 4518 preparation
+/// §7.1 points at) also prescribes.
+///
+/// Before it was dispatched here it fell to the raw tag-and-bytes
+/// comparison in [`ava_values_match`], so the same name encoded as
+/// `NumericString` by one CA and `PrintableString` by another compared as
+/// two different names — a false negative that surfaces as
+/// [`Error::NoTrustedPath`] with nothing to say an encoding caused it.
 ///
 /// **Transcoded on the fly — UCS-2-BE → UTF-8:**
 /// `BMPString`. RFC 4518 §2.1 treats `BMPString` as "a subset of Unicode"
@@ -2952,9 +2970,11 @@ fn ava_values_match(a: &der::Any, b: &der::Any) -> bool {
 fn any_to_str_bytes(a: &der::Any) -> Option<DirStringBytes<'_>> {
     use der::Tag;
     match a.tag() {
-        Tag::Utf8String | Tag::PrintableString | Tag::Ia5String | Tag::VisibleString => {
-            Some(DirStringBytes::Plain(a.value().iter()))
-        }
+        Tag::Utf8String
+        | Tag::PrintableString
+        | Tag::Ia5String
+        | Tag::VisibleString
+        | Tag::NumericString => Some(DirStringBytes::Plain(a.value().iter())),
         // `clippy::chunks_exact_to_as_chunks` would have this be
         // `as_chunks::<2>().0.iter()`. Declined: this iterator is stored in
         // `DirStringBytes::Bmp`, so the change rewrites that variant's field
