@@ -77,6 +77,15 @@ owns, not about getting path validation wrong.
 
 ## The classification
 
+`scope` is the big one and it is a stated position, not a shrug:
+pkix-path's crate documentation carries it under "Scope: what
+§6.1 asks, and what it does not", and INTEROP.md §10 repeats it
+for an interop reader. That section also records the three cases
+where the line is drawn the other way, and the test for which side
+a defect falls on — which matters here, because two of those three
+were classified away as out-of-scope in this very file before
+anyone wrote the test down.
+
 - **harness** — 3
 - **scope** — 32
 

@@ -506,6 +506,16 @@ def render(path, entries, assigned, probe, corpus) -> str:
     )
 
     w("## The classification\n")
+    w(
+        "`scope` is the big one and it is a stated position, not a shrug:\n"
+        "pkix-path's crate documentation carries it under \"Scope: what\n"
+        "§6.1 asks, and what it does not\", and INTEROP.md §10 repeats it\n"
+        "for an interop reader. That section also records the three cases\n"
+        "where the line is drawn the other way, and the test for which side\n"
+        "a defect falls on — which matters here, because two of those three\n"
+        "were classified away as out-of-scope in this very file before\n"
+        "anyone wrote the test down.\n"
+    )
     per_class = collections.Counter(c for c, _ in assigned.values())
     for cls, n in sorted(per_class.items()):
         w(f"- **{cls}** — {n}")

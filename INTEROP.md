@@ -39,6 +39,11 @@ same commit.
   divergence found by building a chain PKITS has no vector for, and it
   is the only entry here where `pkix-path` is the **more lenient** of
   the two. A corpus cannot report a gap it contains no case for.
+* §10 is sourced from x509-limbo rather than PKITS, and is a class
+  rather than a single chain: 32 of the 35 chains where `pkix-path`
+  disagrees with that corpus are one stance, stated once there instead
+  of thirty-two times. Reading past them is what found the three defects
+  its carve-outs record.
 
 ## 1. pyca rejects critical PolicyMappings, InhibitAnyPolicy, PolicyConstraints
 
@@ -279,6 +284,55 @@ same commit.
   exploitable. No wildcard is involved either, so this is distinct from
   PKIX-bhtl, whose fix bounds a wildcard SAN's coverage and cannot see a
   certificate with no SAN at all.
+
+## 10. Issuance-profile MUSTs are not enforced during path validation
+
+**Characteristic chains**: `webpki::cn::not-in-san` and
+`rfc5280::ski::root-missing-ski` (x509-limbo; PKITS has no vector for
+either — see the note under "Current status").
+
+| Oracle | Verdict |
+|---|---|
+| x509-limbo expected result | FAILURE |
+| `pkix-path` | **pass** |
+| OpenSSL, permissive | pass |
+| OpenSSL, `-x509_strict -purpose sslserver` | fail |
+
+**Our reasoning**: RFC 5280 §6.1 is an algorithm over the certificates in
+a path, not a conformance check on each of them. A rule of the form
+"conforming CAs MUST …" — CA/B Forum BR 7.1.4.3's `commonName`/`SAN`
+copy rule, §4.2.1.2's `subjectKeyIdentifier` — is real and is not §6.1's
+to enforce. `pkix-lint` and `pkix-lint-cabf` own those, and can report
+every finding on a certificate rather than stopping at the first.
+Rejecting a chain for an issuance defect also tells the caller the wrong
+thing: "this chain is invalid" when the truth is "this certificate is
+non-conforming in a way that does not affect whether the chain is
+valid".
+
+That the two OpenSSL columns differ is the useful part: it localises
+these to a profile switch rather than a path-validation rule, and it is
+how 32 of the 35 current x509-limbo disagreements were classified. The
+normative statement, the per-rule counts and the three cases where the
+line is deliberately drawn the other way are in `pkix-path`'s crate
+documentation under "Scope: what §6.1 asks, and what it does not";
+`pkix-difftest/disagreement-classification.md` names the rule behind
+each entry.
+
+**Status**: **intentional**, with three carve-outs that are also
+intentional and are *stricter* than §6.1: the trust anchor is validated
+(PKIX-2mof), a CA's `extendedKeyUsage` constrains what it may issue
+(PKIX-etms), and a CA certificate must have a non-empty subject
+(PKIX-5wak). The last is itself an issuance MUST (§4.1.2.6), enforced
+because it changes what §6.1 computes — §6.1.3(a)(4) compares
+distinguished names and an empty name compares equal to an empty name,
+so an unnamed CA's certificates chain to any other unnamed CA's.
+
+The test, rather than the list: does the non-conformance change what
+§6.1 computes, or create a confusion its state machine cannot see? Then
+it is this crate's problem wherever the requirement is written. The
+shorter stance — "path validation does not enforce issuance-profile
+MUSTs" — is the formulation that would have licensed all three, and two
+of them were live defects when it was first proposed.
 
 ## Reproducing these findings
 

@@ -49,6 +49,83 @@
 //! already failed once, for pre-2050 `GeneralizedTime` validity dates. Any
 //! caller who still has the bytes should pass them; see [`tbs_der_slice`].
 //!
+//! # Scope: what §6.1 asks, and what it does not
+//!
+//! §6.1 is an algorithm over the certificates in a path: it maintains a
+//! working issuer name, public key and policy state, and checks each
+//! certificate against that state. It does not ask whether any
+//! certificate *conforms* to §4.1 and §4.2, the sections that tell a CA
+//! how to issue one.
+//!
+//! So a rule of the form "conforming CAs MUST …" is generally **not**
+//! enforced here. A certificate missing the `subjectKeyIdentifier` that
+//! §4.2.1.2 requires of every conforming CA certificate validates, as
+//! does one whose `commonName` is not a character-for-character copy of a
+//! `dNSName` in its `subjectAltName`, which CA/B Forum BR 7.1.4.3
+//! requires. Those rules are real; they belong to `pkix-lint` (the RFC
+//! 5280 profile) and `pkix-lint-cabf` (the CA/B Forum Baseline
+//! Requirements), which exist to check exactly this and can report every
+//! finding on a certificate rather than stopping at the first.
+//!
+//! Rejecting a chain because its issuer broke an issuance rule is doing
+//! lint work inside path validation, and it costs something real: the
+//! caller learns "this chain is invalid" when the truth is "this
+//! certificate is non-conforming in a way that does not affect whether
+//! the chain is valid". Those want different responses.
+//!
+//! This is measured, not asserted. Of the 35 chains where this crate
+//! currently disagrees with x509-limbo's expected result, 32 are this —
+//! CA/B Forum BR 7.1.4.3 (9), 6.1.5 key sizes (2), RFC 5280 §4.2.1.1 and
+//! §4.2.1.2 `authorityKeyIdentifier` and `subjectKeyIdentifier` (4),
+//! §4.2.1.6 `subjectAltName` shape (2), §4.2.1.10 `nameConstraints` in an
+//! end-entity certificate and degenerate encodings (4), leaf `keyUsage`
+//! and `basicConstraints` profile rules (3), and `authorityKeyIdentifier`
+//! treated as a path-building hint rather than a filter (6). Each is
+//! classified with its rule named in
+//! `pkix-difftest/disagreement-classification.md`.
+//!
+//! ## Three places the line is drawn the other way
+//!
+//! "§6.1 does not ask for it" is a reason, not a licence, and these are
+//! the cases that show where it stops being one. Each enforces something
+//! §6.1 does not mention, and each was a real defect found by reading the
+//! corpus disagreements rather than by reasoning from the specification.
+//!
+//! 1. **The trust anchor is validated.** §6.1 treats the anchor as a
+//!    trusted input and never examines its extensions or its validity
+//!    dates. This crate checks both, reporting [`AnchorDefect`] — because
+//!    "the operator chose this anchor" is a decent argument for ignoring
+//!    its contents and a poor one for ignoring its expiry, and a trust
+//!    store is precisely where an expired or malformed root sits
+//!    unnoticed for years.
+//!
+//! 2. **A CA's `extendedKeyUsage` constrains what it may issue.** §6.1
+//!    has no EKU step at all. Without this, a CA restricted to
+//!    `emailProtection` could issue a TLS server certificate and the
+//!    chain would validate, which is the cross-purpose confusion EKU on a
+//!    CA exists to prevent. See [`ValidationPolicy::enforce_ca_eku`].
+//!
+//! 3. **A CA certificate must have a non-empty subject.** This one *is*
+//!    an issuance MUST — §4.1.2.6 — and it is enforced anyway, because it
+//!    changes what §6.1 itself computes: §6.1.3(a)(4) chains a
+//!    certificate to its issuer by comparing distinguished names, and an
+//!    empty name compares equal to an empty name. An unnamed CA therefore
+//!    issues certificates that chain to *any* unnamed CA, and name
+//!    chaining stops distinguishing issuers.
+//!
+//! ## The test, stated so it can be applied again
+//!
+//! Does the non-conformance change what §6.1 computes, or create a
+//! confusion §6.1's state machine cannot see? If so it is this crate's
+//! problem, wherever the requirement happens to be written down. If it is
+//! non-conformance with no effect on the algorithm's output, it is the
+//! linter's.
+//!
+//! Stated that way because the shorter version — "path validation does
+//! not enforce issuance-profile MUSTs" — is the formulation that would
+//! have licensed all three cases above. Two of them were live defects
+//! when that stance was first proposed.
+//!
 //! # Limitations
 //!
 //! The following are **not** currently implemented:

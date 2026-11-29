@@ -32,12 +32,25 @@ The corpus expects behaviour outside this crate's stated scope. Not a
 defect: pkix-path implements RFC 5280 section 6 path validation, and a
 corpus built for WebPKI server-certificate validation will expect more
 than that. The rationale must say which layer the behaviour belongs to.
+
+The stance is on record, in pkix-path's crate documentation under
+"Scope: what section 6.1 asks, and what it does not", and as INTEROP.md
+section 10. Read it before classifying anything here, because it also
+records three cases where the line is deliberately drawn the OTHER way,
+and the test for which side a given defect falls on: does the
+non-conformance change what 6.1 computes, or create a confusion its
+state machine cannot see? Then it is pkix-path's, wherever the
+requirement happens to be written down. "Section 6.1 does not ask for
+it" is a reason, not a licence -- two live defects were classified away
+with it before that was written down.
 """
 
 unimplemented = """
 A feature deliberately not implemented, with the stance on record in the
-crate's own documentation. The rationale must point at where that stance
-is written down, so this cannot be used for "we have not got to it".
+crate's own documentation -- pkix-path's "Limitations" section, which
+carries one per item, or its "Scope" section for a whole class. The
+rationale must point at where that stance is written down, so this
+cannot be used for "we have not got to it".
 """
 
 oracle-quirk = """
