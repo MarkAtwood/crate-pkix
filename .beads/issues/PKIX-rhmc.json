@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-rhmc",
+  "title": "RFC 5280 section 5.2.3: cRLNumber must be present and non-critical, and a CRL with a duplicate revoked serial is accepted",
+  "notes": "Found by PKIX-ady7.3 lifting the limbo has-crl filter. Classified `bug`\nin pkix-difftest/disagreements.toml. Three chains, all expecting\nFAILURE where pkix-path passes.\n\n  crl::crlnumber-missing     RFC 5280 5.2.3: \"Conforming CRL issuers\n                             MUST include this extension in all CRLs\".\n                             A CRL without cRLNumber is accepted and\n                             used.\n\n  crl::crlnumber-critical    Same section: the extension is mandatory\n                             but MUST be marked non-critical. A\n                             critical one is accepted.\n\n  crl::structure::crl-duplicate-revoked-serial\n                             A CRL listing one serial twice.\n\nNOTE WHAT IS ALREADY RIGHT, because it narrows the gap:\ncrl::structure::crl-unknown-critical-extension AGREES -- unknown\ncritical CRL extensions are rejected. So the defect is specifically\nthat a KNOWN extension's criticality is not checked, not that\ncriticality is ignored wholesale.\n\nON THE DUPLICATE SERIAL, which is the one needing a decision rather\nthan just code: RFC 5280 5.1 does not forbid duplicate entries in so\nmany words, and the corpus cites a CA/Browser Forum servercert issue\nrather than an RFC clause. So this is profile hygiene, and the first\njob is deciding whether it belongs in a CRL lint rather than in the\nchecker. There is no CRL lint layer at all today -- pkix-lint's Scope\nis Certificate and Path -- which is also why these could not be\nclassified `scope`: that class requires an owning lint that actually\nfires, and there is nothing to own them.\n\nIf a CRL lint scope is the answer, it is a larger piece than these\nthree findings and wants its own bead; say so here rather than growing\nthis one.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "bug",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T20:24:54.120577967Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T20:31:03.530330233Z"
+}
