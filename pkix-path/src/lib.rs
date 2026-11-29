@@ -2269,11 +2269,18 @@ fn check_inputs(chain: &[Certificate], anchors: &[TrustAnchor]) -> Result<()> {
     // issuer+serial). Using issuer+serial avoids false positives in those chains.
     //
     // O(n²) over chain.len() — acceptable for chains of typical length (2–5 certs).
+    //
+    // Serial numbers are compared first because `&&` short-circuits and the
+    // two operands cost very different amounts: a serial is a byte compare,
+    // while `names_match` normalises both DNs under RFC 4518 before
+    // comparing them attribute by attribute. Two certificates in one chain
+    // practically never share a serial, so the expensive half practically
+    // never runs. Both operands are pure, so the order is free to choose.
     for i in 0..chain.len() {
         for j in (i + 1)..chain.len() {
             let a = chain[i].tbs_certificate();
             let b = chain[j].tbs_certificate();
-            if names_match(a.issuer(), b.issuer()) && a.serial_number() == b.serial_number() {
+            if a.serial_number() == b.serial_number() && names_match(a.issuer(), b.issuer()) {
                 return Err(Error::DuplicateCertificate {
                     first: i,
                     second: j,
@@ -4612,7 +4619,19 @@ pub fn encode_tbs_certificate(
         Ok(())
     }
 
-    let mut body = Vec::new();
+    // A capacity hint, not a length: extensions dominate a modern
+    // certificate's TBS -- a leaf with a large subjectAltName runs to
+    // kilobytes -- and growing `body` from empty reallocates and copies it
+    // through every doubling on the way there. Summing the extension
+    // values is O(number of extensions) and gets the right order of
+    // magnitude; the 512 covers the names, the SPKI and the fixed fields.
+    // Being wrong in either direction costs nothing but a reallocation.
+    let hint = extensions.map_or(0, |exts| {
+        exts.iter()
+            .map(|e| e.extn_value.as_bytes().len() + 16)
+            .sum::<usize>()
+    }) + 512;
+    let mut body = Vec::with_capacity(hint);
     if tbs.version() != x509_cert::certificate::Version::V1 {
         ContextSpecificRef {
             tag_number: TagNumber(0),
