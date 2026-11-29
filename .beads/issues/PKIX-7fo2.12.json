@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-7fo2.12",
+  "title": "TeletexString DN attributes are compared byte-wise, and the corpus now has some",
+  "description": "`any_to_str_bytes` dispatches UTF8String, PrintableString, IA5String,\nVisibleString and now NumericString to the normalizing comparison.\nTeletexString is deliberately left out, and the code says why: it needs\nT.61 charset decoding before its bytes mean anything comparable, which is\nreal work for a type the web PKI abandoned.\n\nIt therefore falls to the raw tag-and-bytes branch of\n`ava_values_match`: two TeletexString values match only if byte-identical,\nand a TeletexString never matches the same text in any other string type.\nFail-closed, so the exposure is false negatives rather than false\npositives.\n\nWHAT IS NEW is that the corpus now reaches it. Until the OEM Platform Key\nstore landed this was theoretical; now:\n\n  uefi-oem-pk  4 TeletexString attribute VALUES across 2 certificates,\n               both Hewlett-Packard, putting `O` and `CN` in\n               TeletexString beside a PrintableString `OU`\n  codesign-microsoft  1 TeletexString `OU` in an Entrust.net root\n\nSo there are real certificates whose DNs this comparison handles only by\nbyte equality. No defect is demonstrated -- nothing in the corpus pairs an\nHP TeletexString issuer DN against a differently-encoded subject DN -- but\nthe case is no longer hypothetical, and the HP pair is the first material\nthat could be used to test it.\n\nWorth deciding rather than drifting:\n\n  a. Leave it. Document that TeletexString compares byte-wise and that a\n     CA re-encoding one will break chaining. Cheapest, and arguably right\n     for a type nothing current emits by choice.\n  b. Treat the common case as ASCII. T.61's lower half is ASCII-compatible\n     for the characters that appear in practice, so passing bytes through\n     when they are all \u003c 0x80 would make an HP TeletexString `O` compare\n     equal to the same text as PrintableString, and keep byte comparison\n     for anything with a high bit set. Small, and covers what actually\n     occurs.\n  c. Decode T.61 properly, including the combining-diacritic escapes.\n     Correct and disproportionate.\n\n(b) looks like the right trade, with the ASCII-only restriction stated as\nthe limit it is. Note the asymmetry it would remove: a TeletexString `O`\nholding \"Hewlett-Packard\" is the same organisation as a PrintableString\none, and only this crate currently disagrees.\n\nA fixture pair can be built the way PKIX-7fo2.5's was: take an HP\nPlatform Key's subject Name, emit a variant with the TeletexString tags\nchanged to PrintableString, and assert the two compare equal. Both are\nvalid encodings of the same name for ASCII content.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T00:56:37.587779338Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T00:56:37.587779338Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-7fo2.12",
+      "depends_on_id": "PKIX-7fo2",
+      "type": "parent-child",
+      "created_at": "2026-11-29T00:56:37.73812448Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
