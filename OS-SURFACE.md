@@ -120,7 +120,7 @@ and said so in a comment.
 ## What the audit left, and where it is tracked
 
 The gate passes with 78 allowed hits, every one with a reason in the
-baseline. Four of those allowances are live questions rather than
+baseline. Two of those allowances are live questions rather than
 settled design:
 
 - **`PKIX-viz9`** — nine `OnceLock<Vec<Box<dyn Lint>>>` statics across
@@ -131,12 +131,81 @@ settled design:
   `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>` — a global mutex a
   library takes on the caller's thread, over a set that interns by
   leaking and never shrinks.
-- **`PKIX-tnef`** — `pkix-revocation-http`'s `SystemTime::now()` is
-  confined to one named seam but is not injectable, so a caller driving
-  simulated time cannot supply it.
 - **`PKIX-raox`** — `pkix-truststore`'s one `File::open`, and whether a
   path-taking constructor belongs in a crate whose other entry points
   all take bytes.
+
+`pkix-revocation-http`'s `SystemTime::now()` is **not** one of them,
+though `PKIX-tnef` was filed saying it was. It sits inside
+`SystemClock::now_unix()`, the implementation of a `TimeSource` trait
+the caller can replace outright — see "How time gets in" below. That
+bead is closed with the correction.
+
+## How time gets in
+
+Two shapes, and the split is the point rather than an inconsistency.
+
+**Everywhere in the core, the caller passes a timestamp as a value.**
+`ValidationPolicy::new(now_unix: u64)`. No default, no clock, no trait,
+nothing to override — there is no system time to fall back to, because
+these crates cannot read one. The same `u64` parameter carries "now"
+into `pkix-path`, `pkix-revocation`'s `CrlChecker` and `OcspChecker`,
+`pkix-lint`'s runner and deviation store, every `*_policy()` helper in
+`pkix-profiles` and `pkix-profiles-cabf`, `pkix-mta-sts`,
+`pkix-mta-sts-http` and `pkix-rustls`. `pkix-chain` takes a
+`&ValidationPolicy`, so the timestamp arrives inside it. `pkix-ct`
+needs no "now" at all: an SCT carries its own timestamp and a log's
+window comes from the log list.
+
+That is why thirteen crates have no clock in the table above. They are
+not avoiding a clock by discipline; they have no way to read one.
+
+**One crate holds a clock, and it takes one three ways.**
+`pkix-revocation-http` is the exception, and the reason is in its own
+module documentation: a fetcher built once and kept — which is how a
+server uses it — would freeze "now" at process start if it took a
+timestamp, and then judge every CRL against that moment. One that
+expired last week would still look live, and nothing in the result
+would say the clock was wrong. So it holds a clock and asks it once per
+revocation check:
+
+```rust
+// A pinned instant. Right for a fetcher built per validation.
+HttpCrlFetcher::new(fetcher, verifier, now_unix)
+
+// The OS clock, read per check. Right for a long-lived fetcher.
+HttpCrlFetcher::with_system_clock(fetcher, verifier)
+
+// Your clock: a coarse cached one, a slewed one, a test clock.
+HttpCrlFetcher::with_time_source(fetcher, verifier, clock)
+```
+
+`TimeSource` is one method, `fn now_unix(&self) -> u64`, with
+`Send + Sync` because fetchers are shared across validation threads,
+and an `Arc<T>` forwarding impl so a boxed clock can be handed over
+directly. The three variants live in a crate-private enum so the public
+type stays `HttpCrlFetcher<F, V>` rather than growing a third
+parameter.
+
+Note that `new` gives you the *pinned* clock, not the system one. There
+is deliberately no "defaults to the system clock" anywhere in the
+workspace: reading the OS clock is something a caller opts into by
+name.
+
+`SystemClock` reports `0` for a system clock set before 1970. That
+direction is chosen: `0` precedes the `thisUpdate` of every CRL in
+existence, and `CrlChecker` rejects `now_unix < thisUpdate`, so a
+nonsensical clock produces a revocation failure rather than an
+acceptance.
+
+**Monotonic time is a separate question from wall-clock time.** Two
+crates read `Instant`, and neither is asking what time it is — they are
+measuring elapsed intervals for timeouts. `pkix-chain`'s
+`ChainBuilder::build_with` measures the AIA deadline, and
+`pkix-zlint-bridge` measures a subprocess timeout and its kill grace
+period. The sans-I/O core beneath `build_with` takes the elapsed time
+as an argument rather than measuring it, so a caller on its own runtime
+supplies both.
 
 ## Running it
 

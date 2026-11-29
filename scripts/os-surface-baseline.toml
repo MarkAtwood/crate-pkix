@@ -107,14 +107,23 @@ bead: PKIX-viz9.
 posture = "os-bound"
 allow = ["clock"]
 reason = """
-One `SystemTime::now()`, in `time.rs`, which is the crate's named seam
-for the wall clock rather than a read scattered through it. The crate
-fetches CRLs and OCSP responses over HTTP, so it is os-bound already.
+One `SystemTime::now()`, inside `SystemClock::now_unix()` in `time.rs`
+— the implementation of the default clock, which is where a clock read
+belongs. The crate fetches CRLs and OCSP responses over HTTP, so it is
+os-bound already.
 
-The cache deliberately does not read it: `cache.rs` takes the instant as
-a parameter precisely so a caller driving simulated time gets the same
-answers, and says so at two call sites. PKIX-tnef tracks making the seam
-injectable rather than merely confined.
+It is also fully injectable: `time.rs` defines a `TimeSource` trait and
+both fetchers take a clock three ways — `new(.., now_unix)` pins a
+fixed instant, `with_system_clock` reads the OS clock per check, and
+`with_time_source` takes the caller's. A fetcher holds a clock rather
+than a timestamp because one built once and kept, which is how a server
+uses it, would otherwise freeze "now" at process start and judge every
+CRL against that moment; one that expired last week would still look
+live.
+
+The cache does not read a clock at all: `cache.rs` takes the instant as
+a parameter so a caller driving simulated time gets the same answers,
+and says so at two call sites.
 """
 
 [pkix-truststore]
