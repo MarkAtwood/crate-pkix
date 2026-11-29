@@ -218,6 +218,7 @@ jobs:
           - matter-paa
           - ru-national
           - tr-kamusm
+          - uefi-oem-pk
     steps:
       - uses: actions/checkout@v4
 
