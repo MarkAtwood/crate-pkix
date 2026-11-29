@@ -63,7 +63,7 @@ const OID_CERTIFICATE_ISSUER: der::asn1::ObjectIdentifier =
 
 /// Offline CRL-based revocation checker.
 ///
-/// Parses a DER-encoded [`CertificateList`][x509_cert::crl::CertificateList],
+/// Parses a DER-encoded [`CertificateList`],
 /// verifies its signature against the issuer's SPKI, checks the
 /// `thisUpdate`/`nextUpdate` validity window, and reports whether the
 /// certificate's serial number appears in the revoked list.

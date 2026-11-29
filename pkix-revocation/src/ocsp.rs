@@ -479,10 +479,12 @@ fn hash_certid_input(oid: &der::asn1::ObjectIdentifier, data: &[u8]) -> crate::R
 ///   bits prefix).
 ///
 /// Returns `true` iff the supplied identity matches the response's
-/// `ResponderId`. Used both directly (delegated OCSP, where one ResponderId
-/// is checked against many candidate identities and "no match" is not an
-/// error) and via [`verify_responder_id_impl`] (direct OCSP, where mismatch
-/// is fatal).
+/// `ResponderId`. [`resolve_signing_key_for_response`] is the only caller
+/// and asks twice: once against the issuer, where no match means the
+/// response is not direct and the delegate scan runs, and once per
+/// candidate in `basic.certs`, where no match means skip that candidate.
+/// A mismatch is never fatal here — exhausting the issuer and every
+/// candidate is what produces [`Error::OcspResponderIdMismatch`].
 fn responder_id_matches(
     id: &ResponderId,
     subject: &x509_cert::name::Name,
