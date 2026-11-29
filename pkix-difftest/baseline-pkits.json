@@ -2,118 +2,8 @@
   "classified": [
     {
       "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.1.1 Valid Policy Mapping Test1 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.1.2 Valid Policy Mapping Test1 (Subpart 2)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.1.3 Valid Policy Mapping Test1 (Subpart 3)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
       "ground_truth_agreement": true,
       "name": "4.10.11 Valid Policy Mapping Test11",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.12 Valid Policy Mapping Test12 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.12 Valid Policy Mapping Test12 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
@@ -156,184 +46,8 @@
     },
     {
       "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.13 Valid Policy Mapping Test13 (Subpart 2)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.13 Valid Policy Mapping Test13 (Subpart 3)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
       "ground_truth_agreement": true,
       "name": "4.10.14 Valid Policy Mapping Test14",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.3 Valid Policy Mapping Test3 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.3 Valid Policy Mapping Test3 (Subpart 2)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.5 Valid Policy Mapping Test5 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.5 Valid Policy Mapping Test5 (Subpart 2)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.6 Valid Policy Mapping Test6 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.6 Valid Policy Mapping Test6 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
@@ -466,28 +180,6 @@
       "class": "LooserThanWild",
       "ground_truth_agreement": true,
       "name": "4.12.3 inhibitAnyPolicy Test3 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.54: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "LooserThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.12.3 inhibitAnyPolicy Test3 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
@@ -1434,28 +1126,6 @@
       "class": "StricterThanWild",
       "ground_truth_agreement": true,
       "name": "4.10.2 Invalid Policy Mapping Test2 (Subpart 1)",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": "certificate policy violation at chain index 0",
-          "verdict": "fail"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": "VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions",
-          "verdict": "fail"
-        }
-      ]
-    },
-    {
-      "class": "StricterThanWild",
-      "ground_truth_agreement": null,
-      "name": "4.10.2 Invalid Policy Mapping Test2 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
@@ -4117,6 +3787,186 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": true,
+      "name": "4.10.1.1 Valid Policy Mapping Test1 (Subpart 1)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.1.2 Valid Policy Mapping Test1 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.1.3 Valid Policy Mapping Test1 (Subpart 3)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.12 Valid Policy Mapping Test12 (Subpart 1)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.12 Valid Policy Mapping Test12 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.13 Valid Policy Mapping Test13 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.13 Valid Policy Mapping Test13 (Subpart 3)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.2 Invalid Policy Mapping Test2 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.3 Valid Policy Mapping Test3 (Subpart 1)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.3 Valid Policy Mapping Test3 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.5 Valid Policy Mapping Test5 (Subpart 1)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.5 Valid Policy Mapping Test5 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.6 Valid Policy Mapping Test6 (Subpart 1)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.10.6 Valid Policy Mapping Test6 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
+      "name": "4.12.3 inhibitAnyPolicy Test3 (Subpart 2)",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": "certificate policy violation at chain index 1",
+          "verdict": "fail"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": true,
       "name": "4.13.21 Valid RFC822 nameConstraints Test21",
       "verdicts": [
         {
@@ -4798,87 +4648,47 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.1 All Certificates Same Policy Test1 (Subpart 1)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.1 All Certificates Same Policy Test1 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.1 All Certificates Same Policy Test1 (Subpart 3)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.1 All Certificates Same Policy Test1 (Subpart 4)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -4908,21 +4718,11 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.10 All Certificates Same Policies Test10 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -4930,21 +4730,11 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.10 All Certificates Same Policies Test10 (Subpart 3)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -4974,133 +4764,73 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.11 All Certificates AnyPolicy Test11 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.13 All Certificates Same Policies Test13 (Subpart 1)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.13 All Certificates Same Policies Test13 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.13 All Certificates Same Policies Test13 (Subpart 3)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.14 AnyPolicy Test14 (Subpart 1)",
       "verdicts": [
         {
           "oracle": "pkix-path",
           "reason": null,
           "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.14 AnyPolicy Test14 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
         }
       ]
     },
@@ -5172,21 +4902,11 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.18 User Notice Qualifier Test18 (Subpart 1)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -5194,21 +4914,11 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.18 User Notice Qualifier Test18 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -5260,43 +4970,23 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.2 All Certificates No Policies Test2 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "certificate policy violation at chain index 1",
+          "verdict": "fail"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.20 CPS Pointer Qualifier Test20",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -5326,45 +5016,25 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.3 Different Policies Test3 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "certificate policy violation at chain index 1",
+          "verdict": "fail"
         }
       ]
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.3 Different Policies Test3 (Subpart 3)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "certificate policy violation at chain index 1",
+          "verdict": "fail"
         }
       ]
     },
@@ -5392,21 +5062,11 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.6 Overlapping Policies Test6 (Subpart 2)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
           "reason": null,
           "verdict": "pass"
         }
@@ -5414,23 +5074,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": null,
+      "ground_truth_agreement": true,
       "name": "4.8.6 Overlapping Policies Test6 (Subpart 3)",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "openssl",
-          "reason": null,
-          "verdict": "pass"
-        },
-        {
-          "oracle": "pyca",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "certificate policy violation at chain index 0",
+          "verdict": "fail"
         }
       ]
     }
@@ -5464,11 +5114,11 @@
     "4.2.3 Valid pre2000 UTC notBefore Date Test3"
   ],
   "summary": {
-    "Agreement": 61,
+    "Agreement": 76,
     "DiagnosticDivergence": 67,
-    "LooserThanWild": 63,
+    "LooserThanWild": 49,
     "OracleDivergence": 0,
-    "StricterThanWild": 56,
+    "StricterThanWild": 55,
     "total": 247
   }
 }

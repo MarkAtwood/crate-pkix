@@ -49,31 +49,74 @@ import pathlib
 import sys
 import tomllib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import dissent as dissent_mod  # noqa: E402
+
+
+def _load_classifications() -> tuple[dict[str, str], set[str]]:
+    """Per-entry classifications, read from `classify-disagreements.py`.
+
+    Two files must not each hold half the answer, so the classifications
+    live once, next to the rationales that justify them, and this gate
+    reads them rather than restating them. The ledger stays the authority
+    on corpus-level posture -- which rules apply, how much is still
+    unexamined -- which is the part a human maintains by hand.
+
+    Importing is data-only: that module runs `openssl` inside a function
+    this gate never calls, so the import costs nothing and this gate
+    still needs no corpus, no oracles and no network. A missing or
+    unparseable module leaves the ledger as the only source, which fails
+    closed -- entries simply go unaccounted.
+    """
+    import importlib.util
+
+    path = pathlib.Path(__file__).resolve().parent / "classify-disagreements.py"
+    try:
+        spec = importlib.util.spec_from_file_location("_classify", path)
+        if spec is None or spec.loader is None:
+            return {}, set()
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        by_entry = {
+            name: cls for cls, _h, _r, members in mod.GROUPS for name in members
+        }
+        return by_entry, set(mod.UNEXAMINED)
+    except Exception as exc:  # noqa: BLE001 - a broken module must not pass the gate
+        print(f"check-disagreements: cannot read {path.name}: {exc}", file=sys.stderr)
+        return {}, set()
+
+
+MODULE_CLASSIFIED, MODULE_UNEXAMINED = _load_classifications()
+
+#: `classify-disagreements.py` classifies one corpus. Its entry names are
+#: only evidence of staleness against that corpus: a name absent from
+#: `baseline-pkits.json` says nothing, since it was never about PKITS.
+LIVE_MODULE_CORPUS = "limbo"
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LEDGER = ROOT / "pkix-difftest" / "disagreements.toml"
 
-#: Rules are implemented here, not expressed in the ledger. A ledger that
-#: could define its own predicates would be a small language, and the
-#: point of a rule is that it needs no judgement per entry -- so there
-#: are few of them and they are readable in one screen.
-def rule_all_oracles_agree(entry: dict) -> bool:
-    """Every oracle in the run reached the same verdict.
-
-    The chain disagrees with the corpus, but no implementation disagrees
-    with any other. That is evidence about the corpus's expectation, or
-    about a reading of RFC 5280 that every implementation here shares --
-    not about `pkix-path` specifically, which is what a ground-truth
-    disagreement is usually reached for.
-
-    It is not a claim that the corpus is wrong. It is a claim that this
-    entry cannot distinguish `pkix-path` from OpenSSL or
-    pyca/cryptography, so re-reading it one at a time would not answer
-    the question a reader of the count is asking.
-    """
-    return len({v["verdict"] for v in entry["verdicts"]}) == 1
-
-
-RULES = {"all-oracles-agree": rule_all_oracles_agree}
+#: Rules are named dissent shapes, derived in `dissent.py` so that this
+#: gate and `classify-disagreements.py` cannot come to different
+#: conclusions about the same entry. A ledger names a rule; it cannot
+#: define one, because a ledger that could define its own predicates
+#: would be a small language.
+#:
+#: What a rule claims, and what it does not: that the entry's dissent
+#: shape already says whose behaviour is in question, so re-reading it
+#: one at a time would not answer that. It is never a claim that the
+#: corpus is wrong -- establishing that means reading the chain.
+#:
+#: `only-pkix-path-dissents` is deliberately NOT available as a rule.
+#: That shape is the one that is evidence about this workspace, and a
+#: rule accounting for it would be the gate excusing exactly what it
+#: exists to surface.
+RULES = {
+    dissent_mod.UNANIMOUS: lambda e: dissent_mod.dissent(e) == dissent_mod.UNANIMOUS,
+    "only-openssl-dissents": lambda e: dissent_mod.dissent(e) == "only-openssl-dissents",
+    "only-pyca-dissents": lambda e: dissent_mod.dissent(e) == "only-pyca-dissents",
+}
 
 
 def die(msg: str) -> int:
@@ -110,7 +153,7 @@ SELF_TEST_LEDGER = """
 scope = "the corpus wants something out of scope"
 
 [corpus.t]
-rules = ["all-oracles-agree"]
+rules = ["unanimous", "only-openssl-dissents"]
 unexamined_budget = {budget}
 {classified}
 """
@@ -149,18 +192,23 @@ def self_test() -> int:  # noqa: PLR0915 - one table of cases, read once
             ]
         }
 
-    SPLIT = [("pkix-path", "pass"), ("openssl", "fail")]
-    SAME = [("pkix-path", "pass"), ("openssl", "pass")]
+    # Three oracles, because the dissent shape is only meaningful with a
+    # tiebreaker: two disagreeing oracles have no odd one out.
+    SPLIT = [("pkix-path", "pass"), ("openssl", "fail"), ("pyca", "fail")]
+    SAME = [("pkix-path", "pass"), ("openssl", "pass"), ("pyca", "pass")]
+    #: One oracle. The gate must NOT treat this as agreement, however the
+    #: rule is phrased: there is nobody to agree with.
+    ALONE = [("pkix-path", "pass")]
 
     cases: list[tuple[str, dict, str, int]] = [
         (
-            "a split disagreement inside budget passes",
+            "a pkix-path-alone disagreement inside budget passes",
             baseline([("a", SPLIT)]),
             SELF_TEST_LEDGER.format(budget=1, classified=""),
             0,
         ),
         (
-            "an all-oracles-agree disagreement needs no budget",
+            "a unanimous disagreement needs no budget",
             baseline([("a", SAME)]),
             SELF_TEST_LEDGER.format(budget=0, classified=""),
             0,
@@ -220,10 +268,24 @@ def self_test() -> int:  # noqa: PLR0915 - one table of cases, read once
             2,
         ),
         (
+            "a one-oracle disagreement is not agreement",
+            baseline([("a", ALONE)]),
+            SELF_TEST_LEDGER.format(budget=0, classified=""),
+            1,
+        ),
+        (
+            "the uncorroborated shape is refused as a rule",
+            baseline([("a", ALONE)]),
+            SELF_TEST_LEDGER.format(budget=0, classified="").replace(
+                '"unanimous"', '"uncorroborated"'
+            ),
+            2,
+        ),
+        (
             "a rule this script does not implement is refused",
             baseline([("a", SPLIT)]),
             SELF_TEST_LEDGER.format(budget=1, classified="").replace(
-                '"all-oracles-agree"', '"wishful-thinking"'
+                '"unanimous"', '"wishful-thinking"'
             ),
             2,
         ),
@@ -334,8 +396,35 @@ def check_one(
             )
         explicit[item["name"]] = item
 
-    stale = sorted(set(explicit) - set(entries))
-    unclassified = sorted(set(entries) - ruled - set(explicit))
+    # Classifications held in `classify-disagreements.py`, where the
+    # rationale that justifies each one lives. Validated against the same
+    # [classes] vocabulary as the ledger's own, so neither route can
+    # invent a class.
+    from_module = {n: c for n, c in MODULE_CLASSIFIED.items() if n in entries}
+    for name, cls in sorted(from_module.items()):
+        if cls not in ledger["classes"]:
+            return die(
+                f"{name}: classify-disagreements.py gives class {cls!r}, which "
+                f"is not in [classes]; known: {sorted(ledger['classes'])}"
+            )
+
+    # An entry declared unexamined there must actually be unaccounted
+    # for; otherwise the two files disagree about the same entry and the
+    # budget is measuring nothing.
+    for name in sorted(MODULE_UNEXAMINED & set(entries)):
+        if name in ruled or name in explicit or name in from_module:
+            return die(
+                f"{name}: classify-disagreements.py lists it as unexamined, but "
+                "this gate already accounts for it. One of the two is wrong"
+            )
+
+    classified = set(explicit) | set(from_module)
+    if corpus == LIVE_MODULE_CORPUS:
+        known = set(explicit) | set(MODULE_CLASSIFIED) | MODULE_UNEXAMINED
+    else:
+        known = set(explicit)
+    stale = sorted(known - set(entries))
+    unclassified = sorted(set(entries) - ruled - classified)
     budget = int(spec.get("unexamined_budget", 0))
 
     print(f"corpus:            {corpus}")
@@ -347,6 +436,8 @@ def check_one(
         shown = baseline_path
     print(f"baseline:          {shown}")
     print(f"disagreements:     {len(entries)}")
+    if from_module:
+        print(f"  classified         {len(from_module)} (classify-disagreements.py)")
     for rule_name in spec.get("rules", []):
         print(f"  by rule {rule_name:<22} {len(by_rule.get(rule_name, []))}")
     print(f"  classified by hand           {len(explicit)}")

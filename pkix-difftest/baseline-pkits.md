@@ -4,11 +4,11 @@
 
 | Class | Count |
 |---|---:|
-| LooserThanWild | 63 |
-| StricterThanWild | 56 |
+| LooserThanWild | 49 |
+| StricterThanWild | 55 |
 | OracleDivergence | 0 |
 | DiagnosticDivergence | 67 |
-| Agreement | 61 |
+| Agreement | 76 |
 | **Total** | 247 |
 
 ## Ground-truth disagreements
@@ -24,51 +24,11 @@
   * openssl: Pass
   * pyca: Fail(VerificationError: validation failed: candidates exhausted: Forbidden public key algorithm: AlgorithmIdentifier { oid: DefinedByMarker(PhantomData<asn1::object_identifier::ObjectIdentifier>), params: Dsa(DssParams { p: BigUint { data: [0, 223, 229, 17, 62, 218, 233, 182, 110, 16, 214, 234, 157, 226, 157, 58, 176, 71, 189, 68, 0, 199, 86, 200, 204, 110, 208, 51, 132, 86, 71, 53, 61, 246, 84, 200, 227, 194, 173, 187, 186, 117, 243, 47, 51, 12, 166, 249, 49, 236, 103, 227, 229, 153, 109, 252, 41, 110, 170, 87, 136, 114, 52, 226, 142, 0, 144, 224, 163, 172, 100, 142, 192, 246, 60, 29, 143, 180, 200, 74, 72, 48, 94, 127, 170, 156, 118, 38, 11, 219, 19, 115, 51, 131, 151, 192, 197, 179, 230, 55, 245, 62, 255, 21, 13, 212, 161, 46, 186, 49, 248, 171, 135, 216, 11, 204, 119, 152, 66, 110, 172, 147, 152, 194, 189, 46, 123, 52, 11] }, q: BigUint { data: [0, 207, 6, 4, 216, 255, 139, 235, 0, 233, 246, 92, 7, 150, 115, 253, 150, 101, 58, 47, 7] }, g: BigUint { data: [0, 204, 225, 124, 176, 206, 146, 95, 99, 236, 56, 187, 68, 186, 221, 146, 52, 182, 94, 190, 101, 123, 216, 113, 119, 4, 157, 236, 102, 124, 59, 4, 206, 182, 243, 82, 254, 15, 146, 85, 2, 239, 78, 18, 171, 93, 154, 46, 47, 110, 86, 243, 112, 236, 106, 237, 155, 34, 184, 168, 19, 203, 12, 156, 22, 234, 193, 10, 142, 33, 38, 68, 165, 12, 249, 160, 236, 98, 224, 112, 49, 204, 104, 245, 11, 133, 164, 74, 27, 110, 121, 244, 193, 249, 54, 90, 56, 111, 78, 239, 132, 83, 223, 103, 253, 204, 247, 89, 98, 143, 156, 156, 205, 16, 143, 92, 164, 15, 156, 183, 7, 236, 96, 243, 190, 175, 126, 57, 152] } }) })
 
-## LooserThanWild (63)
-
-### `4.10.1.1 Valid Policy Mapping Test1 (Subpart 1)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.1.2 Valid Policy Mapping Test1 (Subpart 2)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.1.3 Valid Policy Mapping Test1 (Subpart 3)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
+## LooserThanWild (49)
 
 ### `4.10.11 Valid Policy Mapping Test11`
 
 * Ground truth: matches
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.12 Valid Policy Mapping Test12 (Subpart 1)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.12 Valid Policy Mapping Test12 (Subpart 2)`
-
 * Class: `LooserThanWild`
 * Verdicts:
   * pkix-path: Pass
@@ -84,73 +44,9 @@
   * openssl: Pass
   * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
 
-### `4.10.13 Valid Policy Mapping Test13 (Subpart 2)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.13 Valid Policy Mapping Test13 (Subpart 3)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
 ### `4.10.14 Valid Policy Mapping Test14`
 
 * Ground truth: matches
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.3 Valid Policy Mapping Test3 (Subpart 1)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.3 Valid Policy Mapping Test3 (Subpart 2)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.5 Valid Policy Mapping Test5 (Subpart 1)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.5 Valid Policy Mapping Test5 (Subpart 2)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.6 Valid Policy Mapping Test6 (Subpart 1)`
-
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.6 Valid Policy Mapping Test6 (Subpart 2)`
-
 * Class: `LooserThanWild`
 * Verdicts:
   * pkix-path: Pass
@@ -205,14 +101,6 @@
 ### `4.12.3 inhibitAnyPolicy Test3 (Subpart 1)`
 
 * Ground truth: matches
-* Class: `LooserThanWild`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.54: certificate contains unaccounted-for critical extensions)
-
-### `4.12.3 inhibitAnyPolicy Test3 (Subpart 2)`
-
 * Class: `LooserThanWild`
 * Verdicts:
   * pkix-path: Pass
@@ -462,9 +350,124 @@
   * openssl: Pass
   * pyca: Fail(VerificationError: validation failed: candidates exhausted: all candidates exhausted with no interior errors)
 
-_(13 additional sample(s) in this class omitted; see JSON report.)_
+### `4.3.3 Valid Name Chaining Whitespace Test3`
 
-## StricterThanWild (56)
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: all candidates exhausted with no interior errors)
+
+### `4.3.4 Valid Name Chaining Whitespace Test4`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: all candidates exhausted with no interior errors)
+
+### `4.3.5 Valid Name Chaining Capitalization Test5`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: all candidates exhausted with no interior errors)
+
+### `4.4.19 Valid Separate Certificate and CRL Keys Test19`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Fail(unable to get certificate CRL)
+  * pyca: Pass
+
+### `4.5.4 Valid Basic Self-Issued New With Old Test4`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Fail(different CRL scope)
+  * pyca: Pass
+
+### `4.5.6 Valid Basic Self-Issued CRL Signing Key Test6`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Fail(different CRL scope)
+  * pyca: Pass
+
+### `4.6.15 Valid Self-Issued pathLenConstraint Test15`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: signature does not match)
+
+### `4.6.17 Valid Self-Issued pathLenConstraint Test17`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: signature does not match)
+
+### `4.6.4 Valid basicConstraints Not Critical Test4`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.19: Certificate extension has incorrect criticality)
+
+### `4.9.1 Valid RequireExplicitPolicy Test1`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.36: certificate contains unaccounted-for critical extensions)
+
+### `4.9.2 Valid RequireExplicitPolicy Test2`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.36: certificate contains unaccounted-for critical extensions)
+
+### `4.9.4 Valid RequireExplicitPolicy Test4`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.36: certificate contains unaccounted-for critical extensions)
+
+### `4.9.6 Valid Self-Issued requireExplicitPolicy Test6`
+
+* Ground truth: matches
+* Class: `LooserThanWild`
+* Verdicts:
+  * pkix-path: Pass
+  * openssl: Pass
+  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.36: certificate contains unaccounted-for critical extensions)
+
+## StricterThanWild (55)
 
 ### `4.1.4 Valid DSA Signatures Test4`
 
@@ -487,14 +490,6 @@ _(13 additional sample(s) in this class omitted; see JSON report.)_
 ### `4.10.2 Invalid Policy Mapping Test2 (Subpart 1)`
 
 * Ground truth: matches
-* Class: `StricterThanWild`
-* Verdicts:
-  * pkix-path: Fail(certificate policy violation at chain index 0)
-  * openssl: Pass
-  * pyca: Fail(VerificationError: validation failed: candidates exhausted: invalid extension: 2.5.29.33: certificate contains unaccounted-for critical extensions)
-
-### `4.10.2 Invalid Policy Mapping Test2 (Subpart 2)`
-
 * Class: `StricterThanWild`
 * Verdicts:
   * pkix-path: Fail(certificate policy violation at chain index 0)
@@ -915,7 +910,16 @@ _(13 additional sample(s) in this class omitted; see JSON report.)_
   * openssl: Pass
   * pyca: Pass
 
-_(6 additional sample(s) in this class omitted; see JSON report.)_
+### `4.8.8 Different Policies Test8`
+
+* Ground truth: matches
+* Class: `StricterThanWild`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 1)
+  * openssl: Pass
+  * pyca: Pass
+
+_(5 additional sample(s) in this class omitted; see JSON report.)_
 
 ## DiagnosticDivergence (67)
 
@@ -1371,7 +1375,7 @@ _(6 additional sample(s) in this class omitted; see JSON report.)_
 
 _(17 additional sample(s) in this class omitted; see JSON report.)_
 
-## Agreement (61)
+## Agreement (76)
 
 ### `4.1.1 Valid Signatures Test1`
 
@@ -1381,6 +1385,111 @@ _(17 additional sample(s) in this class omitted; see JSON report.)_
   * pkix-path: Pass
   * openssl: Pass
   * pyca: Pass
+
+### `4.10.1.1 Valid Policy Mapping Test1 (Subpart 1)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.1.2 Valid Policy Mapping Test1 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.10.1.3 Valid Policy Mapping Test1 (Subpart 3)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.10.12 Valid Policy Mapping Test12 (Subpart 1)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.12 Valid Policy Mapping Test12 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.13 Valid Policy Mapping Test13 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.13 Valid Policy Mapping Test13 (Subpart 3)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.10.2 Invalid Policy Mapping Test2 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.10.3 Valid Policy Mapping Test3 (Subpart 1)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.10.3 Valid Policy Mapping Test3 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.5 Valid Policy Mapping Test5 (Subpart 1)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.5 Valid Policy Mapping Test5 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.10.6 Valid Policy Mapping Test6 (Subpart 1)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+### `4.10.6 Valid Policy Mapping Test6 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 0)
+
+### `4.12.3 inhibitAnyPolicy Test3 (Subpart 2)`
+
+* Ground truth: matches
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Fail(certificate policy violation at chain index 1)
 
 ### `4.13.21 Valid RFC822 nameConstraints Test21`
 
@@ -1663,152 +1772,24 @@ _(17 additional sample(s) in this class omitted; see JSON report.)_
 
 ### `4.8.1 All Certificates Same Policy Test1 (Subpart 1)`
 
+* Ground truth: matches
 * Class: `Agreement`
 * Verdicts:
   * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
 
 ### `4.8.1 All Certificates Same Policy Test1 (Subpart 2)`
 
+* Ground truth: matches
 * Class: `Agreement`
 * Verdicts:
   * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
 
 ### `4.8.1 All Certificates Same Policy Test1 (Subpart 3)`
 
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.1 All Certificates Same Policy Test1 (Subpart 4)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.10 All Certificates Same Policies Test10 (Subpart 1)`
-
 * Ground truth: matches
 * Class: `Agreement`
 * Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
+  * pkix-path: Fail(certificate policy violation at chain index 0)
 
-### `4.8.10 All Certificates Same Policies Test10 (Subpart 2)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.10 All Certificates Same Policies Test10 (Subpart 3)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.11 All Certificates AnyPolicy Test11 (Subpart 1)`
-
-* Ground truth: matches
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.11 All Certificates AnyPolicy Test11 (Subpart 2)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.13 All Certificates Same Policies Test13 (Subpart 1)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.13 All Certificates Same Policies Test13 (Subpart 2)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.13 All Certificates Same Policies Test13 (Subpart 3)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.14 AnyPolicy Test14 (Subpart 1)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.14 AnyPolicy Test14 (Subpart 2)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.15 User Notice Qualifier Test15`
-
-* Ground truth: matches
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.16 User Notice Qualifier Test16`
-
-* Ground truth: matches
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.17 User Notice Qualifier Test17`
-
-* Ground truth: matches
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-### `4.8.18 User Notice Qualifier Test18 (Subpart 1)`
-
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-  * openssl: Pass
-  * pyca: Pass
-
-_(11 additional sample(s) in this class omitted; see JSON report.)_
+_(26 additional sample(s) in this class omitted; see JSON report.)_
 

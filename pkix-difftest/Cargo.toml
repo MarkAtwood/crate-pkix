@@ -25,25 +25,29 @@ name = "pkix-difftest"
 path = "src/main.rs"
 
 [features]
-# Default: build pkix-path with its own default features ("rsa", "p256"). This
-# answers "what does an unsuspecting downstream consumer get?" and is the
-# primary baseline corpus (baseline-pkits.* / baseline-limbo.*).
+# Default: build pkix-path with its own default features. This answers "what
+# does an unsuspecting downstream consumer get?" and is the primary baseline
+# corpus (baseline-pkits.* / baseline-limbo.*).
+#
+# Those defaults are now ["rustcrypto"], not ("rsa", "p256") as this comment
+# said until PKIX-hbzo.2. The difference is not cosmetic: it is why the four
+# online::* P-384 chains (Apple, Cloudflare, Akamai, StackOverflow) went from
+# failing to passing without anyone touching a verifier, and why the
+# `rustcrypto` feature below is now a no-op.
 default = []
 
-# Secondary baseline: activate every signature backend pkix-path ships.
-# pkix-path/rustcrypto is rsa + p256 + p384 + p521 + ed25519, and is now
-# pkix-path's default. Used to produce
-# baseline-limbo-allfeatures.{json,md} per PKIX-wmch — the "with full crypto"
-# delta that exercises real-world ECDSA P-384 chains (Apple, Cloudflare,
-# Akamai, StackOverflow roots) and webpki:: P-384 testcases.
+# A no-op, kept so that `--features rustcrypto` in older notes and scripts
+# still builds. pkix-path/rustcrypto is rsa + p256 + p384 + p521 + ed25519 and
+# is pkix-path's default, and this crate depends on pkix-path without
+# default-features = false, so the default build already has all of it:
 #
-# This comment used to say the umbrella was "rsa + p256 + p384 only" and
-# that "pkix-path does not yet implement an Ed25519 SignatureVerifier", so
-# Ed25519 cases would keep failing. Both statements were already false:
-# verifiers.rs dispatches Ed25519 (OID_ED25519) and P-521 (OID_SECP521R1).
-# baseline-limbo-analysis.md records the delta as it stood when captured
-# and is left as the historical record it is; a fresh capture would show a
-# different one.
+#   cargo tree -p pkix-difftest -e features | grep 'pkix-path feature'
+#
+# It once produced baseline-limbo-allfeatures.{json,md} per PKIX-wmch, the
+# "with full crypto" delta for the real-world ECDSA P-384 chains. That
+# baseline was deleted in PKIX-hbzo.2: a committed file claiming to be a
+# configuration that cannot differ from the primary one is the same failure as
+# a disagreement count that reads as coverage.
 rustcrypto = ["pkix-path/rustcrypto"]
 
 # Lint-domain differential oracles (PKIX-hbzo.1.1). Pulls in `pkix-zlint-bridge`
@@ -60,14 +64,14 @@ lint-oracles = [
 ]
 
 [dependencies]
-# Core path validation under test. Default features ("rsa", "p256") give us
-# DefaultVerifier — exactly what an unsuspecting downstream consumer would get.
-# That is the right thing to test, since this harness is asking the question
-# "what does the default pkix-path build do?"
+# Core path validation under test. Default features give us DefaultVerifier —
+# exactly what an unsuspecting downstream consumer would get. That is the right
+# thing to test, since this harness is asking the question "what does the
+# default pkix-path build do?"
 #
-# The harness itself can be built with --features rustcrypto to activate
-# pkix-path's full set of signature backends (adds p384). That secondary
-# build is what produces baseline-limbo-allfeatures.{json,md} per PKIX-wmch.
+# Deliberately NOT default-features = false: the question is what the default
+# build does, so pkix-path's own defaults have to come through. See the
+# [features] note above for what they now are.
 pkix-path = { workspace = true }
 
 # Path building (PKIX-t0w4). Used by the PKITS loader to reorder CertPath

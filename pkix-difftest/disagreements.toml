@@ -53,6 +53,15 @@ for instance). The rationale must say which, because they are different
 claims.
 """
 
+harness = """
+How an oracle is driven, or the corpus's own shape, rather than a
+statement about any verifier: a wrapper that cannot express one of RFC
+5280 6.1.1's initial inputs, a corpus that assumes path building where
+the harness validates a given path. The rationale must say which part of
+the harness, because "harness limitation" is otherwise a place to put
+anything.
+"""
+
 bug = """
 A real defect in this workspace. The rationale must cite the bead
 tracking it. A disagreement is allowed to sit here -- a known bug is
@@ -85,47 +94,37 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,726 chains. 2,902 ground-truth disagreements, of
-# which 2,166 are accounted for by the rule below and 736 are not yet
-# read. That 736 is the number PKIX-hbzo.2 exists to bring down, and
-# until it does, this file says so rather than letting 2,902 read as
-# coverage.
-rules = ["all-oracles-agree"]
-unexamined_budget = 736
-
-# Why the rule is a legitimate account and not an exclusion: in those
-# 2,166 chains pkix-path, OpenSSL and pyca/cryptography all reached the
-# same verdict, and all three differ from the corpus. The entry therefore
-# cannot distinguish pkix-path from either of the others, which is the
-# question a reader of a ground-truth-disagreement count is asking. It is
-# not a claim that the corpus is wrong -- that would need reading them --
-# only that reading them one at a time would not answer that question.
-# The 736 where the oracles split are the ones that can.
+# x509-limbo Tier-2, 9,731 chains, 42 ground-truth disagreements. 39 are
+# classified in classify-disagreements.py, where each rationale sits next
+# to the group it justifies; 3 are not yet read.
 #
-# The largest family in that 736 is bettertls::nameconstraints, 703
-# chains, and baseline-limbo-analysis.md already takes a position on it:
-# dNSName name constraints apply only to dNSName SAN entries per RFC 5280
-# section 4.2.1.10, OpenSSL additionally applies the RFC 2459 /
-# CN-as-dNSName rule, and pkix-path deliberately does not. That position
-# is not written into this ledger yet because the family is not
-# homogeneous: 660 chains have the shape that analysis describes
-# (pkix-path and pyca pass, OpenSSL fails), 42 have pyca failing where
-# both others pass, and 1 has both others failing. Classifying all 703
-# under the one rationale would claim more than has been established.
-# Splitting them is PKIX-hbzo.2's first job.
+# No rule applies here, and that is deliberate. Every entry's dissent
+# shape is `uncorroborated`: OpenSSL and pyca abstain on any chain that
+# states a peer name, which is 9,796 of x509-limbo's 9,807 testcases, so
+# this baseline records one oracle. A rule keyed on cross-implementation
+# agreement would be vacuously true of a one-oracle run -- a set of one
+# verdict has one distinct element -- and would excuse all 42 while no
+# other implementation had been consulted. dissent.py names that shape
+# separately and keeps it out of the rule table for that reason. Wiring
+# the other two oracles' hostname checks is PKIX-rnsv.
+#
+# This is why the number is 42 and not the 2,902 that stood here before.
+# Those 2,902 were comparisons in which OpenSSL and pyca answered "is
+# this path valid?" while the corpus asked "is this path valid for this
+# name?". Once pkix-path checked the stated identity the whole
+# bettertls::nameconstraints family -- 703 chains, and the dominant
+# signal baseline-limbo-analysis.md attributed to a name-constraints
+# policy choice -- left the disagreement set, because pkix-path now
+# rejects those chains itself. The old baseline cannot be reproduced by
+# the current harness; disagreement-classification.md records what that
+# attribution got right and what retired it.
+rules = []
+unexamined_budget = 3
 
-# ---------------------------------------------------------------------------
-
-[corpus.limbo-allfeatures]
-# The same corpus with every RustCrypto backend on, which is what
-# PKIX-wmch captured so the P-384 chains are reachable. 2,898
-# disagreements, 732 of them oracles-split -- four fewer than the
-# default-feature run, which is the P-384 chains that stop being
-# unsupported-algorithm failures. The budget is its own because it is
-# its own measurement; baseline-limbo-analysis.md's "With full crypto"
-# section is where the delta is reasoned about.
-rules = ["all-oracles-agree"]
-unexamined_budget = 732
+# The three are bettertls::pathbuilding tc44, tc71 and tc77, and they are
+# the only entries where permissive OpenSSL disagrees with pkix-path
+# rather than corroborating it -- so the reasoning that settled tc5, tc12
+# and tc38 does not carry over and the chains have to be read. PKIX-mv0e.
 
 # ---------------------------------------------------------------------------
 

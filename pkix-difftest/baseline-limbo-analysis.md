@@ -1,5 +1,42 @@
 # x509-limbo baseline analysis
 
+> **Historical. This describes a baseline that no longer exists, and its
+> headline attribution has been withdrawn.**
+>
+> Everything below analyses a three-oracle run with 2,902 ground-truth
+> disagreements. The current baseline has **42**, and the old one cannot
+> be reproduced by the current harness: `honours_peer_identity` now makes
+> OpenSSL and pyca abstain on any chain that states a peer name, which is
+> 9,796 of x509-limbo's 9,807 testcases. In the old run those two oracles
+> were answering "is this path valid?" while the corpus asked "is this
+> path valid for this name?", so they passed chains built for the wrong
+> name and registered as disagreeing with the oracle that got the
+> question right.
+>
+> The dominant signal analysed below — the `bettertls::nameconstraints`
+> family — is gone from the disagreement set entirely, because
+> `pkix-path` now checks the stated identity and rejects those chains
+> itself.
+>
+> Two specific corrections, kept here so the error is on the record next
+> to the claim:
+>
+> 1. The attribution said those leaves have "no SAN extension, only a
+>    Subject DN with CN". That was true of 396 of 660; the other 264 do
+>    carry a subjectAltName, holding an `iPAddress` and no `dNSName`. The
+>    conclusion survived the correction — a `dNSName` constraint has
+>    nothing to match either way, per RFC 5280 §4.2.1.10 — but only once
+>    the premise was restated as "presents no **dNSName** SAN". With that
+>    wording it explained 660 of 664; the remaining four are
+>    `webpki::aki::*`, which the original sentence swept in.
+> 2. The "With full crypto" delta compares against
+>    `baseline-limbo-allfeatures`, which has been deleted.
+>    `pkix-path`'s default features are now `["rustcrypto"]`, so that
+>    configuration is identical to the primary one.
+>
+> See `disagreement-classification.md` for the current set, and
+> PKIX-hbzo.2 for how this was found.
+
 Hand-classified bucket analysis of the x509-limbo (Tier-2) divergence
 baseline produced by `pkix-difftest run limbo ...`. The companion files
 are:

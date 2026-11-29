@@ -202,57 +202,68 @@ choice that is really a bug stays invisible for as long as nobody
 re-reads it, and the gate reports success the whole time.
 
 That matters here more than it would elsewhere, because of the size of
-the numbers. `baseline-limbo.json` records **2,902** ground-truth
-disagreements. Pinning them means they cannot change silently. It says
-nothing whatever about whether the explanations on file are still right,
-and a committed count that large reads as coverage to anyone who does not
-open the file.
+the numbers. The limbo baseline once recorded **2,902** ground-truth
+disagreements. Pinning them meant they could not change silently. It
+said nothing whatever about whether the explanations on file were still
+right, and a committed count that large reads as coverage to anyone who
+does not open the file.
+
+It was also wrong, and nothing noticed for six months. See
+[the 2,902](#the-2902-and-why-it-is-42).
 
 So there is a second gate, and it asks the other question: *are the
 disagreements we have understood?*
 
-- [`disagreements.toml`](disagreements.toml) is the ledger. Every
-  disagreement in every committed baseline has to be accounted for —
-  by a named rule, by a hand classification carrying a `class` from a
-  fixed vocabulary and a written rationale, or by the corpus's declared
-  budget of entries nobody has read yet.
+- [`disagreements.toml`](disagreements.toml) is the ledger: each
+  corpus's posture — which rules apply, and how many entries nobody has
+  read yet.
+- [`scripts/classify-disagreements.py`](scripts/classify-disagreements.py)
+  holds the per-entry classifications for limbo, each carrying a `class`
+  from a fixed vocabulary and the rationale that justifies it, grouped
+  so one reason is stated once rather than restated per entry. It also
+  regenerates
+  [`disagreement-classification.md`](disagreement-classification.md),
+  so the counts cannot drift from the baseline they describe.
 - [`scripts/check-disagreements.py`](scripts/check-disagreements.py)
-  enforces it. `--all` discovers every `baseline-*.json` and requires a
-  `[corpus.*]` section for each, so a new corpus cannot arrive exempt.
-- It runs as its own CI job, because it needs no harness binary and no
-  oracles and therefore covers corpora the PKITS job does not — limbo's
-  2,902 included.
+  enforces totality across both. `--all` discovers every
+  `baseline-*.json` and requires a `[corpus.*]` section for each, so a
+  new corpus cannot arrive exempt.
+- It runs as its own CI job, because it needs no harness binary, no
+  oracles and no network, and therefore covers corpora the PKITS job
+  does not.
 - `--self-test` exercises the script's own failure paths against
   synthetic input, and CI runs it first. A gate whose failures are
-  untested has the very problem this one was written to fix.
+  untested has the very problem this one was written to fix — which is
+  not hypothetical: see the single-oracle hole below.
 
-It fails in four directions, which is the point:
+It fails in five directions, which is the point:
 
 | what happened | why that is a failure |
 |---|---|
 | a disagreement nothing accounts for | a new one appeared, or a budget was lowered without the work |
 | a classification naming a chain that no longer disagrees | a ledger that keeps explaining something that is gone is fiction |
 | the budget has slack in it | slack lets the debt grow back silently |
+| the ledger and the classification module disagree about one entry | one of the two is wrong, and the budget is then measuring nothing |
 | a malformed entry — no rationale, unknown class, unknown rule, undeclared corpus | exits 2, because the ledger cannot be trusted to answer |
 
 ### The budget is the honest part
 
-2,902 entries cannot be hand-read in one sitting, and pretending
-otherwise would produce 2,902 rubber-stamped rationales — worse than a
-number, because it would read as understanding. So the debt is declared
-and pinned, and the gate fails if the unexamined count goes **either**
-above or below it: above means something new, below means work was done
-without the ledger being lowered to match. It can only ratchet down.
+A set too large to hand-read in one sitting cannot honestly be
+classified in one sitting either, and pretending otherwise would produce
+rubber-stamped rationales — worse than a number, because they would read
+as understanding. So the debt is declared and pinned, and the gate fails
+if the unexamined count goes **either** above or below it: above means
+something new, below means work was done without the ledger being
+lowered to match. It can only ratchet down.
 
-Working it down is PKIX-hbzo.2. The current state:
+The current state:
 
-| corpus | disagreements | by rule | classified | unexamined |
-|---|---:|---:|---:|---:|
-| `pkits` | 1 | 0 | 1 | 0 |
-| `limbo` | 2,902 | 2,166 | 0 | 736 |
-| `limbo-allfeatures` | 2,898 | 2,166 | 0 | 732 |
-| `ct-tier3` | 0 | — | — | 0 |
-| `ct-tier3-allfeatures` | 0 | — | — | 0 |
+| corpus | disagreements | classified | unexamined |
+|---|---:|---:|---:|
+| `pkits` | 1 | 1 | 0 |
+| `limbo` | 42 | 39 | 3 |
+| `ct-tier3` | 0 | — | 0 |
+| `ct-tier3-allfeatures` | 0 | — | 0 |
 
 `ct-tier3` is a CT-log scrape: an unlabelled corpus with no expected
 results, so its zero is structural rather than clean. It is declared
@@ -260,18 +271,48 @@ anyway, because an undeclared baseline fails the gate and that is the
 right default — a new corpus should have to state its posture rather
 than be silently exempt.
 
-### Why a rule is allowed to account for 2,166 of them
+The three unexamined are `bettertls::pathbuilding` tc44, tc71 and tc77,
+tracked in PKIX-mv0e. They are the only entries where permissive OpenSSL
+disagrees with `pkix-path` rather than corroborating it, so the
+reasoning that settled tc5, tc12 and tc38 does not carry over to them.
 
-`all-oracles-agree` is the only rule, and it holds where every oracle in
-the run reached the same verdict. The chain disagrees with the corpus,
-but no implementation disagrees with any other — so the entry cannot
-distinguish `pkix-path` from OpenSSL or pyca/cryptography, which is the
-question a reader of a ground-truth-disagreement count is asking.
+### The 2,902, and why it is 42
 
-It is deliberately *not* a claim that the corpus is wrong; establishing
-that would mean reading them. It is a claim that reading them one at a
-time would not answer the question. The 736 where the oracles split are
-the ones that can, and those are the budget.
+Worth recording, because the failure was exactly the one this gate
+exists to catch, and the gate did not exist yet.
+
+The old baseline ran three oracles. OpenSSL and pyca/cryptography were
+answering *"is this path valid?"* while the corpus asked *"is this path
+valid for this name?"* — so they passed chains built for the wrong name
+and showed up as disagreeing with the oracle that got the question
+right. `OracleName::honours_peer_identity` now makes them abstain on any
+chain that states a peer name, which is 9,796 of x509-limbo's 9,807
+testcases. The old three-oracle baseline therefore cannot be reproduced
+by the current harness at all.
+
+Once `pkix-path` itself checked the stated identity, the whole
+703-chain `bettertls::nameconstraints` family left the disagreement set,
+because `pkix-path` now rejects those chains. That family was the
+dominant signal, and `baseline-limbo-analysis.md` had attributed it to a
+documented name-constraints policy choice. 2,902 became 42.
+
+Two lessons are baked into the current design:
+
+- **A rule must not be vacuously true.** Every entry in a one-oracle
+  baseline trivially satisfies "all oracles agree" — a set of one
+  verdict has one distinct element — so a rule phrased that way would
+  have excused all 42 while no other implementation had been consulted.
+  `dissent.py` names that shape `uncorroborated`, keeps it out of the
+  rule table, and `--self-test` has a case for it.
+- **A second opinion has to come from somewhere.** Since the harness's
+  other oracles abstain here, `classify-disagreements.py` wires
+  OpenSSL's own `-verify_hostname` / `-verify_ip` and runs it twice, once
+  permissively and once with `-x509_strict -purpose sslserver`. The
+  difference between the two localises an entry to profile strictness
+  rather than to path validation, and it is what 39 of the 42
+  classifications rest on. Wiring the abstaining oracles properly is
+  PKIX-rnsv.
+
 
 ## Tier-2: x509-limbo corpus
 
@@ -300,13 +341,15 @@ cargo run --release -p pkix-difftest -- run limbo \
 Committed baseline files:
 
 * `baseline-limbo.json` — machine-readable, lossless source of truth
-  (default `pkix-path` features: `rsa`, `p256`).
+  (`pkix-path`'s own default features, which are now the `rustcrypto`
+  umbrella — see the note on the retired secondary baseline below).
 * `baseline-limbo.md` — auto-generated per-bucket detail.
-* `baseline-limbo-analysis.md` — curated bucket-by-bucket analysis
-  (mirrors `baseline-pkits-analysis.md`). Includes a "With full
-  crypto" section covering the secondary baseline below.
-* `baseline-limbo-allfeatures.json` / `.md` — secondary baseline with
-  `pkix-path/rustcrypto` activated (adds `p384`). See PKIX-wmch.
+* `baseline-limbo-analysis.md` — bucket-by-bucket analysis of the
+  **retired three-oracle baseline**, kept as the historical record it
+  is. Its headline attribution has been withdrawn; see
+  `disagreement-classification.md` for what replaced it and why.
+* `disagreement-classification.md` — what each current disagreement is,
+  regenerated by `scripts/classify-disagreements.py`.
 
 After a code change that affects any verdict, re-run the harness,
 `git diff` the `.json`, and update the analysis MD with any new
@@ -385,29 +428,35 @@ PKITS).
 See [`baseline-ct-tier3-analysis.md`](baseline-ct-tier3-analysis.md)
 for the curated walkthrough of the 2026-05-11 baseline.
 
-### Secondary baseline: full crypto profile (PKIX-wmch)
+### The retired secondary baseline (PKIX-wmch)
 
-The primary baseline answers "what does an unsuspecting downstream
-consumer get?" and uses `pkix-path`'s default feature set
-(`rsa`, `p256`). The secondary baseline activates every signature
-backend `pkix-path` currently ships via the `rustcrypto` umbrella
-(`rsa` + `p256` + `p384`) so the harness can verify real-world
-ECDSA P-384 chains (Apple, Cloudflare, Akamai, StackOverflow roots
-in the `online::*` testcases). Build and run:
+There used to be a second limbo baseline built with
+`--features rustcrypto`, to reach the real-world ECDSA P-384 chains
+(Apple, Cloudflare, Akamai, StackOverflow) in the `online::*` testcases.
+`baseline-limbo-allfeatures.{json,md}` is gone, because that
+configuration no longer exists.
+
+`pkix-path`'s default feature set is now `["rustcrypto"]`, and
+`pkix-difftest` depends on it without `default-features = false`, so the
+*default* harness build already enables `rsa`, `p256`, `p384`, `p521`
+and `ed25519`:
 
 ```sh
-cargo build --release -p pkix-difftest --features rustcrypto
-./target/release/pkix-difftest run limbo \
-  ~/GIT/x509-limbo/limbo.json \
-  --oracles pkix-path,openssl,pyca \
-  --output-md  pkix-difftest/baseline-limbo-allfeatures.md \
-  --output-json pkix-difftest/baseline-limbo-allfeatures.json \
-  --title "x509-limbo Tier-2 baseline — pkix-path with rustcrypto features (PKIX-wmch)"
+cargo tree -p pkix-difftest -e features | grep 'pkix-path feature'
 ```
 
-The secondary baseline is **not** in CI; CI continues to diff against
-the default-features baseline. Re-generate the secondary file when a
-new `SignatureVerifier` lands or the corpus is refreshed.
+`--features rustcrypto` is therefore a no-op, and the two baselines
+could not differ. Keeping a second file that claimed to be a different
+configuration was the same failure as a disagreement count that reads as
+coverage, so it was deleted rather than regenerated. The four `online::*`
+P-384 chains it existed for now pass in the primary baseline.
+
+`baseline-ct-tier3-allfeatures.json` is left alone: it was captured
+before the default changed, when the two configurations really did
+differ, and its verdicts still differ from its sibling's. It is a
+historical capture rather than a phantom. Both ct-tier3 baselines have
+zero ground-truth disagreements — a CT scrape has no expected results —
+so neither bears on the classification.
 
 ## Demo: running the entire x509-limbo corpus (legacy PEM-tree path)
 
