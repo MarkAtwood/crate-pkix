@@ -11,12 +11,19 @@
 #
 # Scope decisions:
 #
-# - PKITS only on every push. PKITS is in-tree (~1MB of certs+CRLs) and runs
-#   in ~20 seconds with all three oracles. The x509-limbo corpus is Tier-2
-#   (~88MB clone, ~14 min full run) — appropriate as a scheduled nightly,
-#   but the limbo testdata is not in this repo and a scrape/clone step
-#   adds CI flake surface. Filed as out-of-scope here; the bead notes that
-#   "scheduled nightly full pyca-corpus run" is *optional*.
+# - PKITS only for the three-oracle baseline diff. PKITS is in-tree
+#   (~1MB of certs+CRLs) and runs in ~20 seconds with all three oracles.
+#   Running x509-limbo through openssl and pyca as well is still out of
+#   scope: both abstain on 9,796 of its 9,807 testcases for want of a
+#   peer-identity check (PKIX-rnsv), so the run would cost minutes to
+#   produce almost no comparisons.
+#
+#   x509-limbo IS run, by the comparison-table job below, against
+#   pkix-path and rustls-webpki -- two in-process verifiers, 15 seconds,
+#   and no venv. This file's original note that "the limbo testdata is
+#   not in this repo and a scrape/clone step adds CI flake surface" was
+#   true of a scrape and is not true of the pinned submodule at
+#   third_party/x509-limbo, which is what the repository actually has.
 #
 # - ubuntu-latest only. The diff harness's verdicts are sensitive to the
 #   exact OpenSSL build (option string parsing, error wording) and pyca
@@ -84,6 +91,127 @@ jobs:
         run: python3 -I ./pkix-difftest/scripts/check-disagreements.py --self-test
       - name: Check every recorded disagreement is accounted for
         run: python3 -I ./pkix-difftest/scripts/check-disagreements.py --all
+
+  # The credibility artifact, gated so it cannot go stale silently.
+  #
+  # COMPARISON.md states that pkix-path and rustls-webpki agree on
+  # 9,838 of 9,944 chains. That number is published in README.md and is
+  # the thing an outside reader is most likely to check, so a webpki
+  # upgrade or a pkix-path change that moves it must fail here rather
+  # than leave a wrong figure in the repository.
+  #
+  # Its own job, not a step in pkits-diff, for reasons that cut the
+  # opposite way to that job's:
+  #
+  #   - It needs the x509-limbo submodule (40 MB) and pkits-diff does
+  #     not. Pinned at a commit in .gitmodules, so the checkout is
+  #     reproducible -- the scrape-flake worry in this file's header
+  #     applies to fetching a moving corpus, not to a pinned submodule.
+  #   - It needs NO pyca venv and NO OpenSSL. Both oracles here are
+  #     in-process Rust, which makes this the one differential job whose
+  #     result cannot move because ubuntu-latest bumped OpenSSL or
+  #     cryptography shipped a release. That immunity is worth keeping
+  #     by not entangling it with the job that does depend on them.
+  #   - It builds pkix-difftest with --features webpki-oracle, which the
+  #     default build deliberately does not carry.
+  #
+  # Runtime: ~15 s of corpus work (14.5 s limbo, 0.1 s PKITS) plus the
+  # release build.
+  #
+  # Not a time bomb, checked rather than assumed: PKITS supplies no
+  # per-vector validation time, so both oracles read the system clock.
+  # Of its certificates, three are already expired on purpose -- they
+  # are the Invalid...notAfterDate negative vectors -- and nothing else
+  # expires before 2050.
+  #
+  # THREE WAYS THIS FAILS, all deliberate:
+  #
+  #   - COMPARISON.md no longer matches a fresh run. Either a verdict
+  #     moved or the table was edited by hand; the regenerated table is
+  #     uploaded as an artefact so the diff is readable.
+  #   - a disagreement matches no cause pattern. The generator exits 1
+  #     rather than emit a table with an unexplained row, which is what
+  #     PKIX-ady7.2 was blocked on through two prerequisites.
+  #   - tests/webpki_crl_support.rs stops matching, which means a webpki
+  #     release changed which PKITS CRLs it parses. That runs in
+  #     quality-gates, under --features webpki-oracle.
+  #
+  # PKIX-ady7.2.
+  comparison-table:
+    name: pkix-path / rustls-webpki comparison is current
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository and the x509-limbo submodule
+        uses: actions/checkout@v4
+        with:
+          # x509-limbo carries BetterTLS, which is 9,572 of the 9,807
+          # testcases the table reports on. Without the submodule the
+          # limbo column would silently cover 235.
+          submodules: true
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Confirm the corpora are present
+        # A missing submodule would otherwise surface as a confusing
+        # "no such file" from the harness. Fail here, where the message
+        # can say what to do about it.
+        run: |
+          test -f third_party/x509-limbo/limbo.json \
+            || { echo "x509-limbo submodule missing; checkout needs submodules: true"; exit 1; }
+          test -d pkix-path/tests/pkits/certs \
+            || { echo "in-tree PKITS corpus missing"; exit 1; }
+          echo "limbo.json: $(du -h third_party/x509-limbo/limbo.json | cut -f1)"
+
+      - name: Build pkix-difftest with the webpki oracle (release)
+        # Release because the limbo run is 14.5 s released and minutes
+        # in debug: 9,807 chains through two verifiers.
+        run: cargo build -p pkix-difftest --release --features webpki-oracle
+
+      - name: Run both corpora through both verifiers
+        run: |
+          ./target/release/pkix-difftest run limbo \
+            third_party/x509-limbo/limbo.json \
+            --oracles pkix-path,webpki \
+            --output-json "$RUNNER_TEMP/limbo-webpki.json"
+          ./target/release/pkix-difftest run pkits \
+            pkix-path/tests/pkits \
+            --oracles pkix-path,webpki \
+            --output-json "$RUNNER_TEMP/pkits-webpki.json"
+
+      - name: COMPARISON.md matches a fresh run
+        run: |
+          python3 -I pkix-difftest/scripts/comparison-table.py \
+            "$RUNNER_TEMP/limbo-webpki.json" \
+            "$RUNNER_TEMP/pkits-webpki.json" \
+            --check
+
+      - name: Upload the regenerated table on divergence
+        # The committed table is left alone; this is the version a fresh
+        # run produces, so a developer can diff it and commit it in the
+        # same change that moved the verdicts.
+        if: failure()
+        run: |
+          python3 -I pkix-difftest/scripts/comparison-table.py \
+            "$RUNNER_TEMP/limbo-webpki.json" \
+            "$RUNNER_TEMP/pkits-webpki.json" || true
+          cp COMPARISON.md "$RUNNER_TEMP/COMPARISON.regenerated.md" || true
+
+      - name: Attach it
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparison-regenerated
+          path: ${{ runner.temp }}/COMPARISON.regenerated.md
+          if-no-files-found: warn
+          retention-days: 14
 
   pkits-diff:
     name: PKITS verdict-class diff
