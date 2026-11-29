@@ -1,0 +1,629 @@
+{
+  "rfc5280::aki::intermediate-missing-aki": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "intermediate0",
+      "subject_kind": "IntermediateCa"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::aki::leaf-missing-aki": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::leaf-ku-keycertsign": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::nc::invalid-dnsname-leading-period": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::nc::not-allowed-in-ee-critical": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::nc::not-allowed-in-ee-noncritical": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::san::noncritical-with-empty-subject": [
+    {
+      "findings": [
+        {
+          "id": "rfc5280.cert.san.required_when_subject_empty",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        },
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::san::underscore-dns": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::ski::intermediate-missing-ski": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "intermediate0",
+      "subject_kind": "IntermediateCa"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "rfc5280::ski::root-missing-ski": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::aki::root-with-aki-all-fields": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::aki::root-with-aki-authoritycertissuer": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::aki::root-with-aki-authoritycertserialnumber": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::aki::root-with-aki-missing-keyidentifier": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::aki::root-with-aki-ski-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::ca-as-leaf": [
+    {
+      "findings": [
+        {
+          "id": "rfc5280.cert.bc.ca_false_for_leaf",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        },
+        {
+          "id": "rfc5280.cert.eku.server_auth_required",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        },
+        {
+          "id": "cabf.br.tls.eku.server_auth",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        },
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::case-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::ipv4-hex-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::ipv4-leading-zeros-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::ipv6-non-rfc5952-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::ipv6-uncompressed-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::ipv6-uppercase-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::not-in-san": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::punycode-not-in-san": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::cn::utf8-vs-punycode-mismatch": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::ee-basicconstraints-ca": [
+    {
+      "findings": [
+        {
+          "id": "rfc5280.cert.bc.ca_false_for_leaf",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        },
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::forbidden-rsa-not-divisible-by-8-in-root": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::forbidden-weak-rsa-key-in-root": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.rsa.min_key_size",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::malformed-aia": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "intermediate0",
+      "subject_kind": "IntermediateCa"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::nc::intermediate-permitted-excluded-subtrees-both-null": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "intermediate0",
+      "subject_kind": "IntermediateCa"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
+  "webpki::san::san-critical-with-nonempty-subject": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ]
+}

@@ -73,6 +73,25 @@
 //! certificate is non-conforming in a way that does not affect whether
 //! the chain is valid". Those want different responses.
 //!
+//! ## "Belongs to the lint layer" is where it belongs, not where it is
+//!
+//! Stated plainly, because the sentence above is easy to read as a
+//! promise that something else here catches these: **mostly nothing
+//! does, yet.** Of the 32 disagreements classified this way, 4 are
+//! caught by a lint in this workspace. 27 name a rule no lint here
+//! implements, and 1 names a lint that exists and does not catch the
+//! case. The whole implemented catalogue is 15 lints across `pkix-lint`
+//! and `pkix-lint-cabf`; `PKIX-9kag` tracks the 12 missing ones.
+//!
+//! That does not change which layer the rules belong to, and it is not a
+//! path-validation gap — zlint and pkilint catch most of them today, and
+//! a consumer who needs CA/B Forum conformance should run one. But a
+//! reader deciding whether this workspace checks a given issuance rule
+//! deserves the real answer. The measurement is
+//! `pkix-difftest/lint-coverage.json`, re-derivable with
+//! `pkix-difftest lint-limbo --features lint-oracles`, and the per-entry
+//! table is in `pkix-difftest/disagreement-classification.md`.
+//!
 //! This is measured, not asserted. Of the 35 chains where this crate
 //! currently disagrees with x509-limbo's expected result, 32 are this —
 //! CA/B Forum BR 7.1.4.3 (9), 6.1.5 key sizes (2), RFC 5280 §4.2.1.1 and

@@ -274,6 +274,63 @@ than be silently exempt.
 Nothing is unexamined now, so the budget is zero and a new disagreement
 fails this gate until someone says what it is.
 
+### Does the lint layer own what `scope` says it owns?
+
+32 of the 35 are classified `scope` — the rule belongs to `pkix-lint` or
+`pkix-lint-cabf` rather than to path validation. That is checkable, and
+`lint-limbo` checks it:
+
+```sh
+# The scope-classified ids, one per line — read from the same GROUPS
+# table the classification is built from, so the two cannot drift.
+python3 -I - <<'EOF' > /tmp/scope-ids.txt
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location(
+    "c", "pkix-difftest/scripts/classify-disagreements.py")
+m = importlib.util.module_from_spec(spec)
+sys.path.insert(0, "pkix-difftest/scripts")
+spec.loader.exec_module(m)
+print("\n".join(n for cls, _h, _r, members in m.GROUPS
+                 if cls == "scope" for n in members))
+EOF
+
+# Then lint every certificate of each, at its real chain position.
+cargo run --release -p pkix-difftest --features lint-oracles -- \
+  lint-limbo third_party/x509-limbo/limbo.json --ids /tmp/scope-ids.txt \
+  > pkix-difftest/lint-coverage.json
+```
+
+`classify-disagreements.py` joins that against the lint each entry's rule
+*would* belong to — `OWNING_LINT` in that script, which names the owner
+whether or not it exists — and the result is a table in
+`disagreement-classification.md`.
+
+**4 of 32 are covered.** 27 name a rule no lint in this workspace
+implements and 1 names a lint that exists and misses the case, out of a
+total implemented catalogue of 15 lints. `PKIX-9kag` tracks the 12 that
+are missing.
+
+Two things that had to be got right before the number meant anything,
+both of which first produced "32 of 32 covered":
+
+- **Position.** `LintOracle::lint_cert` has no chain context and assumes
+  `SubjectKind::Leaf`, so every intermediate was being asked a leaf's
+  questions and `cabf.br.tls.eku.server_auth` fired on 31 certificates it
+  does not apply to. `lint_cert_at` takes the position; the driver passes
+  each certificate's real one.
+- **Relevance.** "Some lint fired" is not coverage.
+  `cabf.br.tls.validity.max` fires on all 32, because x509-limbo mints
+  certificates well past the CA/B Forum's 398-day cap — a fact about the
+  corpus, not evidence that anything here owns CN/SAN consistency. The
+  join is against the lint that owns the rule in question, and
+  `UNIVERSAL_LINTS` excludes that one by name.
+
+`zlint` would catch most of the 27 and is not installed here, so the
+measurement is `pkix-lint` plus `pkix-lint-cabf`. That is the right
+scope for the question being asked — whether *this* workspace owns the
+rule — but it means the figure is not a statement about what a consumer
+running zlint would catch.
+
 ### The 2,902, and why it is 42
 
 Worth recording, because the failure was exactly the one this gate

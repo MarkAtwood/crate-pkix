@@ -181,6 +181,78 @@ The only entry in the whole set where `pkix-path` is *stricter* than the corpus.
 - `bettertls::pathbuilding::tc77` — Every path to the trusted root ran through a CA whose extendedKeyUsage is emailProtection, under a serverAuth leaf. required_leaf_eku was leaf-only and nothing constrained a CA's EKU, so the leaf's own correct EKU was enough to pass. Fixed in PKIX-etms by ValidationPolicy::enforce_ca_eku, on by default: the permitted purposes now narrow by intersection down the chain, seeded from the anchor's own EKU. BetterTLS states the reason itself, as requiredFeatures INVALID_REASON_BAD_EKU on all six. NOTE: tc5, tc12 and tc38 were classified `corpus-expectation` here before that landed -- the reasoning was that tc5's certificates hold nothing RFC 5280 6.1 rejects, which is true and was beside the point, since the corpus was never claiming a 6.1 violation. The strict-OpenSSL column said 'unsuitable certificate purpose' for all three and that was the signal, misread as generic profile strictness. Checking BetterTLS's own requiredFeatures, one file away in the vendored corpus, would have settled it.
 - `rfc5280::ca-empty-subject` — RFC 5280 4.1.2.6: a CA:TRUE certificate with an empty subject SEQUENCE was accepted as an issuer and as a trust anchor. Permissive OpenSSL rejected it. Fixed in PKIX-5wak, which also removed a name-chaining bypass found while fixing it: `check_issuer_linkage` used to skip the 6.1.3(a)(4) DN comparison entirely when the working issuer had an empty subject and a critical SAN, so a leaf naming any issuer at all validated under an unnamed CA.
 
+## Does the lint layer actually own them?
+
+`scope` says a rule belongs to `pkix-lint` or `pkix-lint-cabf`.
+That is checkable, and until PKIX-x2gx nobody had checked it. Each
+entry below names the lint that would own its rule — existing or
+not — and `lint-coverage.json` records which lints actually fire,
+per certificate, at each certificate's real position in the chain.
+
+**4 of 32 are covered.** 27 name a rule no lint in this workspace implements, and 1 name one that exists and does not catch the case.
+
+| entry | owning lint | status |
+|---|---|---|
+| `rfc5280::san::noncritical-with-empty-subject` | `rfc5280.cert.san.required_when_subject_empty` | fires |
+| `webpki::ca-as-leaf` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
+| `webpki::ee-basicconstraints-ca` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
+| `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
+| `rfc5280::aki::intermediate-missing-aki` | `rfc5280.cert.aki.required` | **no such lint** |
+| `rfc5280::aki::leaf-missing-aki` | `rfc5280.cert.aki.required` | **no such lint** |
+| `rfc5280::leaf-ku-keycertsign` | `rfc5280.cert.keyusage.leaf_no_keycertsign` | **no such lint** |
+| `rfc5280::nc::invalid-dnsname-leading-period` | `rfc5280.cert.nc.dnsname_syntax` | **no such lint** |
+| `rfc5280::nc::not-allowed-in-ee-critical` | `rfc5280.cert.nc.ca_only` | **no such lint** |
+| `rfc5280::nc::not-allowed-in-ee-noncritical` | `rfc5280.cert.nc.ca_only` | **no such lint** |
+| `rfc5280::san::underscore-dns` | `rfc5280.cert.san.dnsname_syntax` | **no such lint** |
+| `rfc5280::ski::intermediate-missing-ski` | `rfc5280.cert.ski.required` | **no such lint** |
+| `rfc5280::ski::root-missing-ski` | `rfc5280.cert.ski.required` | **no such lint** |
+| `webpki::aki::root-with-aki-all-fields` | `rfc5280.cert.aki.fields` | **no such lint** |
+| `webpki::aki::root-with-aki-authoritycertissuer` | `rfc5280.cert.aki.fields` | **no such lint** |
+| `webpki::aki::root-with-aki-authoritycertserialnumber` | `rfc5280.cert.aki.fields` | **no such lint** |
+| `webpki::aki::root-with-aki-missing-keyidentifier` | `rfc5280.cert.aki.fields` | **no such lint** |
+| `webpki::aki::root-with-aki-ski-mismatch` | `rfc5280.cert.aki.matches_ski` | **no such lint** |
+| `webpki::cn::case-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::ipv4-hex-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::ipv4-leading-zeros-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::ipv6-non-rfc5952-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::ipv6-uncompressed-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::ipv6-uppercase-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::not-in-san` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::punycode-not-in-san` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::cn::utf8-vs-punycode-mismatch` | `cabf.br.tls.cn.matches_san` | **no such lint** |
+| `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.rsa.min_key_size` | exists, misses this case |
+| `webpki::malformed-aia` | `rfc5280.cert.aia.syntax` | **no such lint** |
+| `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences` | `rfc5280.cert.nc.non_empty` | **no such lint** |
+| `webpki::nc::intermediate-permitted-excluded-subtrees-both-null` | `rfc5280.cert.nc.non_empty` | **no such lint** |
+| `webpki::san::san-critical-with-nonempty-subject` | `rfc5280.cert.san.criticality` | **no such lint** |
+
+12 lints would have to exist:
+
+- `cabf.br.tls.cn.matches_san` — 9 entries
+- `rfc5280.cert.aia.syntax` — 1 entry
+- `rfc5280.cert.aki.fields` — 4 entries
+- `rfc5280.cert.aki.matches_ski` — 1 entry
+- `rfc5280.cert.aki.required` — 2 entries
+- `rfc5280.cert.keyusage.leaf_no_keycertsign` — 1 entry
+- `rfc5280.cert.nc.ca_only` — 2 entries
+- `rfc5280.cert.nc.dnsname_syntax` — 1 entry
+- `rfc5280.cert.nc.non_empty` — 2 entries
+- `rfc5280.cert.san.criticality` — 1 entry
+- `rfc5280.cert.san.dnsname_syntax` — 1 entry
+- `rfc5280.cert.ski.required` — 2 entries
+
+And these exist but would have to be widened:
+
+- `cabf.br.tls.rsa.min_key_size`
+
+`cabf.br.tls.validity.max` fires on all 32 and is excluded from
+the join: x509-limbo mints certificates well past the CA/B
+Forum's 398-day cap, so its firing is a fact about the corpus
+rather than evidence that anything here owns the rule in
+question. Counting it would have reported 32 of 32 covered,
+which is how this section read before the owning lint was named
+per entry.
+
 ## The CN-as-dNSName attribution, withdrawn
 
 `baseline-limbo-analysis.md` attributed the dominant signal in the

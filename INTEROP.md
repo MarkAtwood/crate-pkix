@@ -318,6 +318,15 @@ documentation under "Scope: what §6.1 asks, and what it does not";
 `pkix-difftest/disagreement-classification.md` names the rule behind
 each entry.
 
+**Where those rules belong is not where they are.** Running the lint
+layer over all 32 (PKIX-x2gx) finds 4 caught by a lint in this
+workspace, 27 naming a rule no lint here implements, and 1 naming a lint
+that exists and misses the case — out of a total implemented catalogue
+of 15. `PKIX-9kag` tracks the 12 that are missing. zlint and pkilint
+catch most of them today, so this is a completeness gap rather than a
+validation one, but "belongs to `pkix-lint`" should not be read as
+"`pkix-lint` does it".
+
 **Status**: **intentional**, with three carve-outs that are also
 intentional and are *stricter* than §6.1: the trust anchor is validated
 (PKIX-2mof), a CA's `extendedKeyUsage` constrains what it may issue

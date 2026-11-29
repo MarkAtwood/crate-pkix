@@ -6,7 +6,8 @@
 //!
 //! # Result mapping
 //!
-//! pkix-lint's [`LintResult`] enum maps into [`NormalizedFinding`] as
+//! pkix-lint's [`LintResult`][pkix_lint::LintResult] enum maps into
+//! [`NormalizedFinding`] as
 //! follows:
 //!
 //! | `LintResult`          | `NormalizedFinding` | Notes |
@@ -33,11 +34,11 @@
 //! layer) will need to thread chain position through.
 
 use der::Decode as _;
-use pkix_lint::{LintProfile as _, LintResult, LintRunner, SubjectKind};
+use pkix_lint::{LintProfile as _, LintRunner, SubjectKind};
 use pkix_profiles_cabf::WebPkiProfile;
 use x509_cert::Certificate;
 
-use super::{LintOracle, LintOracleResult, NormalizedFinding, OracleSource};
+use super::{result_to_severity, LintOracle, LintOracleResult, NormalizedFinding, OracleSource};
 
 /// In-process lint oracle backed by `pkix_profiles_cabf::WebPkiProfile`'s
 /// `pkix_lint::LintProfile` impl (which bundles the six CA/B Forum TLS BR
@@ -83,6 +84,13 @@ impl LintOracle for PkixLintCabfOracle {
     }
 
     fn lint_cert(&self, cert_der: &[u8]) -> LintOracleResult {
+        // A bare certificate with no chain context: `Leaf` is the only
+        // position that can be assumed, and it is what this oracle did
+        // for every certificate before `lint_cert_at` existed.
+        self.lint_cert_at(cert_der, SubjectKind::Leaf)
+    }
+
+    fn lint_cert_at(&self, cert_der: &[u8], kind: SubjectKind) -> LintOracleResult {
         let cert = match Certificate::from_der(cert_der) {
             Ok(c) => c,
             Err(e) => {
@@ -92,9 +100,7 @@ impl LintOracle for PkixLintCabfOracle {
             }
         };
 
-        let findings = self
-            .runner
-            .run_cert_at_issuance(&cert, SubjectKind::Leaf, 0);
+        let findings = self.runner.run_cert_at_issuance(&cert, kind, 0);
 
         let mut normalized: Vec<NormalizedFinding> = findings
             .into_iter()
@@ -116,27 +122,6 @@ impl LintOracle for PkixLintCabfOracle {
     }
 }
 
-/// Translate one [`LintResult`] into the [`pkix_lint::Severity`] it
-/// normalises to.
-///
-/// Returns `None` for `Pass` and `NotApplicable` (explicit) and for any
-/// unknown future variant ([`LintResult`] is `#[non_exhaustive]`). See the
-/// module docs for the full mapping table. The collapse of the
-/// "intentionally not-a-finding" arm with the "future variant" arm is
-/// the same shape as `verdict_to_severity` in the zlint adapter: both
-/// produce no finding, and the catch-all arm carries the documentation
-/// for future variants.
-fn result_to_severity(result: &LintResult) -> Option<pkix_lint::Severity> {
-    Some(match result {
-        LintResult::Warn(_) => pkix_lint::Severity::Warn,
-        LintResult::Error(_) => pkix_lint::Severity::Error,
-        LintResult::Fatal(_) => pkix_lint::Severity::Fatal,
-        // `LintResult::Pass`, `LintResult::NotApplicable`, and any future
-        // non_exhaustive variants. See function docs.
-        _ => return None,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -144,6 +129,7 @@ fn result_to_severity(result: &LintResult) -> Option<pkix_lint::Severity> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pkix_lint::LintResult;
     use std::borrow::Cow;
 
     /// Parse the leaf certificate from the in-tree `good-chain.pem` fixture.

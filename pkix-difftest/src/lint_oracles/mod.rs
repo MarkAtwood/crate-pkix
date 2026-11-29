@@ -36,7 +36,31 @@
 //! Vec<Finding>>`) that would only ever be witnessed by one variant per
 //! call site.
 
+/// Translate one [`LintResult`] into the [`pkix_lint::Severity`] it
+/// normalises to.
+///
+/// Returns `None` for `Pass` and `NotApplicable` (explicit) and for any
+/// unknown future variant ([`LintResult`] is `#[non_exhaustive]`). See the
+/// module docs for the full mapping table. The collapse of the
+/// "intentionally not-a-finding" arm with the "future variant" arm is
+/// the same shape as `verdict_to_severity` in the zlint adapter: both
+/// produce no finding, and the catch-all arm carries the documentation
+/// for future variants.
+use pkix_lint::LintResult;
+
+pub(crate) fn result_to_severity(result: &LintResult) -> Option<pkix_lint::Severity> {
+    Some(match result {
+        LintResult::Warn(_) => pkix_lint::Severity::Warn,
+        LintResult::Error(_) => pkix_lint::Severity::Error,
+        LintResult::Fatal(_) => pkix_lint::Severity::Fatal,
+        // `LintResult::Pass`, `LintResult::NotApplicable`, and any future
+        // non_exhaustive variants. See function docs.
+        _ => return None,
+    })
+}
+
 pub mod pkix_lint_cabf;
+pub mod pkix_lint_rfc5280;
 pub mod zlint;
 
 // ---------------------------------------------------------------------------
@@ -53,6 +77,8 @@ pub mod zlint;
 pub enum OracleSource {
     /// Reference CA/B Forum TLS BR lints from the `pkix-lint-cabf` crate.
     PkixLintCabf,
+    /// RFC 5280 profile lints from the `pkix-lint` crate.
+    PkixLintRfc5280,
     /// zlint subprocess via `pkix-zlint-bridge`.
     Zlint,
     /// pkilint subprocess (planned — PKIX-hbzo.1.2, blocked on PKIX-jy95.8).
@@ -68,6 +94,7 @@ impl OracleSource {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::PkixLintCabf => "pkix-lint-cabf",
+            Self::PkixLintRfc5280 => "pkix-lint-rfc5280",
             Self::Zlint => "zlint",
             Self::Pkilint => "pkilint",
         }
@@ -206,6 +233,26 @@ pub trait LintOracle: Send + Sync {
     /// are also surfaced via `oracle_error` so a single missing tool does
     /// not crash the whole differential run.
     fn lint_cert(&self, cert_der: &[u8]) -> LintOracleResult;
+
+    /// Lint a single certificate at a stated position in a chain.
+    ///
+    /// Position matters to a lint's applicability, not just to its
+    /// message: `rfc5280.cert.bc.ca_false_for_leaf` asks something of a
+    /// leaf, and any lint about a CA's own extensions has to be run
+    /// against a CA. An oracle that cannot tell one position from another
+    /// can only answer for the position it assumes, which is how
+    /// `PkixLintCabfOracle` behaved before this existed: it ran every
+    /// certificate as [`pkix_lint::SubjectKind::Leaf`].
+    ///
+    /// Defaults to [`lint_cert`], so an oracle that has no notion of
+    /// position — zlint decides for itself from the certificate's own
+    /// contents — keeps its existing behaviour without implementing
+    /// anything.
+    ///
+    /// [`lint_cert`]: LintOracle::lint_cert
+    fn lint_cert_at(&self, cert_der: &[u8], _kind: pkix_lint::SubjectKind) -> LintOracleResult {
+        self.lint_cert(cert_der)
+    }
 }
 
 // ---------------------------------------------------------------------------

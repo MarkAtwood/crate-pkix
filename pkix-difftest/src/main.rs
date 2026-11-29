@@ -68,6 +68,28 @@ enum Cmd {
         #[command(subcommand)]
         corpus: CorpusCmd,
     },
+    /// Lint the certificates of named x509-limbo testcases, and report
+    /// which lints fire on which certificate.
+    ///
+    /// Answers the question PKIX-148k's scope stance rests on: when a
+    /// corpus disagreement is classified as belonging to a lint layer,
+    /// does a lint in this workspace actually fire on it? Each
+    /// certificate is linted at its real position in the chain, so a CA
+    /// is not asked a leaf's questions.
+    ///
+    /// Emits JSON on stdout keyed by testcase id. A testcase with no
+    /// findings anywhere is the interesting case: nothing here owns that
+    /// rule.
+    #[cfg(feature = "lint-oracles")]
+    LintLimbo {
+        /// Path to `limbo.json`.
+        manifest: PathBuf,
+        /// Testcase ids to lint, one per line; `-` reads stdin. Omit to
+        /// lint every testcase the manifest holds, which is slow and
+        /// rarely what you want.
+        #[arg(long)]
+        ids: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -147,8 +169,211 @@ struct RunOpts {
     title: Option<String>,
 }
 
+/// Lint the certificates of named x509-limbo testcases.
+///
+/// Reads `limbo.json` directly rather than through [`LimboCorpus`],
+/// because the question here is per-certificate and the corpus loader
+/// flattens a testcase's roles into one positional chain. Which role a
+/// certificate holds is exactly what decides its `SubjectKind`, so the
+/// flattening would throw away the input.
+///
+/// Every certificate is linted at its real position: the peer
+/// certificate as `Leaf`, every untrusted intermediate and every trusted
+/// certificate as `IntermediateCa`. A root is a CA certificate and is
+/// linted as one — `pkix-path` declines to process a trust anchor in
+/// path validation, but a lint layer has no such reason to look away,
+/// and three of the entries this was built to measure are about a root's
+/// own extensions.
+#[cfg(feature = "lint-oracles")]
+fn lint_limbo(manifest: &std::path::Path, ids: Option<&std::path::Path>) -> ExitCode {
+    use pkix_difftest::lint_oracles::{
+        pkix_lint_cabf::PkixLintCabfOracle, pkix_lint_rfc5280::PkixLintRfc5280Oracle, LintOracle,
+    };
+    use pkix_lint::SubjectKind;
+
+    let bytes = match std::fs::read(manifest) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("pkix-difftest: cannot read {}: {e}", manifest.display());
+            return ExitCode::from(2);
+        }
+    };
+    let root: serde_json::Value = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("pkix-difftest: {} is not JSON: {e}", manifest.display());
+            return ExitCode::from(2);
+        }
+    };
+
+    let wanted: Option<Vec<String>> = match ids {
+        None => None,
+        Some(path) => {
+            let text = if path == std::path::Path::new("-") {
+                use std::io::Read as _;
+                let mut buf = String::new();
+                if let Err(e) = std::io::stdin().read_to_string(&mut buf) {
+                    eprintln!("pkix-difftest: cannot read stdin: {e}");
+                    return ExitCode::from(2);
+                }
+                buf
+            } else {
+                match std::fs::read_to_string(path) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        eprintln!("pkix-difftest: cannot read {}: {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                }
+            };
+            Some(
+                text.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                    .map(ToOwned::to_owned)
+                    .collect(),
+            )
+        }
+    };
+
+    let oracles: Vec<Box<dyn LintOracle>> = vec![
+        Box::new(PkixLintRfc5280Oracle::new()),
+        Box::new(PkixLintCabfOracle::new()),
+    ];
+
+    let empty = Vec::new();
+    let testcases = root
+        .get("testcases")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or(&empty);
+
+    let mut out = serde_json::Map::new();
+    let mut missing: Vec<&str> = Vec::new();
+    for tc in testcases {
+        let Some(id) = tc.get("id").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        if let Some(w) = &wanted {
+            if !w.iter().any(|x| x == id) {
+                continue;
+            }
+        }
+
+        // (PEM, SubjectKind, role label) for every certificate the
+        // testcase ships.
+        let mut certs: Vec<(String, SubjectKind, String)> = Vec::new();
+        if let Some(p) = tc
+            .get("peer_certificate")
+            .and_then(serde_json::Value::as_str)
+        {
+            certs.push((p.to_owned(), SubjectKind::Leaf, "peer".to_owned()));
+        }
+        for (i, v) in tc
+            .get("untrusted_intermediates")
+            .and_then(serde_json::Value::as_array)
+            .unwrap_or(&empty)
+            .iter()
+            .enumerate()
+        {
+            if let Some(pem_text) = v.as_str() {
+                certs.push((
+                    pem_text.to_owned(),
+                    SubjectKind::IntermediateCa,
+                    format!("intermediate{i}"),
+                ));
+            }
+        }
+        for (i, v) in tc
+            .get("trusted_certs")
+            .and_then(serde_json::Value::as_array)
+            .unwrap_or(&empty)
+            .iter()
+            .enumerate()
+        {
+            if let Some(pem_text) = v.as_str() {
+                certs.push((
+                    pem_text.to_owned(),
+                    SubjectKind::IntermediateCa,
+                    format!("trusted{i}"),
+                ));
+            }
+        }
+
+        let mut per_cert = Vec::new();
+        for (pem_text, kind, role) in certs {
+            let der = match pem_rfc7468::decode_vec(pem_text.as_bytes()) {
+                Ok((_label, der)) => der,
+                Err(e) => {
+                    per_cert.push(serde_json::json!({
+                        "role": role,
+                        "error": format!("PEM decode failed: {e}"),
+                    }));
+                    continue;
+                }
+            };
+            let mut fired = Vec::new();
+            let mut errors = Vec::new();
+            for oracle in &oracles {
+                let r = oracle.lint_cert_at(&der, kind);
+                if let Some(e) = r.oracle_error {
+                    errors.push(serde_json::json!({
+                        "oracle": oracle.source().as_str(), "error": e,
+                    }));
+                }
+                for f in r.findings {
+                    fired.push(serde_json::json!({
+                        "id": f.id,
+                        "severity": format!("{:?}", f.severity),
+                        "oracle": f.source.as_str(),
+                    }));
+                }
+            }
+            let mut entry = serde_json::Map::new();
+            entry.insert("role".into(), role.into());
+            entry.insert("subject_kind".into(), format!("{kind:?}").into());
+            entry.insert("findings".into(), fired.into());
+            if !errors.is_empty() {
+                entry.insert("oracle_errors".into(), errors.into());
+            }
+            per_cert.push(serde_json::Value::Object(entry));
+        }
+        out.insert(id.to_owned(), per_cert.into());
+    }
+
+    if let Some(w) = &wanted {
+        for id in w {
+            if !out.contains_key(id) {
+                missing.push(id);
+            }
+        }
+    }
+    if !missing.is_empty() {
+        eprintln!(
+            "pkix-difftest: {} requested id(s) are not in the manifest, \
+             or were dropped by its filter: {}",
+            missing.len(),
+            missing.join(", ")
+        );
+    }
+
+    match serde_json::to_string_pretty(&serde_json::Value::Object(out)) {
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("pkix-difftest: cannot serialise findings: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    #[cfg(feature = "lint-oracles")]
+    if let Cmd::LintLimbo { manifest, ids } = &cli.cmd {
+        return lint_limbo(manifest, ids.as_deref());
+    }
     match run(&cli) {
         Ok(SingleOrRun::Single(verdict)) => match verdict {
             Verdict::Pass => ExitCode::SUCCESS,
@@ -191,6 +416,11 @@ fn run(cli: &Cli) -> std::io::Result<SingleOrRun> {
             }
             Ok(SingleOrRun::Single(worst))
         }
+        // LintLimbo is dispatched in `main`: it answers a per-certificate
+        // question and produces no chain report, so it does not fit
+        // `SingleOrRun`.
+        #[cfg(feature = "lint-oracles")]
+        Cmd::LintLimbo { .. } => unreachable!("dispatched in main"),
         Cmd::Run { corpus } => {
             run_corpus(corpus)?;
             Ok(SingleOrRun::ReportEmitted)

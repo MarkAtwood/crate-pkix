@@ -1,0 +1,208 @@
+//! In-process oracle: `pkix-lint`'s RFC 5280 profile lints.
+//!
+//! The sibling [`PkixLintCabfOracle`] covers the CA/B Forum Baseline
+//! Requirements. This one covers the layer PKIX-148k's scope stance names
+//! *first* — RFC 5280 §4.1 and §4.2 issuance conformance — and it exists
+//! because that stance could not be checked without it: 32 of the 35
+//! current x509-limbo ground-truth disagreements are classified as
+//! belonging to a lint layer, and until something can run that layer over
+//! them the classification is a claim rather than a measurement.
+//!
+//! [`PkixLintCabfOracle`]: super::pkix_lint_cabf::PkixLintCabfOracle
+//!
+//! # The catalogue is five lints, and that is the point
+//!
+//! `pkix-lint` implements `rfc5280.cert.bc.ca_false_for_leaf`,
+//! `rfc5280.cert.eku.server_auth_required`,
+//! `rfc5280.cert.san.required_when_subject_empty`,
+//! `rfc5280.cert.serial_number.max_octets` and
+//! `rfc5280.cert.signature_algorithm_match`. That is the whole RFC 5280
+//! lint surface in this workspace.
+//!
+//! Four further identifiers — `rfc5280.aki.required`,
+//! `rfc5280.ski.required`, `rfc5280.keyusage.required` and
+//! `rfc5280.serial.unique` — appear in `pkix-lint/src/oscal/parse.rs`,
+//! which parses an OSCAL control catalogue. They are identifiers in
+//! document data, not implementations, and nothing in this workspace
+//! enforces them. An oracle built by name-matching against that parser
+//! would report coverage that does not exist, so this one is built from
+//! the lint structs themselves.
+//!
+//! # Position
+//!
+//! Built via [`LintOracle::lint_cert_at`] so each certificate is linted
+//! at its real [`SubjectKind`]. [`LintOracle::lint_cert`] assumes
+//! `Leaf`, which is correct for a bare certificate with no chain context
+//! and wrong for an intermediate — `rfc5280.cert.bc.ca_false_for_leaf`
+//! asks something of a leaf and must not be asked of a CA.
+//!
+//! [`SubjectKind`]: pkix_lint::SubjectKind
+
+use der::Decode as _;
+use pkix_lint::{
+    rfc5280::{
+        Rfc5280BasicConstraintsCaLeafLint, Rfc5280EkuServerAuthLint, Rfc5280MaxSerialLengthLint,
+        Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
+    },
+    Lint, LintRunner, SubjectKind,
+};
+use x509_cert::Certificate;
+
+use super::{result_to_severity, LintOracle, LintOracleResult, NormalizedFinding, OracleSource};
+
+/// Oracle over `pkix-lint`'s RFC 5280 profile lints.
+#[derive(Debug)]
+pub struct PkixLintRfc5280Oracle {
+    runner: LintRunner,
+}
+
+impl PkixLintRfc5280Oracle {
+    /// Construct an oracle with a freshly-allocated lint runner.
+    ///
+    /// The lint set is listed here rather than taken from a
+    /// `LintProfile`, because no profile in this workspace yields the RFC
+    /// 5280 set — `PKIX-rm8.66` tracks `LintProfile` missing from five of
+    /// the seven RFC-baseline profiles, and waiting for it would block
+    /// measuring the scope stance on an unrelated refactor.
+    #[must_use]
+    pub fn new() -> Self {
+        let lints: Vec<Box<dyn Lint>> = vec![
+            Box::new(Rfc5280BasicConstraintsCaLeafLint),
+            Box::new(Rfc5280EkuServerAuthLint),
+            Box::new(Rfc5280SanRequiredWhenSubjectEmptyLint),
+            // RFC 5280 4.1.2.2's own cap; the lint has no Default.
+            Box::new(Rfc5280MaxSerialLengthLint::with_max_octets(20)),
+            Box::new(Rfc5280SignatureAlgorithmMatchLint),
+        ];
+        Self {
+            runner: LintRunner::new(lints),
+        }
+    }
+}
+
+impl Default for PkixLintRfc5280Oracle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LintOracle for PkixLintRfc5280Oracle {
+    fn source(&self) -> OracleSource {
+        OracleSource::PkixLintRfc5280
+    }
+
+    fn lint_cert(&self, cert_der: &[u8]) -> LintOracleResult {
+        self.lint_cert_at(cert_der, SubjectKind::Leaf)
+    }
+
+    fn lint_cert_at(&self, cert_der: &[u8], kind: SubjectKind) -> LintOracleResult {
+        let cert = match Certificate::from_der(cert_der) {
+            Ok(c) => c,
+            Err(e) => {
+                return LintOracleResult::oracle_error(format!(
+                    "pkix-lint-rfc5280: DER parse failed: {e}"
+                ));
+            }
+        };
+
+        let mut normalized: Vec<NormalizedFinding> = self
+            .runner
+            .run_cert_at_issuance(&cert, kind, 0)
+            .into_iter()
+            .filter_map(|f| {
+                Some(NormalizedFinding {
+                    id: f.lint_id.into_owned(),
+                    severity: result_to_severity(&f.result)?,
+                    source: OracleSource::PkixLintRfc5280,
+                })
+            })
+            .collect();
+        normalized.sort_by(|a, b| a.id.cmp(&b.id));
+
+        LintOracleResult {
+            findings: normalized,
+            oracle_error: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The catalogue is five lints, and the oracle must expose exactly
+    /// those. Pinned because the stance in `pkix-path`'s crate docs cites
+    /// a count, and because `LintRunner::new` panics on duplicate ids —
+    /// a copy-paste in the list above would be a panic at first use
+    /// rather than a compile error.
+    #[test]
+    fn the_runner_holds_the_five_rfc5280_lints() {
+        let oracle = PkixLintRfc5280Oracle::new();
+        let mut ids: Vec<_> = oracle.runner.lints().iter().map(|l| l.id()).collect();
+        ids.sort_unstable();
+        assert_eq!(
+            ids,
+            [
+                "rfc5280.cert.bc.ca_false_for_leaf",
+                "rfc5280.cert.eku.server_auth_required",
+                "rfc5280.cert.san.required_when_subject_empty",
+                "rfc5280.cert.serial_number.max_octets",
+                "rfc5280.cert.signature_algorithm_match",
+            ]
+        );
+    }
+
+    /// Position changes applicability, which is the whole reason
+    /// `lint_cert_at` exists. `rfc5280.cert.bc.ca_false_for_leaf` asks
+    /// something of a leaf; asked of a CA it must not fire, or every
+    /// intermediate in every chain reports a finding and the coverage
+    /// measurement this oracle was built for reads as 32 of 32.
+    #[test]
+    fn a_ca_is_not_asked_a_leafs_questions() {
+        // A CA:TRUE certificate: the `ca-eku` fixture root, which is a
+        // generated self-signed CA with no EKU.
+        let der = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../pkix-path/tests/fixtures/ca-eku/none-root.der"),
+        )
+        .expect("fixture present");
+
+        let oracle = PkixLintRfc5280Oracle::new();
+        let as_leaf = oracle.lint_cert_at(&der, SubjectKind::Leaf);
+        let as_ca = oracle.lint_cert_at(&der, SubjectKind::IntermediateCa);
+
+        assert!(
+            as_leaf
+                .findings
+                .iter()
+                .any(|f| f.id == "rfc5280.cert.bc.ca_false_for_leaf"),
+            "a cA=TRUE certificate asked a leaf's question should fail it; \
+             got {:?}",
+            as_leaf.findings
+        );
+        assert!(
+            !as_ca
+                .findings
+                .iter()
+                .any(|f| f.id == "rfc5280.cert.bc.ca_false_for_leaf"),
+            "the same certificate at its real position must not; got {:?}",
+            as_ca.findings
+        );
+    }
+
+    /// Malformed DER is an oracle error, not a finding and not a panic —
+    /// same contract as the CA/B Forum oracle's.
+    #[test]
+    fn malformed_der_is_an_oracle_error() {
+        let result = PkixLintRfc5280Oracle::new().lint_cert(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(result.findings, []);
+        assert!(
+            result
+                .oracle_error
+                .as_deref()
+                .is_some_and(|e| e.contains("DER parse")),
+            "got {:?}",
+            result.oracle_error
+        );
+    }
+}

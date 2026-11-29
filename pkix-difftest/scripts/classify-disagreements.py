@@ -69,6 +69,15 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "third_party" / "x509-limbo" / "limbo.json"
 OUT = ROOT / "pkix-difftest" / "disagreement-classification.md"
 
+#: What the lint layer actually reports, per certificate, for the entries
+#: classified `scope`. Produced by
+#: `pkix-difftest lint-limbo --ids <scope ids>` with `--features
+#: lint-oracles`, and committed because regenerating it needs a release
+#: build of the harness while this script otherwise needs only openssl
+#: and the corpus. Absent, the coverage section says so rather than
+#: claiming everything is covered.
+LINT_COVERAGE = ROOT / "pkix-difftest" / "lint-coverage.json"
+
 #: (class, headline, rationale, [entries]).
 #:
 #: Grouped rather than per-entry because the entries in a group share one
@@ -295,6 +304,106 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         ["rfc5280::nc::nc-forbids-same-chain-ica"],
     ),
 ]
+
+#: For each `scope`-classified entry, the lint that would own the rule.
+#:
+#: Written out per entry rather than per group because the owner differs
+#: inside a group: the two CA/B Forum key-floor entries both want
+#: `cabf.br.tls.rsa.min_key_size`, but one needs it to check the modulus
+#: bit length is a multiple of 8 and the other only the 2048-bit floor.
+#:
+#: **An id here is not a claim that the lint exists.** That is the point:
+#: `scope` says a rule belongs to the lint layer, and naming the owner is
+#: what makes the claim checkable. `lint-coverage.json`, produced by
+#: `pkix-difftest lint-limbo`, says which ids actually fire, and the
+#: report below reconciles the two. Most of these do not exist, which is
+#: the finding, not a gap in this table.
+OWNING_LINT: dict[str, str] = {
+    # CA/B Forum BR 7.1.4.3: a CN holding a hostname must be a
+    # character-for-character copy of a dNSName in the SAN.
+    "webpki::cn::case-mismatch": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::ipv4-hex-mismatch": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::ipv4-leading-zeros-mismatch": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::ipv6-non-rfc5952-mismatch": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::ipv6-uncompressed-mismatch": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::ipv6-uppercase-mismatch": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::not-in-san": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::punycode-not-in-san": "cabf.br.tls.cn.matches_san",
+    "webpki::cn::utf8-vs-punycode-mismatch": "cabf.br.tls.cn.matches_san",
+    # CA/B Forum 6.1.5 key floor.
+    "webpki::forbidden-weak-rsa-key-in-root": "cabf.br.tls.rsa.min_key_size",
+    "webpki::forbidden-rsa-not-divisible-by-8-in-root": "cabf.br.tls.rsa.min_key_size",
+    # RFC 5280 4.2.1.1 / 4.2.1.2: AKI and SKI must appear.
+    "rfc5280::aki::intermediate-missing-aki": "rfc5280.cert.aki.required",
+    "rfc5280::aki::leaf-missing-aki": "rfc5280.cert.aki.required",
+    "rfc5280::ski::intermediate-missing-ski": "rfc5280.cert.ski.required",
+    "rfc5280::ski::root-missing-ski": "rfc5280.cert.ski.required",
+    # RFC 5280 4.2.1.6: SAN criticality and syntax.
+    "rfc5280::san::noncritical-with-empty-subject": (
+        "rfc5280.cert.san.required_when_subject_empty"
+    ),
+    "webpki::san::san-critical-with-nonempty-subject": "rfc5280.cert.san.criticality",
+    "rfc5280::san::underscore-dns": "rfc5280.cert.san.dnsname_syntax",
+    # RFC 5280 4.2.1.10: nameConstraints placement, syntax and shape.
+    "rfc5280::nc::invalid-dnsname-leading-period": "rfc5280.cert.nc.dnsname_syntax",
+    "rfc5280::nc::not-allowed-in-ee-critical": "rfc5280.cert.nc.ca_only",
+    "rfc5280::nc::not-allowed-in-ee-noncritical": "rfc5280.cert.nc.ca_only",
+    "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences": (
+        "rfc5280.cert.nc.non_empty"
+    ),
+    "webpki::nc::intermediate-permitted-excluded-subtrees-both-null": (
+        "rfc5280.cert.nc.non_empty"
+    ),
+    # Leaf keyUsage and basicConstraints profile rules.
+    "rfc5280::leaf-ku-keycertsign": "rfc5280.cert.keyusage.leaf_no_keycertsign",
+    "webpki::ca-as-leaf": "rfc5280.cert.bc.ca_false_for_leaf",
+    "webpki::ee-basicconstraints-ca": "rfc5280.cert.bc.ca_false_for_leaf",
+    # AKI content, and AIA syntax.
+    "webpki::aki::root-with-aki-all-fields": "rfc5280.cert.aki.fields",
+    "webpki::aki::root-with-aki-authoritycertissuer": "rfc5280.cert.aki.fields",
+    "webpki::aki::root-with-aki-authoritycertserialnumber": "rfc5280.cert.aki.fields",
+    "webpki::aki::root-with-aki-missing-keyidentifier": "rfc5280.cert.aki.fields",
+    "webpki::aki::root-with-aki-ski-mismatch": "rfc5280.cert.aki.matches_ski",
+    "webpki::malformed-aia": "rfc5280.cert.aia.syntax",
+}
+
+#: Every lint implemented in this workspace, as of PKIX-x2gx. Written
+#: out so the report can tell "no lint owns this rule" from "a lint owns
+#: it and does not catch this case" -- a different problem with a
+#: different fix. Enumerated from the `Lint::id` of each implementation
+#: in `pkix-lint` and `pkix-lint-cabf`, not from
+#: `pkix-lint/src/oscal/parse.rs`, which parses a control catalogue and
+#: names four RFC 5280 lints (`rfc5280.aki.required`,
+#: `rfc5280.ski.required`, `rfc5280.keyusage.required`,
+#: `rfc5280.serial.unique`) that nothing implements.
+IMPLEMENTED_LINTS = frozenset(
+    {
+        "rfc5280.cert.bc.ca_false_for_leaf",
+        "rfc5280.cert.eku.server_auth_required",
+        "rfc5280.cert.san.required_when_subject_empty",
+        "rfc5280.cert.serial_number.max_octets",
+        "rfc5280.cert.signature_algorithm_match",
+        "cabf.br.tls.alg.sha1_prohibited",
+        "cabf.br.tls.bc.ca_flag",
+        "cabf.br.tls.eku.server_auth",
+        "cabf.br.tls.rsa.min_key_size",
+        "cabf.br.tls.san.required",
+        "cabf.br.tls.validity.max",
+        "rfc6125.cert.san.tls_server_dns_or_ip_required",
+        "rfc8398.cert.san.smime_mailbox_equivalent",
+        "rfc8398.cert.san.smime_mailbox_required",
+        "rfc8551.cert.eku.email_protection_required",
+    }
+)
+
+#: Lints that fire on so many certificates that their firing says nothing
+#: about the rule an entry is about. `cabf.br.tls.validity.max` fires on
+#: all 32, because x509-limbo mints certificates with validity windows far
+#: past the CA/B Forum's 398-day cap; that is true of the corpus, not
+#: evidence that anything here owns CN/SAN consistency. Excluded from the
+#: coverage join rather than from the artefact, so the artefact stays a
+#: faithful record of what fired.
+UNIVERSAL_LINTS = frozenset({"cabf.br.tls.validity.max"})
 
 #: The EKU-nesting rationale, shared by the six entries it fixed.
 _EKU = (
@@ -557,6 +666,83 @@ def render(path, entries, assigned, probe, corpus) -> str:
         for n, why in sorted(gone.items()):
             w(f"- `{n}` — {' '.join(why.split())}")
         w("")
+
+    w("## Does the lint layer actually own them?\n")
+    w(
+        "`scope` says a rule belongs to `pkix-lint` or `pkix-lint-cabf`.\n"
+        "That is checkable, and until PKIX-x2gx nobody had checked it. Each\n"
+        "entry below names the lint that would own its rule — existing or\n"
+        "not — and `lint-coverage.json` records which lints actually fire,\n"
+        "per certificate, at each certificate's real position in the chain.\n"
+    )
+    if not LINT_COVERAGE.is_file():
+        w(
+            f"**`{LINT_COVERAGE.name}` is absent**, so coverage is unknown\n"
+            "rather than clean. Regenerate it with `pkix-difftest lint-limbo`.\n"
+        )
+    else:
+        fired_by_entry = {
+            name: {
+                f["id"]
+                for cert in certs
+                for f in cert.get("findings", [])
+                if f["id"] not in UNIVERSAL_LINTS
+            }
+            for name, certs in json.loads(LINT_COVERAGE.read_text()).items()
+        }
+        scope_names = [
+            n for cls, _h, _r, members in GROUPS if cls == "scope" for n in members
+        ]
+        rows, counts = [], collections.Counter()
+        for n in sorted(scope_names):
+            owner = OWNING_LINT.get(n)
+            if owner and owner in fired_by_entry.get(n, set()):
+                status = "fires"
+            elif owner and owner in IMPLEMENTED_LINTS:
+                status = "exists, misses this case"
+            elif owner:
+                status = "**no such lint**"
+            else:
+                status = "**no owner named**"
+            counts[status] += 1
+            rows.append((n, owner, status))
+        w(
+            f"**{counts['fires']} of {len(scope_names)} are covered.** "
+            f"{counts['**no such lint**']} name a rule no lint in this "
+            f"workspace implements, and {counts['exists, misses this case']} "
+            "name one that exists and does not catch the case.\n"
+        )
+        w("| entry | owning lint | status |")
+        w("|---|---|---|")
+        for n, owner, status in sorted(rows, key=lambda r: (r[2] != "fires", r[0])):
+            w(f"| `{n}` | {f'`{owner}`' if owner else '—'} | {status} |")
+        w("")
+        absent = sorted(
+            {o for _n, o, st in rows if o and st == "**no such lint**"}
+        )
+        if absent:
+            w(f"{len(absent)} lints would have to exist:\n")
+            for m in absent:
+                n_for = sum(1 for _n, o, _s in rows if o == m)
+                w(f"- `{m}` — {n_for} " + ("entry" if n_for == 1 else "entries"))
+            w("")
+        widened = sorted(
+            {o for _n, o, st in rows if o and st == "exists, misses this case"}
+        )
+        if widened:
+            w("And these exist but would have to be widened:\n")
+            for m in widened:
+                w(f"- `{m}`")
+            w("")
+        w(
+            "`cabf.br.tls.validity.max` fires on all 32 and is excluded from\n"
+            "the join: x509-limbo mints certificates well past the CA/B\n"
+            "Forum's 398-day cap, so its firing is a fact about the corpus\n"
+            "rather than evidence that anything here owns the rule in\n"
+            "question. Counting it would have reported 32 of 32 covered,\n"
+            "which is how this section read before the owning lint was named\n"
+            "per entry.\n"
+        )
 
     w("## The CN-as-dNSName attribution, withdrawn\n")
     w(
