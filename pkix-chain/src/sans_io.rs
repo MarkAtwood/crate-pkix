@@ -169,12 +169,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
         // A caIssuers URI this crate declined for its scheme, kept so the
         // failure can name it instead of reporting a bare "no path found".
         let mut excluded_uri: Option<String> = None;
-        for cert in orphans_on_paths(
-            leaf.certificate(),
-            &state.pool,
-            self.anchors,
-            self.sig_verifier,
-        ) {
+        for cert in orphans_on_paths(leaf, &state.pool, self.anchors, self.sig_verifier) {
             if excluded_uri.is_none() {
                 excluded_uri = aia_extract::ca_issuers_unsupported_uris(cert).next();
             }

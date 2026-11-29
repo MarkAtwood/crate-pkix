@@ -4,7 +4,7 @@
 
 use crate::{Error, RevocationChecker};
 use der::{Decode as _, Encode as _};
-use pkix_path::{names_match, SignatureVerifier, TrustAnchor};
+use pkix_path::{names_match, CertificateWithDer, SignatureVerifier, TrustAnchor};
 use spki::der::referenced::OwnedToRef as _;
 use x509_cert::Certificate;
 use x509_ocsp::{BasicOcspResponse, CertStatus, OcspResponse, OcspResponseStatus, ResponderId};
@@ -111,6 +111,10 @@ pub struct OcspChecker<V> {
     /// [`RevocationChecker::check_revocation`] (issuer cert) and
     /// [`RevocationChecker::check_revocation_against_anchor`] (anchor SPKI).
     basic: BasicOcspResponse,
+    /// The response's embedded responder certificates, each carrying the
+    /// DER it was decoded from. See [`embedded_responder_certs`] for why
+    /// the bytes are kept rather than rebuilt from `basic.certs`.
+    certs: Vec<CertificateWithDer<Vec<u8>>>,
     now_unix: u64,
     verifier: V,
 }
@@ -133,9 +137,10 @@ impl<V: SignatureVerifier> OcspChecker<V> {
     /// `responseBytes` is absent, or the inner `responseType` is not
     /// `id-pkix-ocsp-basic`.
     pub fn new(response_der: impl AsRef<[u8]>, now_unix: u64, verifier: V) -> crate::Result<Self> {
-        let basic = parse_basic_response(response_der.as_ref())?;
+        let (basic, certs) = parse_basic_response(response_der.as_ref())?;
         Ok(Self {
             basic,
+            certs,
             now_unix,
             verifier,
         })
@@ -193,6 +198,7 @@ impl<V: SignatureVerifier> OcspChecker<V> {
         // delegate, not the issuer.
         let signing_spki = resolve_signing_key_for_response(
             basic,
+            &self.certs,
             issuer_subject,
             issuer_spki,
             issuer_spki_raw,
@@ -325,7 +331,113 @@ impl<V: SignatureVerifier> RevocationChecker for OcspChecker<V> {
 /// verify `responseType`, decode inner `BasicOCSPResponse`). Signature
 /// verification is intentionally **not** performed here so the caller can
 /// supply the appropriate issuer SPKI per call.
-fn parse_basic_response(response_der: &[u8]) -> crate::Result<BasicOcspResponse> {
+/// The embedded responder certificates, each with the DER it was decoded
+/// from.
+///
+/// `BasicOCSPResponse`'s `certs` field holds the CA Designated Responder
+/// certificate when the response is delegated, and that certificate's
+/// signature has to be checked against the issuer's key. Verifying a
+/// signature means having the bytes that were signed, and
+/// `x509_ocsp::BasicOcspResponse` parses the field into
+/// `Vec<Certificate>` and drops them — so the only way to recover them
+/// used to be re-encoding the parse, which is correct only while
+/// x509-cert's encoder is byte-faithful for every field. See
+/// [`pkix_path::tbs_der_slice`] for why that is an assumption.
+///
+/// A responder certificate is exactly where the assumption would bite
+/// first: it is issued by whatever a CA's OCSP infrastructure runs, and a
+/// non-canonical encoding there would surface as a forged signature on a
+/// certificate that is cryptographically sound.
+///
+/// # ASN.1
+///
+/// ```text
+/// BasicOCSPResponse ::= SEQUENCE {
+///    tbsResponseData      ResponseData,
+///    signatureAlgorithm   AlgorithmIdentifier,
+///    signature            BIT STRING,
+///    certs            [0] EXPLICIT SEQUENCE OF Certificate OPTIONAL }
+/// ```
+///
+/// So the certificates are the elements of a `SEQUENCE OF` inside an
+/// explicit `[0]`, after three fields to skip. Each element's complete
+/// TLV is that certificate's own encoding.
+///
+/// # Errors
+///
+/// Returns [`Error::OcspMalformed`] when the walk cannot read the
+/// structure, or when what it finds disagrees with what `x509-ocsp`
+/// parsed. The second case is the one that matters: this walk and
+/// `x509-ocsp`'s decoder are two readings of the same bytes, and using
+/// this one's output while trusting that one's identity checks would be
+/// unsound if they could ever differ. They are required to agree
+/// certificate for certificate, and construction fails if they do not.
+fn embedded_responder_certs(
+    basic_der: &[u8],
+    parsed: Option<&[Certificate]>,
+) -> crate::Result<Vec<CertificateWithDer<Vec<u8>>>> {
+    use der::{Decode as _, Header, Reader as _, SliceReader, Tag};
+
+    let malformed = || Error::OcspMalformed;
+    let expected = parsed.unwrap_or(&[]);
+
+    let mut reader = SliceReader::new(basic_der).map_err(|_| malformed())?;
+    let outer = Header::decode(&mut reader).map_err(|_| malformed())?;
+    if outer.tag() != Tag::Sequence {
+        return Err(malformed());
+    }
+    // tbsResponseData, signatureAlgorithm, signature.
+    for _ in 0..3 {
+        reader.tlv_bytes().map_err(|_| malformed())?;
+    }
+
+    let mut found: Vec<CertificateWithDer<Vec<u8>>> = Vec::with_capacity(expected.len());
+    if !reader.is_finished() {
+        let wrapper = Header::decode(&mut reader).map_err(|_| malformed())?;
+        if !matches!(
+            wrapper.tag(),
+            Tag::ContextSpecific {
+                constructed: true,
+                number
+            } if number == der::TagNumber(0)
+        ) {
+            // Something other than `certs` in the optional slot. Nothing
+            // to extract, and `x509-ocsp` must agree there is nothing.
+            return if expected.is_empty() {
+                Ok(found)
+            } else {
+                Err(malformed())
+            };
+        }
+        let seq = Header::decode(&mut reader).map_err(|_| malformed())?;
+        if seq.tag() != Tag::Sequence {
+            return Err(malformed());
+        }
+        // The certificates occupy exactly the SEQUENCE OF's value.
+        let end = (reader.position() + seq.length()).map_err(|_| malformed())?;
+        while reader.position() < end {
+            let der = reader.tlv_bytes().map_err(|_| malformed())?;
+            found.push(CertificateWithDer::from_der(der.to_vec()).map_err(|_| malformed())?);
+        }
+    }
+
+    // The agreement requirement. Both readings must have found the same
+    // certificates in the same order; otherwise this walk could offer a
+    // signer `x509-ocsp` never saw.
+    if found.len() != expected.len()
+        || found
+            .iter()
+            .zip(expected)
+            .any(|(a, b)| a.certificate() != b)
+    {
+        return Err(malformed());
+    }
+    Ok(found)
+}
+
+fn parse_basic_response(
+    response_der: &[u8],
+) -> crate::Result<(BasicOcspResponse, Vec<CertificateWithDer<Vec<u8>>>)> {
     // (1) Parse the outer OCSPResponse.
     let resp = OcspResponse::from_der(response_der)
         .map_err(|e| Error::OcspParseError(crate::DerError::new(e)))?;
@@ -346,8 +458,13 @@ fn parse_basic_response(response_der: &[u8]) -> crate::Result<BasicOcspResponse>
     }
 
     // (5) Parse the BasicOCSPResponse.
-    BasicOcspResponse::from_der(resp_bytes.response.as_bytes())
-        .map_err(|e| Error::OcspParseError(crate::DerError::new(e)))
+    let basic_der = resp_bytes.response.as_bytes();
+    let basic = BasicOcspResponse::from_der(basic_der)
+        .map_err(|e| Error::OcspParseError(crate::DerError::new(e)))?;
+    // Walked here, where the BasicOCSPResponse's own bytes are still in
+    // hand; only the certificates are kept.
+    let certs = embedded_responder_certs(basic_der, basic.certs.as_deref())?;
+    Ok((basic, certs))
 }
 
 /// Stack-allocated hash output for `CertID` hash comparisons.
@@ -477,12 +594,13 @@ fn cert_has_ocsp_signing_eku(cert: &Certificate) -> crate::Result<bool> {
 /// recurses into the delegate's revocation regardless of the extension —
 /// so we neither parse nor enforce that extension. Documentation only.
 fn validate_delegate_responder_cert<V: SignatureVerifier>(
-    delegate: &Certificate,
+    element: &CertificateWithDer<Vec<u8>>,
     issuer_subject: &x509_cert::name::Name,
     issuer_spki: spki::SubjectPublicKeyInfoRef<'_>,
     verifier: &V,
     produced_at_unix: u64,
 ) -> crate::Result<()> {
+    let delegate = element.certificate();
     // (a) Issued by the same CA that issued the cert under check.
     if !names_match(delegate.tbs_certificate().issuer(), issuer_subject) {
         return Err(Error::OcspResponderCertNotIssuedByCa);
@@ -518,15 +636,16 @@ fn validate_delegate_responder_cert<V: SignatureVerifier>(
 
     // (d) Issuer's signature on the delegate cert verifies. This is a
     //     SEPARATE signature from the OCSP response signature — distinct
-    //     error variant for diagnostics. The TBS bytes are re-encoded
-    //     with `pkix_path::tbs_certificate_der`, which keeps the validity
-    //     times as parsed (x509-cert 0.3's own encoder normalizes them).
-    let tbs_bytes = pkix_path::tbs_certificate_der(delegate).map_err(Error::OcspParseError)?;
+    //     error variant for diagnostics. The signed bytes are a subslice
+    //     of the certificate's own encoding, taken out of the response by
+    //     `embedded_responder_certs`, so nothing is rebuilt and nothing
+    //     depends on an encoder reproducing what a CA's OCSP
+    //     infrastructure emitted.
     verifier
         .verify_signature(
             delegate.signature_algorithm().owned_to_ref(),
             issuer_spki,
-            &tbs_bytes,
+            element.tbs_der(),
             delegate.signature().raw_bytes(),
         )
         .map_err(|_| Error::OcspResponderCertSigInvalid)?;
@@ -557,6 +676,7 @@ fn validate_delegate_responder_cert<V: SignatureVerifier>(
 /// ref before any further mutation of either source.
 fn resolve_signing_key_for_response<'a, V: SignatureVerifier>(
     basic: &'a BasicOcspResponse,
+    certs: &'a [CertificateWithDer<Vec<u8>>],
     issuer_subject: &'a x509_cert::name::Name,
     issuer_spki: spki::SubjectPublicKeyInfoRef<'a>,
     issuer_spki_raw: &[u8],
@@ -570,13 +690,13 @@ fn resolve_signing_key_for_response<'a, V: SignatureVerifier>(
         return Ok(issuer_spki);
     }
 
-    // Delegated path: scan `basic.certs` for a cert whose identity matches
-    // ResponderId, then validate it as a CA Designated Responder.
-    let certs: &[Certificate] = match basic.certs.as_deref() {
-        Some(c) => c,
-        None => &[],
-    };
-    for delegate in certs {
+    // Delegated path: scan the embedded certificates for one whose
+    // identity matches ResponderId, then validate it as a CA Designated
+    // Responder. These are `embedded_responder_certs`' output, which is
+    // required to agree with `basic.certs` certificate for certificate,
+    // and additionally carries each one's own DER.
+    for element in certs {
+        let delegate = element.certificate();
         let d_subject = delegate.tbs_certificate().subject();
         let d_spki_raw = delegate
             .tbs_certificate()
@@ -593,7 +713,7 @@ fn resolve_signing_key_for_response<'a, V: SignatureVerifier>(
         // one signing key per response, and silently skipping a
         // candidate after partial validation would obscure attacks.
         validate_delegate_responder_cert(
-            delegate,
+            element,
             issuer_subject,
             issuer_spki,
             verifier,

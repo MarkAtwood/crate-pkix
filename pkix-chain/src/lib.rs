@@ -1666,8 +1666,8 @@ where
 ///   DN equality alone admits a DN-twin attack in cross-signed
 ///   topologies.
 #[allow(clippy::too_many_arguments)]
-pub fn verify_ocsp_responder<V, P, R, A>(
-    chain: &[Certificate],
+pub fn verify_ocsp_responder<V, P, R, A, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     issuer: &Certificate,
     profile: &P,
@@ -1681,6 +1681,7 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     if chain.is_empty() {
         return Err(Error::ocsp_delegation(OcspDelegationKind::EmptyChain));
@@ -1689,11 +1690,11 @@ where
     // RFC 6960 §4.2.2.2.1: if chain[0] carries id-pkix-ocsp-nocheck, the
     // responder cert itself MUST NOT be revocation-checked (otherwise a
     // recursive OCSP loop is required).
-    let bypass_revocation_on_leaf = has_ocsp_no_check(&chain[0]);
+    let bypass_revocation_on_leaf = has_ocsp_no_check(chain[0].certificate());
     let shim = NoCheckShim {
         inner: revocation,
         leaf_id: if bypass_revocation_on_leaf {
-            Some(LeafIdent::of(&chain[0]))
+            Some(LeafIdent::of(chain[0].certificate()))
         } else {
             None
         },
@@ -1932,12 +1933,14 @@ where
 ///
 /// If `issuer`'s SPKI uses an algorithm the supplied verifier does not
 /// cover, the binding check still surfaces as [`Error::OcspDelegation`].
-fn verify_responder_is_delegated_by<V: SignatureVerifier>(
-    responder: &Certificate,
+fn verify_responder_is_delegated_by<V: SignatureVerifier, C: PathCertificate>(
+    element: &C,
     issuer: &Certificate,
     verifier: &V,
 ) -> crate::Result<()> {
     use spki::der::referenced::OwnedToRef as _;
+
+    let responder = element.certificate();
 
     // 1. Cheap DN gate.
     if !pkix_path::names_match(
@@ -1948,12 +1951,23 @@ fn verify_responder_is_delegated_by<V: SignatureVerifier>(
     }
 
     // 2. Cryptographic binding: responder.signature must verify under
-    //    issuer.spki over responder.tbs_certificate (re-encoded by
-    //    `pkix_path::tbs_certificate_der`, which keeps validity times as
-    //    parsed). This is the spec-correct delegation check; DN equality
-    //    alone admits a DN-twin attack in cross-signed topologies.
-    let tbs_der = pkix_path::tbs_certificate_der(responder)
-        .map_err(|_| Error::ocsp_delegation(OcspDelegationKind::TbsReencodeFailed))?;
+    //    issuer.spki over responder's TBSCertificate. This is the
+    //    spec-correct delegation check; DN equality alone admits a
+    //    DN-twin attack in cross-signed topologies.
+    //
+    //    A retained element hands over the bytes that were signed; a
+    //    bare `Certificate` has none and they are rebuilt, which is
+    //    correct only while the encoder is byte-faithful. See
+    //    `pkix_path::tbs_der_slice`.
+    let rebuilt;
+    let tbs_der: &[u8] = match element.signed_tbs() {
+        Some(bytes) => bytes,
+        None => {
+            rebuilt = pkix_path::tbs_certificate_der(responder)
+                .map_err(|_| Error::ocsp_delegation(OcspDelegationKind::TbsReencodeFailed))?;
+            &rebuilt
+        }
+    };
     verifier
         .verify_signature(
             responder.signature_algorithm().owned_to_ref(),
@@ -1961,7 +1975,7 @@ fn verify_responder_is_delegated_by<V: SignatureVerifier>(
                 .tbs_certificate()
                 .subject_public_key_info()
                 .owned_to_ref(),
-            &tbs_der,
+            tbs_der,
             responder.signature().raw_bytes(),
         )
         .map_err(|_| Error::ocsp_delegation(OcspDelegationKind::SignatureNotVerified))?;
@@ -2275,21 +2289,36 @@ fn is_aia_recoverable(e: &pkix_path::Error) -> bool {
 }
 
 /// Does `child`'s signature verify under `issuer_spki`?
-fn signed_by<V: SignatureVerifier>(
-    child: &Certificate,
+///
+/// Takes the path element rather than the certificate so a retained one
+/// can hand over the bytes that were signed; a bare `Certificate` has
+/// none and falls back to rebuilding them. See
+/// [`pkix_path::tbs_der_slice`] for what the fallback assumes.
+fn signed_by<V: SignatureVerifier, C: PathCertificate>(
+    child: &C,
     issuer_spki: &spki::SubjectPublicKeyInfoOwned,
     verifier: &V,
 ) -> bool {
     use spki::der::referenced::OwnedToRef as _;
-    let Ok(tbs) = pkix_path::tbs_certificate_der(child) else {
-        return false;
+
+    let cert = child.certificate();
+    let rebuilt;
+    let tbs: &[u8] = match child.signed_tbs() {
+        Some(bytes) => bytes,
+        None => match pkix_path::tbs_certificate_der(cert) {
+            Ok(der) => {
+                rebuilt = der;
+                &rebuilt
+            }
+            Err(_) => return false,
+        },
     };
     verifier
         .verify_signature(
-            child.signature_algorithm().owned_to_ref(),
+            cert.signature_algorithm().owned_to_ref(),
             issuer_spki.owned_to_ref(),
-            &tbs,
-            child.signature().raw_bytes(),
+            tbs,
+            cert.signature().raw_bytes(),
         )
         .is_ok()
 }
@@ -2307,29 +2336,33 @@ fn signed_by<V: SignatureVerifier>(
 /// an orphan. Certs unreachable from the leaf (e.g. unrelated certs in a
 /// CMS bag, or junk added by an earlier fetch) are never asked for URIs.
 fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
-    leaf: &'p Certificate,
+    leaf: &'p C,
     pool: &'p pkix_path_builder::CertPool<C>,
     anchors: &[TrustAnchor],
     verifier: &V,
 ) -> Vec<&'p Certificate> {
-    let certs: Vec<&Certificate> = pool.iter().map(PathCertificate::certificate).collect();
+    // The elements, not their certificates: `signed_by` is called on
+    // every candidate link here, and flattening first would throw away
+    // the retained bytes it would otherwise use.
+    let certs: Vec<&C> = pool.iter().collect();
     let mut visited = vec![false; certs.len()];
-    let mut queue: Vec<&Certificate> = vec![leaf];
+    let mut queue: Vec<&C> = vec![leaf];
     let mut orphans = Vec::new();
     while let Some(cur) = queue.pop() {
-        let issuer = cur.tbs_certificate().issuer();
+        let issuer = cur.certificate().tbs_certificate().issuer();
         let anchored = anchors.iter().any(|a| {
             pkix_path::names_match(&a.subject, issuer)
                 && signed_by(cur, &a.subject_public_key_info, verifier)
         });
         let mut has_pool_issuer = false;
         for (idx, cand) in certs.iter().enumerate() {
-            if *cand == cur
-                || !pkix_path::names_match(cand.tbs_certificate().subject(), issuer)
-                || !pkix_path::cert_is_ca(cand).unwrap_or(false)
+            let cand_cert = cand.certificate();
+            if cand_cert == cur.certificate()
+                || !pkix_path::names_match(cand_cert.tbs_certificate().subject(), issuer)
+                || !pkix_path::cert_is_ca(cand_cert).unwrap_or(false)
                 || !signed_by(
                     cur,
-                    cand.tbs_certificate().subject_public_key_info(),
+                    cand_cert.tbs_certificate().subject_public_key_info(),
                     verifier,
                 )
             {
@@ -2342,7 +2375,9 @@ fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
             }
         }
         if !anchored && !has_pool_issuer {
-            orphans.push(cur);
+            // The caller only reads AIA extensions off these, so the
+            // parsed form is all it needs.
+            orphans.push(cur.certificate());
         }
     }
     orphans
