@@ -1826,6 +1826,11 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "27e67d991fb25e54",
         AnchorDefect::BasicConstraintsMissing,
     ),
+    (
+        "uefi-oem-pk",
+        "289418e1f5375587",
+        AnchorDefect::DuplicateExtension,
+    ),
     ("uefi-oem-pk", "28b5244aa3868cd0", AnchorDefect::NotCa),
     (
         "uefi-oem-pk",

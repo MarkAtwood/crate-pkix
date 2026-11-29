@@ -390,6 +390,24 @@ pub enum AnchorDefect {
     /// An extension's DER could not be parsed, so what it requires
     /// cannot be known.
     MalformedExtension,
+    /// The same extension OID appears more than once. RFC 5280 §4.2:
+    /// "A certificate MUST NOT include more than one instance of a
+    /// particular extension."
+    ///
+    /// Reported in preference to every other defect here, because the
+    /// extension list is what the rest of the profile check reads and a
+    /// duplicate makes those reads arbitrary: this crate takes the first
+    /// instance of an OID, another validator may take the last, and a
+    /// certificate with two `basicConstraints` or two `KeyUsage` values
+    /// then means different things to different implementations. A real
+    /// Lenovo UEFI Platform Key carries two critical `KeyUsage`
+    /// extensions whose values disagree, one permitting `keyCertSign`
+    /// and one permitting only `digitalSignature`.
+    ///
+    /// `validate_path` has always rejected such a certificate inside a
+    /// path, as [`Error::MalformedCertificate`]; this is the same rule
+    /// applied to the anchor.
+    DuplicateExtension,
     /// The anchor's `notAfter` is before the validation time.
     Expired,
     /// The anchor's `notBefore` is after the validation time.
@@ -669,6 +687,7 @@ impl core::fmt::Display for Error {
                         "an unhandled critical extension is present"
                     }
                     AnchorDefect::MalformedExtension => "an extension could not be parsed",
+                    AnchorDefect::DuplicateExtension => "the same extension appears more than once",
                     AnchorDefect::Expired => "the anchor has expired",
                     AnchorDefect::NotYetValid => "the anchor is not yet valid",
                 };
@@ -1030,6 +1049,14 @@ impl TrustAnchor {
     ///   certificate inside the path; the anchor is held to the same rule.
     /// * [`MalformedExtension`] -- an extension's DER could not be parsed,
     ///   so what it requires cannot be known.
+    /// * [`DuplicateExtension`] -- the same extension OID appears more than
+    ///   once, which §4.2 forbids. Reported in preference to the others,
+    ///   because every check above finds an extension by OID and reads the
+    ///   first match: on a certificate with two of something, those checks
+    ///   would be answering about whichever copy came first. `validate_path`
+    ///   has always refused such a certificate inside a path, as
+    ///   [`Error::MalformedCertificate`]; this is that rule applied to the
+    ///   anchor.
     ///
     /// [`Expired`] and [`NotYetValid`] are not produced here. They depend
     /// on the validation time, which this constructor is not given;
@@ -1061,6 +1088,7 @@ impl TrustAnchor {
     /// [`KeyCertSignMissing`]: AnchorDefect::KeyCertSignMissing
     /// [`UnhandledCriticalExtension`]: AnchorDefect::UnhandledCriticalExtension
     /// [`MalformedExtension`]: AnchorDefect::MalformedExtension
+    /// [`DuplicateExtension`]: AnchorDefect::DuplicateExtension
     /// [`Expired`]: AnchorDefect::Expired
     /// [`NotYetValid`]: AnchorDefect::NotYetValid
     /// [`validity_unix`]: Self::validity_unix
@@ -1135,6 +1163,17 @@ fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
     use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};
 
     let reject = |d: AnchorDefect| Err(Error::TrustAnchorRejected { defect: d });
+
+    // First, before anything reads the extension list. RFC 5280 §4.2
+    // forbids a repeated extension, and every check below finds an
+    // extension by OID and takes the first match -- so on a certificate
+    // with two of something, the rest of this function would be
+    // answering about whichever copy happens to come first. Order the
+    // checks the other way and a duplicate could be reported as a
+    // verdict on one of its copies instead.
+    if has_duplicate_extensions(cert) {
+        return reject(AnchorDefect::DuplicateExtension);
+    }
 
     // An unhandled critical extension is refused for the anchor on the
     // same grounds as §6.1.4 refuses one inside the path: an extension
@@ -2231,19 +2270,29 @@ const HANDLED_CRITICAL_OIDS: &[der::asn1::ObjectIdentifier] = &[
 /// Sorts a copy of the OIDs, so the cost is O(e log e) in the extension
 /// count `e` rather than quadratic.
 fn check_duplicate_extensions(cert: &Certificate, index: usize) -> Result<()> {
+    if has_duplicate_extensions(cert) {
+        return Err(Error::MalformedCertificate { index });
+    }
+    Ok(())
+}
+
+/// Whether any extension OID appears more than once.
+///
+/// Shared with [`check_anchor_profile`], which reports the same fact as
+/// [`AnchorDefect::DuplicateExtension`] because a trust anchor has no chain
+/// index to name. The rule and its reasoning are one; only the error shape
+/// differs.
+fn has_duplicate_extensions(cert: &Certificate) -> bool {
     let exts = cert
         .tbs_certificate()
         .extensions()
         .map_or(&[][..], |v| v.as_slice());
     if exts.len() < 2 {
-        return Ok(());
+        return false;
     }
     let mut oids: Vec<der::asn1::ObjectIdentifier> = exts.iter().map(|e| e.extn_id).collect();
     oids.sort_unstable();
-    if oids.windows(2).any(|w| w[0] == w[1]) {
-        return Err(Error::MalformedCertificate { index });
-    }
-    Ok(())
+    oids.windows(2).any(|w| w[0] == w[1])
 }
 
 /// RFC 5280 §6.1.3(a)(3): reject any critical extension not in the handled set.
