@@ -20,8 +20,8 @@
 #![cfg(feature = "dane")]
 
 use pkix_chain::{
-    verify_tls_server, verify_tls_server_dane, DaneConfig, DaneFailurePolicy, DefaultVerifier,
-    Error, NoAiaFetcher, NoRevocation, TlsAuthorization,
+    verify_tls_server, verify_tls_server_dane, CertificateWithDer, DaneConfig, DaneFailurePolicy,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TlsAuthorization,
 };
 use pkix_dane::{
     DaneError, DnssecStatus, TlsaMatchingType, TlsaRecord, TlsaResponse, TlsaSelector, TlsaUsage,
@@ -47,18 +47,27 @@ fn load(der: &[u8]) -> Certificate {
 /// The chain as a TLS peer would present it: leaf first, with the received
 /// bytes alongside the parsed values.
 struct Presented {
-    chain: Vec<Certificate>,
-    der: Vec<&'static [u8]>,
+    /// Each element carries the certificate it was decoded from, which is
+    /// what DANE matching needs. This used to be two fields, a parsed
+    /// chain beside a parallel `Vec<&[u8]>`; keeping them aligned was the
+    /// harness's problem as much as the caller's.
+    chain: Vec<CertificateWithDer<Vec<u8>>>,
     anchors: Vec<TrustAnchor>,
 }
 
 fn presented() -> Presented {
     Presented {
-        chain: vec![load(VALID_EE_DER), load(GOOD_CA_DER)],
-        der: vec![VALID_EE_DER, GOOD_CA_DER],
+        chain: vec![held(VALID_EE_DER), held(GOOD_CA_DER)],
         anchors: vec![TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
             .expect("fixture CA is a usable trust anchor")],
     }
+}
+
+/// An owning container, because the fall-through to `verify_tls_server`
+/// may reassemble the chain from fetched bytes. See
+/// `pkix_path::DecodeCertificate`.
+fn held(der: &[u8]) -> CertificateWithDer<Vec<u8>> {
+    CertificateWithDer::from_der(der.to_vec()).expect("fixture should parse")
 }
 
 /// A `Full`/`Cert` record over `der`, so the association data is the
@@ -94,7 +103,7 @@ fn run(
     policy: DaneFailurePolicy,
 ) -> Result<TlsAuthorization, Error> {
     let dane = match response {
-        Some(response) => DaneConfig::new(response, &p.der).with_policy(policy),
+        Some(response) => DaneConfig::new(response).with_policy(policy),
         None => DaneConfig::disabled().with_policy(policy),
     };
     verify_tls_server_dane(
@@ -365,28 +374,28 @@ fn unevaluable_records_fall_through_opportunistically() {
     );
 }
 
-/// A misaligned `chain_der` is a caller error and is reported as one, rather
-/// than silently matching against fewer certificates than the chain holds.
+/// The certificate bytes DANE matches against are the element's own.
+///
+/// This replaces a test that fed a one-entry `chain_der` to a
+/// two-certificate chain and asserted the mismatch was reported. There is
+/// no second input any more, so that state cannot be built: the bytes and
+/// the parse come from one `CertificateWithDer`, and
+/// `verify_tls_server_dane` asks for `RetainedCertificate` rather than
+/// hoping the caller passed something aligned.
+///
+/// What is left to check is that the bytes actually reaching TLSA matching
+/// are the received ones. A `Full`/`Cert` record over the leaf's own DER
+/// matches under DANE-EE, which it could only do if the octets compared
+/// were the ones the record was built from.
 #[test]
-fn a_misaligned_chain_der_is_rejected() {
+fn tlsa_matching_uses_the_elements_own_octets() {
     let p = presented();
-    let response = secure(vec![full_record(TlsaUsage::DaneEe, VALID_EE_DER)]);
-    // One entry for a two-certificate chain.
-    let dane = DaneConfig::new(&response, &[VALID_EE_DER]);
-    let result = verify_tls_server_dane(
-        &p.chain,
-        &p.anchors,
-        &ServerName::dns_name("anything.example").expect("valid dns name"),
-        &BasicTlsProfile,
-        PKITS_NOW,
-        &DefaultVerifier,
-        &NoRevocation,
-        &NoAiaFetcher,
-        &dane,
-    );
+    let leaf_der = p.chain[0].der().to_vec();
+    let response = secure(vec![full_record(TlsaUsage::DaneEe, &leaf_der)]);
+    let result = run(&p, Some(&response), DaneFailurePolicy::Strict);
     assert!(
-        matches!(result, Err(Error::Dane(DaneError::ResolutionFailed(_)))),
-        "a misaligned chain_der should be reported, got {result:?}"
+        matches!(result, Ok(TlsAuthorization::DaneEndEntity { .. })),
+        "a Full/Cert record over the leaf's own octets must match, got {result:?}"
     );
 }
 
@@ -407,7 +416,7 @@ fn a_pkix_only_authorization_reports_its_path_and_no_dane() {
     const FLAT_ROOT_DER: &[u8] = include_bytes!("fixtures/root.der");
     const FLAT_LEAF_DER: &[u8] = include_bytes!("fixtures/leaf-san-www-example.der");
 
-    let chain = [load(FLAT_LEAF_DER)];
+    let chain = [held(FLAT_LEAF_DER)];
     let anchors = [
         TrustAnchor::from_cert(load(FLAT_ROOT_DER)).expect("fixture CA is a usable trust anchor")
     ];

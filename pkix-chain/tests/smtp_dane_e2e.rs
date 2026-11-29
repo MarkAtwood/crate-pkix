@@ -22,14 +22,13 @@
 #![cfg(feature = "dane")]
 
 use pkix_chain::{
-    verify_smtp_server_dane, DefaultVerifier, NoAiaFetcher, NoRevocation, SmtpDaneFailure,
-    SmtpDaneVerdict,
+    verify_smtp_server_dane, CertificateWithDer, DefaultVerifier, NoAiaFetcher, NoRevocation,
+    SmtpDaneFailure, SmtpDaneVerdict,
 };
 use pkix_dane::record::{TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage};
 use pkix_dane::smtp_lookup::{DeliveryTarget, MxAnswer, MxResolution, MxStep, SmtpDaneConfig};
 use pkix_dane::DnssecStatus;
 use pkix_profiles::BasicSmtpMtaProfile;
-use x509_cert::Certificate;
 
 const PKITS_NOW: u64 = 1_577_836_800;
 
@@ -38,11 +37,6 @@ const TRUST_ANCHOR_DER: &[u8] =
 const GOOD_CA_DER: &[u8] = include_bytes!("../../pkix-path/tests/pkits/certs/GoodCACert.crt");
 const VALID_EE_DER: &[u8] =
     include_bytes!("../../pkix-path/tests/pkits/certs/ValidCertificatePathTest1EE.crt");
-
-fn load(der: &[u8]) -> Certificate {
-    use x509_cert::der::Decode as _;
-    Certificate::from_der(der).expect("parse cert")
-}
 
 /// A `Full` / `Cert` record whose association data is `der`.
 fn full_cert_record(usage: TlsaUsage, der: &[u8]) -> TlsaRecord {
@@ -72,15 +66,19 @@ fn target_for(host: &str, records: Vec<TlsaRecord>) -> DeliveryTarget {
     }
 }
 
-fn verify(
-    target: &DeliveryTarget,
-    chain: &[Certificate],
-    chain_der: &[&[u8]],
-) -> Result<SmtpDaneVerdict, pkix_chain::Error> {
+/// The chain is given as the DER the server would have sent, because that
+/// is now the only input: each element carries its own octets, so there is
+/// no parsed chain to keep aligned with a parallel byte slice.
+fn chain_of(ders: &[&[u8]]) -> Vec<CertificateWithDer<Vec<u8>>> {
+    ders.iter()
+        .map(|d| CertificateWithDer::from_der(d.to_vec()).expect("fixture should parse"))
+        .collect()
+}
+
+fn verify(target: &DeliveryTarget, ders: &[&[u8]]) -> Result<SmtpDaneVerdict, pkix_chain::Error> {
     verify_smtp_server_dane(
         target,
-        chain,
-        chain_der,
+        &chain_of(ders),
         &BasicSmtpMtaProfile,
         PKITS_NOW,
         &DefaultVerifier,
@@ -101,13 +99,12 @@ fn verify(
 /// evidence the check was genuinely skipped.
 #[test]
 fn dane_ee_authenticates_without_a_name_check() {
-    let leaf = load(VALID_EE_DER);
     let target = target_for(
         "mail.example",
         vec![full_cert_record(TlsaUsage::DaneEe, VALID_EE_DER)],
     );
 
-    let verdict = verify(&target, &[leaf], &[VALID_EE_DER]).expect("well-formed call");
+    let verdict = verify(&target, &[VALID_EE_DER]).expect("well-formed call");
     match verdict {
         SmtpDaneVerdict::Authenticated {
             usage,
@@ -124,9 +121,7 @@ fn dane_ee_authenticates_without_a_name_check() {
         }
         other => panic!("expected Authenticated, got {other:?}"),
     }
-    assert!(verdict_permits(
-        &verify(&target, &[load(VALID_EE_DER)], &[VALID_EE_DER]).unwrap()
-    ));
+    assert!(verdict_permits(&verify(&target, &[VALID_EE_DER]).unwrap()));
 }
 
 fn verdict_permits(v: &SmtpDaneVerdict) -> bool {
@@ -145,15 +140,14 @@ fn verdict_permits(v: &SmtpDaneVerdict) -> bool {
 /// the MTA can act on it.
 #[test]
 fn a_non_matching_record_is_a_verdict_not_an_error() {
-    let leaf = load(VALID_EE_DER);
     // The record names a different certificate.
     let target = target_for(
         "mail.example",
         vec![full_cert_record(TlsaUsage::DaneEe, GOOD_CA_DER)],
     );
 
-    let verdict = verify(&target, &[leaf], &[VALID_EE_DER])
-        .expect("a mismatch is a verdict, not a malformed call");
+    let verdict =
+        verify(&target, &[VALID_EE_DER]).expect("a mismatch is a verdict, not a malformed call");
 
     match &verdict {
         SmtpDaneVerdict::Failed(SmtpDaneFailure::NoRecordMatched(_)) => {}
@@ -170,10 +164,9 @@ fn a_non_matching_record_is_a_verdict_not_an_error() {
 /// log claim an authenticated channel for an ordinary cleartext delivery.
 #[test]
 fn not_applicable_permits_delivery_but_is_not_authenticated() {
-    let leaf = load(VALID_EE_DER);
     let target = target_for("mail.example", vec![]);
 
-    let verdict = verify(&target, &[leaf], &[VALID_EE_DER]).expect("well-formed call");
+    let verdict = verify(&target, &[VALID_EE_DER]).expect("well-formed call");
     assert!(matches!(verdict, SmtpDaneVerdict::NotApplicable));
     assert!(
         verdict.rfc7672_permits_delivery(),
@@ -197,15 +190,12 @@ fn not_applicable_permits_delivery_but_is_not_authenticated() {
 /// the wrong host, which is a different fix from a stale TLSA record.
 #[test]
 fn dane_ta_reports_a_name_check_failure_distinctly() {
-    let leaf = load(VALID_EE_DER);
-    let ca = load(GOOD_CA_DER);
     let target = target_for(
         "mail.example",
         vec![full_cert_record(TlsaUsage::DaneTa, GOOD_CA_DER)],
     );
 
-    let verdict =
-        verify(&target, &[leaf, ca], &[VALID_EE_DER, GOOD_CA_DER]).expect("well-formed call");
+    let verdict = verify(&target, &[VALID_EE_DER, GOOD_CA_DER]).expect("well-formed call");
 
     match &verdict {
         SmtpDaneVerdict::Failed(SmtpDaneFailure::NameCheckFailed(_)) => {}
@@ -227,11 +217,9 @@ fn dane_ta_reports_a_name_check_failure_distinctly() {
 /// exist, and this profile declines to use them.
 #[test]
 fn only_pkix_usages_is_reported_as_a_failure() {
-    let leaf = load(VALID_EE_DER);
     for usage in [TlsaUsage::PkixTa, TlsaUsage::PkixEe] {
         let target = target_for("mail.example", vec![full_cert_record(usage, VALID_EE_DER)]);
-        let verdict = verify(&target, std::slice::from_ref(&leaf), &[VALID_EE_DER])
-            .expect("well-formed call");
+        let verdict = verify(&target, &[VALID_EE_DER]).expect("well-formed call");
         match &verdict {
             SmtpDaneVerdict::Failed(SmtpDaneFailure::OnlyPkixUsages) => {}
             other => panic!(
@@ -246,8 +234,6 @@ fn only_pkix_usages_is_reported_as_a_failure() {
 /// succeed: both usages are tried before any verdict is reached.
 #[test]
 fn a_failing_usage_3_record_does_not_mask_a_usable_usage_2_record() {
-    let leaf = load(VALID_EE_DER);
-    let ca = load(GOOD_CA_DER);
     let target = target_for(
         "mail.example",
         vec![
@@ -258,8 +244,7 @@ fn a_failing_usage_3_record_does_not_mask_a_usable_usage_2_record() {
         ],
     );
 
-    let verdict =
-        verify(&target, &[leaf, ca], &[VALID_EE_DER, GOOD_CA_DER]).expect("well-formed call");
+    let verdict = verify(&target, &[VALID_EE_DER, GOOD_CA_DER]).expect("well-formed call");
 
     // The name check still fails on PKITS certificates, but the verdict must
     // be the DANE-TA one — proving usage 2 was reached rather than the usage-3
@@ -282,23 +267,31 @@ fn an_empty_chain_is_an_error() {
         "mail.example",
         vec![full_cert_record(TlsaUsage::DaneEe, VALID_EE_DER)],
     );
-    assert!(verify(&target, &[], &[]).is_err());
+    assert!(verify(&target, &[]).is_err());
 }
 
-/// Index-misaligned inputs are a caller bug: matching digests the received
-/// octets, so pairing a certificate with the wrong bytes would silently
-/// compare the wrong things.
+/// Matching digests the octets the element carries.
+///
+/// This replaces a test that handed two certificates and one DER entry to
+/// the old parallel-slice signature and asserted the mismatch was caught.
+/// There is one input now, so that call cannot be written:
+/// `verify_smtp_server_dane` asks for `RetainedCertificate`, and the bytes
+/// and the parse come from the same element.
+///
+/// What remains worth asserting is that the octets reaching TLSA matching
+/// are the received ones. A `Full`/`Cert` record built from the leaf's own
+/// DER authenticates under DANE-EE, which it could only do if the bytes
+/// compared were the bytes the record was built from.
 #[test]
-fn a_misaligned_chain_der_is_an_error() {
-    let leaf = load(VALID_EE_DER);
-    let ca = load(GOOD_CA_DER);
+fn matching_uses_the_octets_the_element_carries() {
     let target = target_for(
         "mail.example",
         vec![full_cert_record(TlsaUsage::DaneEe, VALID_EE_DER)],
     );
+    let verdict = verify(&target, &[VALID_EE_DER, GOOD_CA_DER]).expect("well-formed call");
     assert!(
-        verify(&target, &[leaf, ca], &[VALID_EE_DER]).is_err(),
-        "two certificates and one DER entry must not be accepted"
+        matches!(verdict, SmtpDaneVerdict::Authenticated { .. }),
+        "a Full/Cert record over the leaf's own octets must authenticate, got {verdict:?}"
     );
 }
 
@@ -320,14 +313,12 @@ const FIXTURE_NOW: u64 = 1_800_000_000; // 2027-01-15
 
 fn verify_at(
     target: &DeliveryTarget,
-    chain: &[Certificate],
-    chain_der: &[&[u8]],
+    ders: &[&[u8]],
     now_unix: u64,
 ) -> Result<SmtpDaneVerdict, pkix_chain::Error> {
     verify_smtp_server_dane(
         target,
-        chain,
-        chain_der,
+        &chain_of(ders),
         &BasicSmtpMtaProfile,
         now_unix,
         &DefaultVerifier,
@@ -344,20 +335,13 @@ fn verify_at(
 /// would pass all of them.
 #[test]
 fn dane_ta_authenticates_a_chain_whose_leaf_matches_the_identity() {
-    let leaf = load(DANE_LEAF_DER);
-    let ca = load(DANE_CA_DER);
     let target = target_for(
         DANE_LEAF_NAME,
         vec![full_cert_record(TlsaUsage::DaneTa, DANE_CA_DER)],
     );
 
-    let verdict = verify_at(
-        &target,
-        &[leaf, ca],
-        &[DANE_LEAF_DER, DANE_CA_DER],
-        FIXTURE_NOW,
-    )
-    .expect("well-formed call");
+    let verdict =
+        verify_at(&target, &[DANE_LEAF_DER, DANE_CA_DER], FIXTURE_NOW).expect("well-formed call");
 
     match verdict {
         SmtpDaneVerdict::Authenticated {
@@ -386,20 +370,13 @@ fn dane_ta_authenticates_a_chain_whose_leaf_matches_the_identity() {
 /// that changed is the host discovery was for.
 #[test]
 fn dane_ta_rejects_the_same_chain_under_a_different_identity() {
-    let leaf = load(DANE_LEAF_DER);
-    let ca = load(DANE_CA_DER);
     let target = target_for(
         "someone-else.example.com",
         vec![full_cert_record(TlsaUsage::DaneTa, DANE_CA_DER)],
     );
 
-    let verdict = verify_at(
-        &target,
-        &[leaf, ca],
-        &[DANE_LEAF_DER, DANE_CA_DER],
-        FIXTURE_NOW,
-    )
-    .expect("well-formed call");
+    let verdict =
+        verify_at(&target, &[DANE_LEAF_DER, DANE_CA_DER], FIXTURE_NOW).expect("well-formed call");
 
     match &verdict {
         SmtpDaneVerdict::Failed(SmtpDaneFailure::NameCheckFailed(_)) => {}
@@ -421,20 +398,13 @@ fn dane_ta_rejects_the_same_chain_under_a_different_identity() {
 /// the anchor your TLSA record names" rather than "nothing matched".
 #[test]
 fn dane_ta_with_an_unrelated_anchor_fails_path_building() {
-    let leaf = load(DANE_LEAF_DER);
-    let ca = load(DANE_CA_DER);
     let target = target_for(
         DANE_LEAF_NAME,
         vec![full_cert_record(TlsaUsage::DaneTa, TRUST_ANCHOR_DER)],
     );
 
-    let verdict = verify_at(
-        &target,
-        &[leaf, ca],
-        &[DANE_LEAF_DER, DANE_CA_DER],
-        FIXTURE_NOW,
-    )
-    .expect("well-formed call");
+    let verdict =
+        verify_at(&target, &[DANE_LEAF_DER, DANE_CA_DER], FIXTURE_NOW).expect("well-formed call");
 
     match &verdict {
         SmtpDaneVerdict::Failed(SmtpDaneFailure::PathValidationFailed(_)) => {}
@@ -473,9 +443,6 @@ const CN_IN_SUBTREE_LEAF_DER: &[u8] =
 /// Only this function holds both, so the refusal lives here.
 #[test]
 fn dane_ta_refuses_a_constrained_path_when_the_leaf_has_no_dns_id() {
-    let leaf = load(CN_ONLY_LEAF_DER);
-    let ca = load(CONSTRAINED_CA_DER);
-
     // The reference identity is the CN, so without the refusal this call
     // would report Authenticated: the CN matches, and the constraint was
     // never applied to it.
@@ -486,7 +453,6 @@ fn dane_ta_refuses_a_constrained_path_when_the_leaf_has_no_dns_id() {
 
     let verdict = verify_at(
         &target,
-        &[leaf, ca],
         &[CN_ONLY_LEAF_DER, CONSTRAINED_CA_DER],
         FIXTURE_NOW,
     )
@@ -519,8 +485,6 @@ fn dane_ta_refuses_a_constrained_path_when_the_leaf_has_no_dns_id() {
 /// allow.
 #[test]
 fn the_refusal_does_not_depend_on_which_name_the_cn_carries() {
-    let leaf = load(CN_ONLY_LEAF_DER);
-    let ca = load(CONSTRAINED_CA_DER);
     let target = target_for(
         "good.example",
         vec![full_cert_record(TlsaUsage::DaneTa, CONSTRAINED_CA_DER)],
@@ -528,7 +492,6 @@ fn the_refusal_does_not_depend_on_which_name_the_cn_carries() {
 
     let verdict = verify_at(
         &target,
-        &[leaf, ca],
         &[CN_ONLY_LEAF_DER, CONSTRAINED_CA_DER],
         FIXTURE_NOW,
     )
@@ -564,8 +527,6 @@ fn the_refusal_does_not_depend_on_which_name_the_cn_carries() {
 /// path validation.
 #[test]
 fn the_composition_refusal_fires_when_the_path_itself_is_valid() {
-    let leaf = load(CN_IN_SUBTREE_LEAF_DER);
-    let ca = load(CONSTRAINED_CA_DER);
     let target = target_for(
         "mx.good.example",
         vec![full_cert_record(TlsaUsage::DaneTa, CONSTRAINED_CA_DER)],
@@ -573,7 +534,6 @@ fn the_composition_refusal_fires_when_the_path_itself_is_valid() {
 
     let verdict = verify_at(
         &target,
-        &[leaf, ca],
         &[CN_IN_SUBTREE_LEAF_DER, CONSTRAINED_CA_DER],
         FIXTURE_NOW,
     )

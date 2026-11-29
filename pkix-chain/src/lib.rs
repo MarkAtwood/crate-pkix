@@ -177,8 +177,8 @@ pub use pkix_aia::{AiaError, AiaFetcher, NoAiaFetcher};
 pub use pkix_identity::{IdentityError, MailboxName, ServerName};
 pub use pkix_path::{
     CertificateWithDer, DecodeCertificate, DefaultVerifier, Error as PathError, PathCertificate,
-    Profile, SignatureVerifier, TrustAnchor, ValidatedPath, ValidationPolicy, VerificationError,
-    VerificationErrorKind,
+    Profile, RetainedCertificate, SignatureVerifier, TrustAnchor, ValidatedPath, ValidationPolicy,
+    VerificationError, VerificationErrorKind,
 };
 pub use pkix_path_builder::{CertPool, Error as PathBuildError};
 #[cfg(feature = "crl")]

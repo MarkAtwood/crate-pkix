@@ -60,7 +60,9 @@ use crate::Error;
 use pkix_dane::smtp::{verify_smtp_name, SmtpNameCheck, SmtpNameError};
 use pkix_dane::smtp_lookup::DeliveryTarget;
 use pkix_dane::{DaneError, PresentedCert, TlsaRecord, TlsaUsage};
-use pkix_path::{DecodeCertificate, PathCertificate, SignatureVerifier, ValidatedPath};
+use pkix_path::{
+    DecodeCertificate, PathCertificate, RetainedCertificate, SignatureVerifier, ValidatedPath,
+};
 
 use pkix_aia::AiaFetcher;
 use pkix_profiles::Profile;
@@ -249,10 +251,12 @@ fn has_dns_id(cert: &Certificate) -> bool {
 
 /// Verify an SMTP server against the TLSA records discovery found for it.
 ///
-/// `target` comes from [`pkix_dane::smtp_lookup`]. `chain` is what the server
-/// presented, leaf first, and `chain_der` the same certificates as received —
-/// **not** re-encoded, since RFC 6698 §2.1.2 matching digests the octets on
-/// the wire and a round trip through a DER encoder can change them.
+/// `target` comes from [`pkix_dane::smtp_lookup`]. `chain` is what the
+/// server presented, leaf first, each element carrying the certificate it
+/// was decoded from — RFC 6698 §2.1.2 matching digests the octets on the
+/// wire, and a round trip through a DER encoder can change them, so
+/// [`pkix_path::RetainedCertificate`] is required rather than preferred.
+/// Wrap what the server sent in [`pkix_path::CertificateWithDer`].
 ///
 /// # Use `BasicSmtpMtaProfile`, not a TLS profile
 ///
@@ -298,28 +302,18 @@ fn has_dns_id(cert: &Certificate) -> bool {
 ///
 /// # Errors
 ///
-/// Only for inputs this function cannot interpret: `chain` and `chain_der`
-/// disagreeing in length, or an empty chain. A server that presented nothing
-/// usable is an error rather than a verdict because no DANE conclusion can be
-/// drawn about a chain that was never received.
-// Eight parameters, one over the threshold. Kept because this function
-// deliberately mirrors `verify_tls_server_dane`'s shape — a caller moving
-// between the HTTPS and SMTP entry points should not have to learn a
-// different calling convention — and bundling them into a config struct here
-// while the sibling takes them positionally would make the pair harder to
-// read, not easier.
-//
-// `expect` rather than `allow`, per PKIX-g3ra: if the parameter list ever
-// shrinks below the threshold this becomes a warning instead of silently
-// outliving its reason.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors verify_tls_server_dane's parameter list deliberately"
-)]
+/// Only for an input this function cannot interpret: an empty chain. A
+/// server that presented nothing usable is an error rather than a verdict
+/// because no DANE conclusion can be drawn about a chain that was never
+/// received.
+// Seven parameters, which is within the threshold now that the chain
+// carries its own octets instead of taking a parallel `chain_der`
+// alongside. This carried an `expect(clippy::too_many_arguments)` until
+// then, written as `expect` rather than `allow` per PKIX-g3ra precisely so
+// that it would complain when it stopped being needed. It did.
 pub fn verify_smtp_server_dane<V, P, R, A, C>(
     target: &DeliveryTarget,
     chain: &[C],
-    chain_der: &[&[u8]],
     profile: &P,
     now_unix: u64,
     verifier: &V,
@@ -331,31 +325,23 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
-    C: PathCertificate + DecodeCertificate + Clone,
+    C: RetainedCertificate + DecodeCertificate + Clone,
 {
     if chain.is_empty() {
         return Err(Error::Dane(DaneError::ResolutionFailed(
             "empty certificate chain".into(),
         )));
     }
-    if chain.len() != chain_der.len() {
-        return Err(Error::Dane(DaneError::ResolutionFailed(format!(
-            "chain_der has {} entries for a {}-certificate chain; they must \
-                 be index-aligned",
-            chain_der.len(),
-            chain.len()
-        ))));
-    }
 
     let Some(response) = target.tlsa_response() else {
         return Ok(SmtpDaneVerdict::NotApplicable);
     };
 
+    // Both halves come from the same element, so the correspondence
+    // `PresentedCert` asks its caller to keep is kept by construction.
     let presented: Vec<PresentedCert<'_>> = chain
         .iter()
-        .map(PathCertificate::certificate)
-        .zip(chain_der.iter())
-        .map(|(parsed, der)| PresentedCert::new(der, parsed))
+        .map(|c| PresentedCert::new(c.der(), c.certificate()))
         .collect();
     let leaf = &presented[0];
 

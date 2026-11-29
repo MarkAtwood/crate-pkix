@@ -4802,6 +4802,22 @@ pub trait PathCertificate {
     /// The certificate itself.
     fn certificate(&self) -> &Certificate;
 
+    /// The certificate's own DER, when the element kept it.
+    ///
+    /// `None` means it did not. This is the one thing an implementation
+    /// has to decide; [`signed_tbs`](PathCertificate::signed_tbs) is
+    /// derived from it by default, so the two cannot disagree.
+    ///
+    /// What is returned must be the bytes the certificate was decoded
+    /// from, not a re-encoding of it. Anything that hashes a certificate
+    /// -- DANE's TLSA matching, a certificate fingerprint, a pinned
+    /// SPKI -- is comparing against octets someone else produced, and a
+    /// re-encoding is a different certificate as far as those comparisons
+    /// are concerned.
+    fn certificate_der(&self) -> Option<&[u8]> {
+        None
+    }
+
     /// The exact `TBSCertificate` bytes the issuer signed, when they are
     /// available.
     ///
@@ -4813,8 +4829,14 @@ pub trait PathCertificate {
     /// An implementation that returns `Some` must return the bytes from the
     /// certificate's own encoding. Returning anything else makes the
     /// signature check verify the wrong message.
+    ///
+    /// The default locates them inside
+    /// [`certificate_der`](PathCertificate::certificate_der), which is
+    /// correct for anything that kept its bytes and costs two header
+    /// reads per call. An implementation holding the offsets already
+    /// should override it and hand them over.
     fn signed_tbs(&self) -> Option<&[u8]> {
-        None
+        tbs_der_slice(self.certificate_der()?).ok()
     }
 }
 
@@ -4829,7 +4851,12 @@ impl<T: AsRef<[u8]>> PathCertificate for CertificateWithDer<T> {
         &self.cert
     }
 
+    fn certificate_der(&self) -> Option<&[u8]> {
+        Some(self.der())
+    }
+
     fn signed_tbs(&self) -> Option<&[u8]> {
+        // Overridden: the offsets were established once in `from_der`.
         Some(self.tbs_der())
     }
 }
@@ -4839,8 +4866,46 @@ impl<C: PathCertificate> PathCertificate for &C {
         (*self).certificate()
     }
 
+    fn certificate_der(&self) -> Option<&[u8]> {
+        (*self).certificate_der()
+    }
+
     fn signed_tbs(&self) -> Option<&[u8]> {
         (*self).signed_tbs()
+    }
+}
+
+/// A path element that definitely kept the certificate's own DER.
+///
+/// [`PathCertificate::certificate_der`] returns an `Option` because a bare
+/// [`Certificate`] has nothing to return. This is the half of it that
+/// cannot be `None`, for callers that *require* the received octets rather
+/// than merely preferring them.
+///
+/// DANE is the case this exists for. TLSA matching compares a hash of the
+/// certificate against one a domain operator published from their own
+/// certificate file, so a DANE verifier without the received bytes cannot
+/// do its job at all -- and re-deriving them from the parse is not a
+/// degraded answer but a wrong one, for the same reason
+/// [`tbs_der_slice`] exists. Asking for the bytes in the bound says that
+/// once, in the signature, instead of as a runtime check every caller has
+/// to be told about.
+pub trait RetainedCertificate: PathCertificate {
+    /// The certificate as it was received, octet for octet.
+    ///
+    /// Must equal what [`PathCertificate::certificate_der`] returns.
+    fn der(&self) -> &[u8];
+}
+
+impl<T: AsRef<[u8]>> RetainedCertificate for CertificateWithDer<T> {
+    fn der(&self) -> &[u8] {
+        self.der.as_ref()
+    }
+}
+
+impl<C: RetainedCertificate> RetainedCertificate for &C {
+    fn der(&self) -> &[u8] {
+        (*self).der()
     }
 }
 

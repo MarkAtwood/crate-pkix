@@ -33,7 +33,7 @@
 
 use pkix_dane::{DaneError, DnssecStatus, PresentedCert, TlsaRecord, TlsaResponse, TlsaUsage};
 use pkix_identity::ServerName;
-use pkix_path::{DecodeCertificate, PathCertificate};
+use pkix_path::{DecodeCertificate, RetainedCertificate};
 use pkix_path::{TrustAnchor, ValidatedPath};
 
 use crate::{Error, Result};
@@ -76,16 +76,21 @@ pub enum DaneFailurePolicy {
 
 /// DANE inputs for [`verify_tls_server_dane`].
 ///
-/// # The certificate bytes must be the ones the peer sent
+/// # Where the certificate bytes come from
 ///
-/// [`chain_der`](Self::chain_der) is index-aligned with the `chain` passed to
-/// the verify function and must hold each certificate **exactly as received**.
-/// TLSA matching compares against octets a domain operator hashed from their
-/// certificate file, and `x509-cert` 0.3 normalizes a pre-2050
+/// TLSA matching compares against octets a domain operator hashed from
+/// their own certificate file, and `x509-cert` 0.3 normalizes a pre-2050
 /// `GeneralizedTime` validity date to `UTCTime` when it re-encodes — so
-/// re-deriving the bytes from the parsed `chain` would silently fail to match
-/// a correctly-published record for such a certificate. A TLS client has the
-/// wire bytes already; pass those.
+/// re-deriving the bytes from a parsed certificate would silently fail to
+/// match a correctly-published record for such a certificate.
+///
+/// This used to be a `chain_der` field here, index-aligned with the chain
+/// and checked at run time. The bytes now travel with the certificate:
+/// [`verify_tls_server_dane`] takes a chain of
+/// [`pkix_path::RetainedCertificate`], each element carrying the
+/// certificate it was decoded from, so there is no second input to keep
+/// aligned and no alignment to get wrong. A TLS client has the wire bytes
+/// already — wrap them in [`pkix_path::CertificateWithDer`].
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct DaneConfig<'a> {
@@ -100,21 +105,15 @@ pub struct DaneConfig<'a> {
 
     /// What to do when DANE could not give an answer.
     pub policy: DaneFailurePolicy,
-
-    /// The presented chain as received, index-aligned with `chain`.
-    ///
-    /// See the [type documentation](Self#the-certificate-bytes-must-be-the-ones-the-peer-sent).
-    pub chain_der: &'a [&'a [u8]],
 }
 
 impl<'a> DaneConfig<'a> {
     /// DANE inputs with the default [`Opportunistic`](DaneFailurePolicy::Opportunistic) policy.
     #[must_use]
-    pub const fn new(response: &'a TlsaResponse, chain_der: &'a [&'a [u8]]) -> Self {
+    pub const fn new(response: &'a TlsaResponse) -> Self {
         Self {
             response: Some(response),
             policy: DaneFailurePolicy::Opportunistic,
-            chain_der,
         }
     }
 
@@ -128,7 +127,6 @@ impl<'a> DaneConfig<'a> {
         Self {
             response: None,
             policy: DaneFailurePolicy::Opportunistic,
-            chain_der: &[],
         }
     }
 
@@ -342,7 +340,7 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
-    C: PathCertificate + DecodeCertificate + Clone,
+    C: RetainedCertificate + DecodeCertificate + Clone,
 {
     match applicability(dane.response, dane.policy) {
         DaneApplicability::Refuse(e) => return Err(Error::Dane(e)),
@@ -359,22 +357,12 @@ where
         .response
         .expect("applicability returns Apply only for Some(response)");
 
-    // Pair each certificate with the octets it arrived as. A short or absent
-    // chain_der is a caller error rather than a validation failure, so it is
-    // reported as such rather than silently matching fewer certificates.
-    if dane.chain_der.len() != chain.len() {
-        return Err(Error::Dane(DaneError::ResolutionFailed(format!(
-            "DaneConfig::chain_der has {} entries for a {}-certificate chain; \
-             they must be index-aligned",
-            dane.chain_der.len(),
-            chain.len()
-        ))));
-    }
-    let presented: Vec<PresentedCert<'_>> = dane
-        .chain_der
+    // Pair each certificate with the octets it arrived as. Both come from
+    // the same element, so there is no alignment to check: the misaligned
+    // case this used to report is no longer expressible.
+    let presented: Vec<PresentedCert<'_>> = chain
         .iter()
-        .zip(chain.iter().map(PathCertificate::certificate))
-        .map(|(der, parsed)| PresentedCert::new(der, parsed))
+        .map(|c| PresentedCert::new(c.der(), c.certificate()))
         .collect();
     let Some(leaf) = presented.first() else {
         return Err(Error::Dane(DaneError::ResolutionFailed(
@@ -574,7 +562,6 @@ mod tests {
         let config = DaneConfig::disabled();
         assert!(config.response.is_none());
         assert_eq!(config.policy, DaneFailurePolicy::Opportunistic);
-        assert!(config.chain_der.is_empty());
     }
 
     #[test]
