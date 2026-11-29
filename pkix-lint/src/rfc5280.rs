@@ -2374,6 +2374,16 @@ static CERTIFICATE_EXTENSION_DECODERS: &[CertificateExtensionDecoder] = {
             section: "4.2.2.2",
             decode: decodes_as::<pkix::SubjectInfoAccessSyntax>,
         },
+        // Not an RFC 5280 section: RFC 9608 §2 brought noRevAvail into
+        // the profile for public key certificates, so the section number
+        // names that document. Its syntax is NULL, which `der::asn1::Null`
+        // decodes; `rfc5280.cert.no_rev_avail.encoding` separately holds
+        // the value to the exact '0500'H the section writes out.
+        CertificateExtensionDecoder {
+            oid: OID_NO_REV_AVAIL,
+            section: "RFC 9608 §2",
+            decode: decodes_as::<der::asn1::Null>,
+        },
     ]
 };
 
@@ -2451,6 +2461,255 @@ impl Lint for Rfc5280ExtensionSyntaxLint {
             },
             faults.join("; ")
         ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.no_rev_avail.encoding and .exclusive
+// ---------------------------------------------------------------------------
+
+/// `id-ce-noRevAvail` — `{ id-ce 56 }`, RFC 9608 §2.
+const OID_NO_REV_AVAIL: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.56");
+/// `id-ad-ocsp` — the AIA accessMethod RFC 9608 §3 forbids alongside
+/// `noRevAvail`.
+const OID_AD_OCSP: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.48.1");
+
+/// [RFC 9608][rfc9608] §2: a `noRevAvail` extension is non-critical and
+/// its value is `NULL`.
+///
+/// > name           id-ce-noRevAvail
+/// > OID            { id-ce 56 }
+/// > syntax         NULL (i.e. '0500'H is the DER encoding)
+/// > criticality    MUST be FALSE
+///
+/// RFC 9608 (2024) updates RFC 5280 to allow a CA to say that no
+/// revocation information will ever be published for a certificate —
+/// the short-lived-certificate case, where a certificate expires before
+/// revocation information could be distributed. The extension itself
+/// comes from X.509 (2019) TC2; RFC 9608 is what brings it into the
+/// RFC 5280 profile for public key certificates.
+///
+/// The companion rules — what a certificate carrying it must *not* also
+/// contain — are
+/// [`rfc5280.cert.no_rev_avail.exclusive`][Rfc5280NoRevAvailExclusiveLint].
+/// They are separate lints because the remediation differs: this one is
+/// fixed by re-encoding the extension, that one by removing another.
+///
+/// # A critical `noRevAvail` is also refused by `pkix-path`
+///
+/// RFC 5280 §6.1.3(a)(3) requires a relying party to reject a
+/// certificate carrying a critical extension it cannot process, and
+/// `noRevAvail` is not in `pkix-path`'s handled-critical set. So a
+/// critical one fails path validation outright with
+/// `Error::UnhandledCriticalExtension` and this lint reports the same
+/// certificate advisorily. The overlap is the usual one between the two
+/// layers.
+///
+/// # Behavior
+///
+/// - No `noRevAvail` extension → `NotApplicable`.
+/// - Non-critical, value is `NULL` → `Pass`.
+/// - Marked critical → `Error`.
+/// - Value is anything other than `NULL` → `Error`.
+///
+/// [rfc9608]: https://www.rfc-editor.org/rfc/rfc9608#section-2
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280NoRevAvailEncodingLint;
+
+impl Lint for Rfc5280NoRevAvailEncodingLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.no_rev_avail.encoding"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 9608 §2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "noRevAvail must be non-critical with a NULL value"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc9608-2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc9608#section-2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_NO_REV_AVAIL) else {
+            return LintResult::NotApplicable;
+        };
+        if ext.critical {
+            return LintResult::error(
+                "the noRevAvail extension is marked critical; RFC 9608 §2 says its \
+                 criticality MUST be FALSE",
+            );
+        }
+        // "NULL (i.e. '0500'H is the DER encoding)". Compared as bytes
+        // because that is what the section specifies, and because a
+        // decoder accepting a non-minimal encoding would accept what the
+        // section writes out in hex.
+        if ext.extn_value.as_bytes() != [0x05, 0x00] {
+            return LintResult::error(format!(
+                "the noRevAvail extension value is {} octet(s), not the NULL that \
+                 RFC 9608 §2 specifies as '0500'H",
+                ext.extn_value.as_bytes().len()
+            ));
+        }
+        LintResult::Pass
+    }
+}
+
+/// [RFC 9608][rfc9608] §3: a certificate carrying `noRevAvail` does not
+/// also point at revocation information, and is not a CA certificate.
+///
+/// > Certificates for CAs MUST NOT include the noRevAvail extension.
+/// > Certificates that include the noRevAvail extension MUST NOT include
+/// > certificate extensions that point to CRL repositories or provide
+/// > locations of OCSP responders. If the noRevAvail extension is present
+/// > in a certificate, then:
+/// >
+/// > * The certificate MUST NOT also include the basic constraints
+/// >   certificate extension with the cA BOOLEAN set to TRUE […]
+/// > * The certificate MUST NOT also include the CRL Distribution Points
+/// >   certificate extension […]
+/// > * The certificate MUST NOT also include the Freshest CRL certificate
+/// >   extension […]
+/// > * The Authority Information Access certificate extension, if
+/// >   present, MUST NOT include an id-ad-ocsp accessMethod […]
+/// >
+/// > If any of the above are violated in a certificate, then the relying
+/// > party MUST consider the certificate invalid.
+///
+/// # Each rule prevents the certificate contradicting itself
+///
+/// `noRevAvail` asserts that no revocation information will ever exist.
+/// A certificate that also carries a CRL distribution point, a freshest
+/// CRL, or an OCSP responder location says both things at once, and a
+/// relying party that reads one and not the other reaches a different
+/// verdict from one that reads the other. The `cA` prohibition is the
+/// same hazard a level up: a CA whose own revocation status can never be
+/// published cannot be withdrawn once issued.
+///
+/// # This lint is advisory and the RFC's sentence is not
+///
+/// §3 ends "the relying party MUST consider the certificate invalid",
+/// which is an instruction to a verifier rather than to an issuer — so
+/// unlike most of what this module reports, the rule has a second home
+/// in path validation. `PKIX-9vh1` is whether `pkix-path` should enforce
+/// it in §6.1 proper. Until then this lint is the only thing in the
+/// workspace that reports it, and a caller who acts on `noRevAvail`
+/// needs these checks for the reason that bead records.
+///
+/// # Behavior
+///
+/// - No `noRevAvail` extension → `NotApplicable`.
+/// - `basicConstraints` asserts `cA=TRUE` → `Error`.
+/// - `cRLDistributionPoints` present → `Error`.
+/// - `freshestCRL` present → `Error`.
+/// - `authorityInfoAccess` carries an `id-ad-ocsp` accessMethod →
+///   `Error`.
+/// - An `authorityInfoAccess` that does not decode → `Error`; the
+///   section's prohibition cannot be shown to hold, and §3's consequence
+///   is invalidity rather than a shrug. This is the one place in the
+///   module where an undecodable extension is reported here rather than
+///   left to `rfc5280.cert.extensions.syntax`.
+/// - None of the above → `Pass`.
+///
+/// [rfc9608]: https://www.rfc-editor.org/rfc/rfc9608#section-3
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280NoRevAvailExclusiveLint;
+
+impl Lint for Rfc5280NoRevAvailExclusiveLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.no_rev_avail.exclusive"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 9608 §3"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "a noRevAvail certificate must not be a CA or point at revocation information"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc9608-3")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc9608#section-3")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        if find_extension(cert, OID_NO_REV_AVAIL).is_none() {
+            return LintResult::NotApplicable;
+        }
+
+        if asserts_ca(cert) {
+            return LintResult::error(
+                "the certificate carries noRevAvail and asserts cA=TRUE; RFC 9608 §3 \
+                 says certificates for CAs MUST NOT include noRevAvail",
+            );
+        }
+
+        for (oid, name) in [
+            (OID_CRL_DISTRIBUTION_POINTS, "cRLDistributionPoints"),
+            (OID_FRESHEST_CRL, "freshestCRL"),
+        ] {
+            if find_extension(cert, oid).is_some() {
+                return LintResult::error(format!(
+                    "the certificate carries noRevAvail and {name}; RFC 9608 §3 says a \
+                     certificate including noRevAvail MUST NOT also include it"
+                ));
+            }
+        }
+
+        if let Some(aia_ext) = find_extension(cert, OID_AUTHORITY_INFO_ACCESS) {
+            let Ok(aia) = x509_cert::ext::pkix::AuthorityInfoAccessSyntax::from_der(
+                aia_ext.extn_value.as_bytes(),
+            ) else {
+                return LintResult::error(
+                    "the certificate carries noRevAvail and an authorityInfoAccess that \
+                     does not decode, so RFC 9608 §3's prohibition on an id-ad-ocsp \
+                     accessMethod cannot be shown to hold",
+                );
+            };
+            if aia.0.iter().any(|d| d.access_method == OID_AD_OCSP) {
+                return LintResult::error(
+                    "the certificate carries noRevAvail and an authorityInfoAccess with \
+                     an id-ad-ocsp accessMethod; RFC 9608 §3 forbids the combination",
+                );
+            }
+        }
+
+        LintResult::Pass
     }
 }
 
@@ -4300,6 +4559,237 @@ mod tests {
         }
     }
 
+    // --- rfc5280.cert.no_rev_avail.encoding and .exclusive -------------
+
+    /// DER for a `NULL`, the value RFC 9608 §2 gives `noRevAvail`.
+    const NO_REV_AVAIL_NULL: &[u8] = &[0x05, 0x00];
+
+    fn with_no_rev_avail(base: &Certificate, critical: bool, value: &[u8]) -> Certificate {
+        with_ext(base, OID_NO_REV_AVAIL, critical, value)
+    }
+
+    /// A conforming leaf: non-critical, `NULL`, no CA flag, nothing
+    /// pointing at revocation information.
+    fn conforming_no_rev_avail() -> Certificate {
+        // leaf-p256-365d-no-san.der carries basicConstraints cA=FALSE and
+        // an EKU, and no CDP, freshestCRL or AIA. Oracle: `openssl x509
+        // -text` (verified 2026-11-29).
+        with_no_rev_avail(
+            &load_cert("leaf-p256-365d-no-san.der"),
+            false,
+            NO_REV_AVAIL_NULL,
+        )
+    }
+
+    #[test]
+    fn no_rev_avail_accepts_a_conforming_certificate() {
+        let cert = conforming_no_rev_avail();
+        assert_eq!(
+            Rfc5280NoRevAvailEncodingLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+        assert_eq!(
+            Rfc5280NoRevAvailExclusiveLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// Both lints are silent on a certificate that does not carry the
+    /// extension, which is almost every certificate.
+    #[test]
+    fn no_rev_avail_is_not_applicable_without_the_extension() {
+        let plain = load_cert("leaf-p256-365d-no-san.der");
+        assert_eq!(
+            Rfc5280NoRevAvailEncodingLint.check_cert(&plain, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+        assert_eq!(
+            Rfc5280NoRevAvailExclusiveLint.check_cert(&plain, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// RFC 9608 §2: "criticality MUST be FALSE".
+    #[test]
+    fn no_rev_avail_encoding_faults_a_critical_extension() {
+        let cert = with_no_rev_avail(
+            &load_cert("leaf-p256-365d-no-san.der"),
+            true,
+            NO_REV_AVAIL_NULL,
+        );
+        let detail =
+            error_detail(Rfc5280NoRevAvailEncodingLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("critical"), "got {detail}");
+        assert!(detail.contains("9608"), "got {detail}");
+    }
+
+    /// RFC 9608 §2: "syntax NULL (i.e. '0500'H is the DER encoding)".
+    #[test]
+    fn no_rev_avail_encoding_faults_a_non_null_value() {
+        for value in [&[0x30, 0x00][..], &[0x01, 0x01, 0xff][..], &[][..]] {
+            let cert = with_no_rev_avail(&load_cert("leaf-p256-365d-no-san.der"), false, value);
+            assert!(
+                matches!(
+                    Rfc5280NoRevAvailEncodingLint.check_cert(&cert, SubjectKind::Leaf, 0),
+                    LintResult::Error(_)
+                ),
+                "{value:02x?} is not the NULL RFC 9608 §2 specifies"
+            );
+        }
+    }
+
+    /// RFC 9608 §3: "Certificates for CAs MUST NOT include the noRevAvail
+    /// extension."
+    ///
+    /// The hazard this one prevents is a CA whose own revocation status
+    /// can never be published, and so cannot be withdrawn once issued.
+    #[test]
+    fn no_rev_avail_exclusive_faults_a_ca_certificate() {
+        let ca = with_no_rev_avail(&load_cert("int-p256.der"), false, NO_REV_AVAIL_NULL);
+        assert!(asserts_ca(&ca), "fixture must assert cA");
+        let detail = error_detail(Rfc5280NoRevAvailExclusiveLint.check_cert(
+            &ca,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("cA=TRUE"), "got {detail}");
+        assert!(detail.contains("9608"), "got {detail}");
+    }
+
+    /// RFC 9608 §3's two extension prohibitions. A certificate carrying
+    /// both `noRevAvail` and one of these says no revocation information
+    /// exists and names where to find it.
+    #[test]
+    fn no_rev_avail_exclusive_faults_a_crl_pointer() {
+        for (oid, name) in [
+            (OID_CRL_DISTRIBUTION_POINTS, "cRLDistributionPoints"),
+            (OID_FRESHEST_CRL, "freshestCRL"),
+        ] {
+            let cert = with_ext(&conforming_no_rev_avail(), oid, false, &[0x30, 0x00]);
+            let detail = error_detail(Rfc5280NoRevAvailExclusiveLint.check_cert(
+                &cert,
+                SubjectKind::Leaf,
+                0,
+            ));
+            assert!(detail.contains(name), "got {detail}");
+        }
+    }
+
+    /// RFC 9608 §3: an `authorityInfoAccess` may be present but "MUST NOT
+    /// include an id-ad-ocsp accessMethod". So the prohibition is on one
+    /// accessMethod and not on the extension.
+    #[test]
+    fn no_rev_avail_exclusive_faults_only_the_ocsp_access_method() {
+        use x509_cert::ext::pkix::name::GeneralName;
+        use x509_cert::ext::pkix::{AccessDescription, AuthorityInfoAccessSyntax};
+
+        let aia = |method: &str| {
+            AuthorityInfoAccessSyntax(vec![AccessDescription {
+                access_method: ObjectIdentifier::new_unwrap(method),
+                access_location: GeneralName::UniformResourceIdentifier(
+                    der::asn1::Ia5String::new("http://example.com").expect("ia5"),
+                ),
+            }])
+            .to_der()
+            .expect("encode AuthorityInfoAccessSyntax")
+        };
+
+        // id-ad-caIssuers: permitted alongside noRevAvail.
+        let ca_issuers = with_ext(
+            &conforming_no_rev_avail(),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            &aia("1.3.6.1.5.5.7.48.2"),
+        );
+        assert_eq!(
+            Rfc5280NoRevAvailExclusiveLint.check_cert(&ca_issuers, SubjectKind::Leaf, 0),
+            LintResult::Pass,
+            "§3 forbids an id-ad-ocsp accessMethod, not the AIA extension"
+        );
+
+        // id-ad-ocsp: forbidden.
+        let ocsp = with_ext(
+            &conforming_no_rev_avail(),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            &aia("1.3.6.1.5.5.7.48.1"),
+        );
+        let detail =
+            error_detail(Rfc5280NoRevAvailExclusiveLint.check_cert(&ocsp, SubjectKind::Leaf, 0));
+        assert!(detail.contains("id-ad-ocsp"), "got {detail}");
+    }
+
+    /// An undecodable AIA is reported here rather than deferred, because
+    /// §3's consequence is that the relying party "MUST consider the
+    /// certificate invalid" and a prohibition that cannot be shown to
+    /// hold has not been met. This is the one place in the module where
+    /// an unreadable extension is this lint's finding.
+    #[test]
+    fn no_rev_avail_exclusive_faults_an_undecodable_aia() {
+        let cert = with_ext(
+            &conforming_no_rev_avail(),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            &[0xff, 0xfe],
+        );
+        let detail =
+            error_detail(Rfc5280NoRevAvailExclusiveLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("does not decode"), "got {detail}");
+    }
+
+    /// The two lints answer different questions, so a certificate can
+    /// fail one and pass the other. Worth pinning: it is why they are two
+    /// ids an operator can deviate separately.
+    #[test]
+    fn no_rev_avail_encoding_and_exclusive_are_independent() {
+        // Correct encoding, prohibited companion.
+        let bad_companion = with_ext(
+            &conforming_no_rev_avail(),
+            OID_CRL_DISTRIBUTION_POINTS,
+            false,
+            &[0x30, 0x00],
+        );
+        assert_eq!(
+            Rfc5280NoRevAvailEncodingLint.check_cert(&bad_companion, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+        assert!(matches!(
+            Rfc5280NoRevAvailExclusiveLint.check_cert(&bad_companion, SubjectKind::Leaf, 0),
+            LintResult::Error(_)
+        ));
+
+        // Critical extension, nothing else wrong.
+        let bad_encoding = with_no_rev_avail(
+            &load_cert("leaf-p256-365d-no-san.der"),
+            true,
+            NO_REV_AVAIL_NULL,
+        );
+        assert!(matches!(
+            Rfc5280NoRevAvailEncodingLint.check_cert(&bad_encoding, SubjectKind::Leaf, 0),
+            LintResult::Error(_)
+        ));
+        assert_eq!(
+            Rfc5280NoRevAvailExclusiveLint.check_cert(&bad_encoding, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+    }
+
+    #[test]
+    fn no_rev_avail_metadata_cites_rfc9608() {
+        assert_eq!(
+            Rfc5280NoRevAvailEncodingLint.id(),
+            "rfc5280.cert.no_rev_avail.encoding"
+        );
+        assert_eq!(Rfc5280NoRevAvailEncodingLint.citation(), "RFC 9608 §2");
+        assert_eq!(
+            Rfc5280NoRevAvailExclusiveLint.id(),
+            "rfc5280.cert.no_rev_avail.exclusive"
+        );
+        assert_eq!(Rfc5280NoRevAvailExclusiveLint.citation(), "RFC 9608 §3");
+        assert_eq!(Rfc5280NoRevAvailEncodingLint.severity(), Severity::Error);
+        assert_eq!(Rfc5280NoRevAvailExclusiveLint.severity(), Severity::Error);
+    }
+
     // --- rfc5280.cert.policies.explicit_text_encoding ------------------
 
     /// DER for a `certificatePolicies` holding one policy whose user
@@ -5401,11 +5891,14 @@ mod tests {
 
     /// The table is the seventeen extensions RFC 5280 defines for a
     /// certificate — §4.2.1.1 through §4.2.1.15, §4.2.2.1 and §4.2.2.2 —
-    /// each paired with the section that defines it. Pinned by OID and
-    /// section rather than by count, because "seventeen" is also what a
-    /// table with a duplicated row and a missing one adds up to.
+    /// plus `noRevAvail`, which RFC 9608 §2 added to the profile for
+    /// public key certificates. Each is paired with the section that
+    /// defines it. Pinned by OID and section rather than by count,
+    /// because "eighteen" is also what a table with a duplicated row and
+    /// a missing one adds up to.
     ///
-    /// Oracle: RFC 5280's own section numbering, read from the RFC.
+    /// Oracle: RFC 5280's own section numbering, read from the RFC, and
+    /// RFC 9608 §2's definition table.
     #[test]
     fn the_extension_table_is_the_rfc_5280_certificate_extensions() {
         let listed: Vec<(&str, &str)> = CERTIFICATE_EXTENSION_DECODERS
@@ -5433,6 +5926,7 @@ mod tests {
                 ("4.2.1.15", "2.5.29.46"),
                 ("4.2.2.1", "1.3.6.1.5.5.7.1.1"),
                 ("4.2.2.2", "1.3.6.1.5.5.7.1.11"),
+                ("RFC 9608 §2", "2.5.29.56"),
             ]
         );
     }

@@ -57,11 +57,10 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # 9618  policy validation, already cited by pkix-path
 # 10007 the cRLSign presence check in 6.3.3(f); implemented -- see
 #       [rfc10007] below
-acknowledged_updates = ["6818", "8398", "8399", "9549", "9598", "9618", "10007"]
+acknowledged_updates = ["6818", "8398", "8399", "9549", "9598", "9608", "9618", "10007"]
 
 [rfc5280.tracked_updates]
 # Read, needs work here, and a bead says what.
-9608  = "PKIX-gslw"   # noRevAvail, for certificates with no revocation info
 9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
 
 [rfc6960]
@@ -192,6 +191,22 @@ scope note on self-issued and self-signed certificates is cited at
 `pkix_lint::cert::is_self_issued`. Section 5's domainComponent ToASCII
 flag applies to constructing a DN and there is no such step here -- see
 pkix-lint/divergences.md.
+"""
+
+# Brings X.509 (2019) TC2's noRevAvail into the RFC 5280 profile for
+# public key certificates. Section 3's prohibitions are what make section
+# 4's revocation skip safe; see PKIX-9vh1.
+[rfc9608]
+disposition = "normative"
+title = "No Revocation Available for X.509 Public Key Certificates"
+why = """
+`rfc5280.cert.no_rev_avail.encoding` (section 2: non-critical, NULL
+value) and `rfc5280.cert.no_rev_avail.exclusive` (section 3: not a CA, no
+cRLDistributionPoints, no freshestCRL, no id-ad-ocsp accessMethod), plus
+the extension's row in `rfc5280.cert.extensions.syntax`'s decoder table.
+Section 4's skip of RFC 5280 section 6.1.3 step (a)(3) is not
+implemented -- PKIX-9vh1 -- because it is only safe once section 3 is
+enforced by a verifier.
 """
 
 [rfc4985]

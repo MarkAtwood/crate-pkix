@@ -33,6 +33,8 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.extensions.syntax` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.extensions.criticality` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.policies.explicit_text_encoding` | RFC 5280 §4.2.1.4 (RFC 6818 §3) | Error | Any |
+| `rfc5280.cert.no_rev_avail.encoding` | RFC 9608 §2 | Error | Any |
+| `rfc5280.cert.no_rev_avail.exclusive` | RFC 9608 §3 | Error | Any |
 | `rfc5280.crl.extensions.criticality` | RFC 5280 §5.2, §5.3 | Error | *(CRL)* |
 | `rfc5280.crl.signature.algorithm_match` | RFC 5280 §5.1.1.2 | Error | *(CRL)* |
 | `rfc5280.cert.aki.required` | RFC 5280 §4.2.1.1 | Error | Any |
@@ -360,6 +362,45 @@ apply to.
 An implementation that did convert would need the flag. Recorded here so
 that if one is ever added, the requirement is already written down rather
 than rediscovered.
+
+### `rfc5280.cert.no_rev_avail.exclusive` reports a rule addressed to verifiers
+
+RFC 9608 §3 lists four things a certificate carrying `noRevAvail` must
+not also contain, and ends: "If any of the above are violated in a
+certificate, then the relying party MUST consider the certificate
+invalid."
+
+That is an instruction to a verifier, not to an issuer, so unlike most of
+what this module reports the rule has a second home in path validation.
+`pkix-path` does not enforce it; `PKIX-9vh1` is the decision about
+whether §6.1 should, and it is deliberately a separate bead because of
+how §3 and §4 are coupled.
+
+§4 says a certificate carrying `noRevAvail` is not revocation-checked at
+all — RFC 5280 §6.1.3 step (a)(3) is skipped. Honouring that means a
+certificate tells a relying party not to check its revocation status and
+the relying party complies, so §3 is what keeps §4 safe: without it,
+anyone who can get a certificate issued carrying `noRevAvail` escapes
+revocation permanently. Implementing the skip without the guard would be
+a revocation-escape hatch, which is why neither is in this change and
+both are on one bead.
+
+Until that lands, this lint is the only thing in the workspace that
+reports §3, and a caller that acts on `noRevAvail` needs it.
+
+### An undecodable `authorityInfoAccess` is this lint's finding, not the syntax lint's
+
+Everywhere else in this module an extension that does not decode is
+`rfc5280.cert.extensions.syntax`'s finding and the reading lint returns
+`NotApplicable` — PKIX-64rb settled that, so one lint owns every decode.
+
+`rfc5280.cert.no_rev_avail.exclusive` is the exception. RFC 9608 §3
+permits an `authorityInfoAccess` alongside `noRevAvail` but forbids it
+from carrying an `id-ad-ocsp` accessMethod, and the consequence of a
+violation is that the certificate is invalid. A prohibition that cannot
+be shown to hold has not been met, so an AIA that does not decode is
+reported here rather than passed over. The syntax lint reports the decode
+as well, and both findings are correct about the same certificate.
 
 ## Interpretations
 

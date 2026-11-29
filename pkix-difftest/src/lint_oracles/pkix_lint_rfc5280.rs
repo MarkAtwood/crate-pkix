@@ -46,7 +46,8 @@ use pkix_lint::{
         Rfc5280EkuServerAuthLint, Rfc5280ExplicitTextEncodingLint, Rfc5280ExtensionCriticalityLint,
         Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint,
         Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
-        Rfc5280NameConstraintsNonEmptyLint, Rfc5280SanDnsNameSyntaxLint,
+        Rfc5280NameConstraintsNonEmptyLint, Rfc5280NoRevAvailEncodingLint,
+        Rfc5280NoRevAvailExclusiveLint, Rfc5280SanDnsNameSyntaxLint,
         Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
         Rfc5280SkiRequiredLint,
     },
@@ -95,6 +96,8 @@ impl PkixLintRfc5280Oracle {
             Box::new(Rfc5280ExtensionSyntaxLint),
             Box::new(Rfc5280ExtensionCriticalityLint),
             Box::new(Rfc5280ExplicitTextEncodingLint),
+            Box::new(Rfc5280NoRevAvailEncodingLint),
+            Box::new(Rfc5280NoRevAvailExclusiveLint),
         ];
         Self {
             runner: LintRunner::new(lints),
@@ -182,6 +185,8 @@ mod tests {
                 "rfc5280.cert.nc.ca_only",
                 "rfc5280.cert.nc.dnsname_syntax",
                 "rfc5280.cert.nc.non_empty",
+                "rfc5280.cert.no_rev_avail.encoding",
+                "rfc5280.cert.no_rev_avail.exclusive",
                 "rfc5280.cert.policies.explicit_text_encoding",
                 "rfc5280.cert.san.dnsname_syntax",
                 "rfc5280.cert.san.required_when_subject_empty",
