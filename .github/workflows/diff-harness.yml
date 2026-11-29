@@ -52,6 +52,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The other half of the baseline gate, and the half that can fail
+  # because a recorded disagreement is UNEXPLAINED rather than because a
+  # new one appeared. `ci-diff-baseline.sh` pins the disagreement set;
+  # this asks whether every member of it is accounted for -- by a stated
+  # rule, by a hand classification carrying a rationale, or by the
+  # corpus's declared budget of ones nobody has read yet.
+  #
+  # Its own job, not a step in pkits-diff, for three reasons. It needs no
+  # harness binary and no oracles, so it cannot be held up or skipped by
+  # one being unavailable. It covers every committed baseline, including
+  # limbo's 2,902 -- which the PKITS job does not touch and which the
+  # limbo corpus run is too slow to gate on every push. And it is the
+  # cheapest signal here, so it should fail fast and on its own.
+  #
+  # It discovers baselines rather than listing them, so a new
+  # `baseline-*.json` arriving without a `[corpus.*]` section fails here
+  # instead of being quietly ungated.
+  #
+  # PKIX-hbzo.3 is why it exists: a committed count of 2,902 reads as
+  # coverage to anyone who does not open the file.
+  disagreements-accounted-for:
+    name: Recorded disagreements are accounted for
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The gate's own failure paths, against synthetic input. A gate
+      # whose failures are untested has the very problem this one was
+      # written to fix, so it is checked before it is trusted.
+      - name: The gate still fails when it should
+        run: python3 -I ./pkix-difftest/scripts/check-disagreements.py --self-test
+      - name: Check every recorded disagreement is accounted for
+        run: python3 -I ./pkix-difftest/scripts/check-disagreements.py --all
+
   pkits-diff:
     name: PKITS verdict-class diff
     runs-on: ubuntu-latest
@@ -119,6 +152,10 @@ jobs:
       #   - DSA (PKIX-vb4o) and delta-CRL removeFromCRL (PKIX-i39n),
       #     which are known and pinned as the two real ground-truth
       #     disagreements.
+      #   - whether a pinned disagreement is UNDERSTOOD. Pinning one
+      #     stops it changing; it says nothing about whether the
+      #     explanation on file is still right. That is the next step's
+      #     job, and it is why this one is not sufficient on its own.
       #
       # pyca is pinned in setup-venv.sh and OpenSSL is whatever
       # ubuntu-latest ships. An OpenSSL bump can still move the verdict

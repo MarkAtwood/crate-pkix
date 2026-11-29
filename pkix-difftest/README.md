@@ -189,7 +189,89 @@ cargo run --release -p pkix-difftest -- run pkits pkix-path/tests/pkits \
 The x509-limbo Tier-2 corpus is *not* run in CI today because the
 ~88MB testdata is out-of-tree (lives in `~/GIT/x509-limbo`) and a full
 run is ~14 minutes. A scheduled nightly limbo job is filed as a
-follow-up; see PKIX-klku notes.
+follow-up; see PKIX-klku notes. Its committed baseline *is* gated,
+though, by the second job described next, which needs no corpus and no
+oracle.
+
+## A disagreement count is not a coverage figure
+
+`ci-diff-baseline.sh` compares a fresh run against the committed
+baseline, so a **new** disagreement fails it. What it cannot catch is
+the recorded set being wrong. An entry filed as a deliberate policy
+choice that is really a bug stays invisible for as long as nobody
+re-reads it, and the gate reports success the whole time.
+
+That matters here more than it would elsewhere, because of the size of
+the numbers. `baseline-limbo.json` records **2,902** ground-truth
+disagreements. Pinning them means they cannot change silently. It says
+nothing whatever about whether the explanations on file are still right,
+and a committed count that large reads as coverage to anyone who does not
+open the file.
+
+So there is a second gate, and it asks the other question: *are the
+disagreements we have understood?*
+
+- [`disagreements.toml`](disagreements.toml) is the ledger. Every
+  disagreement in every committed baseline has to be accounted for —
+  by a named rule, by a hand classification carrying a `class` from a
+  fixed vocabulary and a written rationale, or by the corpus's declared
+  budget of entries nobody has read yet.
+- [`scripts/check-disagreements.py`](scripts/check-disagreements.py)
+  enforces it. `--all` discovers every `baseline-*.json` and requires a
+  `[corpus.*]` section for each, so a new corpus cannot arrive exempt.
+- It runs as its own CI job, because it needs no harness binary and no
+  oracles and therefore covers corpora the PKITS job does not — limbo's
+  2,902 included.
+- `--self-test` exercises the script's own failure paths against
+  synthetic input, and CI runs it first. A gate whose failures are
+  untested has the very problem this one was written to fix.
+
+It fails in four directions, which is the point:
+
+| what happened | why that is a failure |
+|---|---|
+| a disagreement nothing accounts for | a new one appeared, or a budget was lowered without the work |
+| a classification naming a chain that no longer disagrees | a ledger that keeps explaining something that is gone is fiction |
+| the budget has slack in it | slack lets the debt grow back silently |
+| a malformed entry — no rationale, unknown class, unknown rule, undeclared corpus | exits 2, because the ledger cannot be trusted to answer |
+
+### The budget is the honest part
+
+2,902 entries cannot be hand-read in one sitting, and pretending
+otherwise would produce 2,902 rubber-stamped rationales — worse than a
+number, because it would read as understanding. So the debt is declared
+and pinned, and the gate fails if the unexamined count goes **either**
+above or below it: above means something new, below means work was done
+without the ledger being lowered to match. It can only ratchet down.
+
+Working it down is PKIX-hbzo.2. The current state:
+
+| corpus | disagreements | by rule | classified | unexamined |
+|---|---:|---:|---:|---:|
+| `pkits` | 1 | 0 | 1 | 0 |
+| `limbo` | 2,902 | 2,166 | 0 | 736 |
+| `limbo-allfeatures` | 2,898 | 2,166 | 0 | 732 |
+| `ct-tier3` | 0 | — | — | 0 |
+| `ct-tier3-allfeatures` | 0 | — | — | 0 |
+
+`ct-tier3` is a CT-log scrape: an unlabelled corpus with no expected
+results, so its zero is structural rather than clean. It is declared
+anyway, because an undeclared baseline fails the gate and that is the
+right default — a new corpus should have to state its posture rather
+than be silently exempt.
+
+### Why a rule is allowed to account for 2,166 of them
+
+`all-oracles-agree` is the only rule, and it holds where every oracle in
+the run reached the same verdict. The chain disagrees with the corpus,
+but no implementation disagrees with any other — so the entry cannot
+distinguish `pkix-path` from OpenSSL or pyca/cryptography, which is the
+question a reader of a ground-truth-disagreement count is asking.
+
+It is deliberately *not* a claim that the corpus is wrong; establishing
+that would mean reading them. It is a claim that reading them one at a
+time would not answer the question. The 736 where the oracles split are
+the ones that can, and those are the budget.
 
 ## Tier-2: x509-limbo corpus
 
