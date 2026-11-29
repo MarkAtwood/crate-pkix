@@ -44,7 +44,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Marker error for a refusal by one of this crate's resolvers.
 ///
@@ -183,8 +183,8 @@ pub use sync_resolver::GuardedResolver;
 #[cfg_attr(docsrs, doc(cfg(feature = "reqwest")))]
 mod async_resolver {
     use super::{is_public, refusal_message};
+    use core::net::SocketAddr;
     use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-    use std::net::SocketAddr;
 
     /// `reqwest` resolver that drops non-public addresses.
     ///

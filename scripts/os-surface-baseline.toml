@@ -1,0 +1,156 @@
+# What each crate is allowed to need from an operating system.
+#
+# `scripts/os-surface.py --check` fails on any OS surface in a crate's
+# production code that is not allowed here. A crate with no entry is
+# allowed nothing, which is the point: a new crate, or a new kind of
+# dependency in an existing one, fails the gate until somebody writes
+# down why it is there.
+#
+# `posture` is the claim the crate makes, and must be one of:
+#
+#   no-std          compiles without std, so it cannot have OS surface
+#                   at all. Nothing may be allowed.
+#   std-no-os       uses std types (String, HashMap, Box<dyn Error>) and
+#                   touches no OS service. Time and file reads, where
+#                   needed, arrive through a caller-supplied seam.
+#   os-bound        needs an OS service to do its job. The whole point
+#                   of the crate is the OS service, and confining it
+#                   here is what keeps it out of everything else.
+#   dev-tool        not published, not a dependency of anything that is.
+#
+# `allow` names hazard classes from os-surface.py: clock, thread, sleep,
+# global, fs, net, process, env, blocking.
+#
+# PKIX-6h03. The per-crate posture for all 36 crates, including the ones
+# with no entry here, is in OS-SURFACE.md.
+
+[pkix-bench]
+posture = "dev-tool"
+allow = ["process", "env"]
+reason = """
+Four binaries that measure code size and profile validation. `env::args`
+reads their own argv and `process::exit` sets their exit status; neither
+appears in a library path. publish = false.
+"""
+
+[pkix-chain]
+posture = "std-no-os"
+allow = ["clock"]
+reason = """
+One `Instant::now()`, in `ChainBuilder::build_with` — the synchronous
+driver that performs the AIA fetches. The sans-I/O core it drives reads
+no clock: `ChainBuildState::new` is deterministic and `next_step` takes
+the elapsed time as an argument, so a caller on its own runtime, or on
+simulated time, supplies both. PKIX-6h03 moved the read here from the
+core, where it contradicted the module's name.
+"""
+
+[pkix-dane-resolver]
+posture = "os-bound"
+allow = ["env"]
+reason = """
+One `env::var`, reading the resolver configuration override. The crate
+is a DNS resolver binding (hickory) and is the OS-bound edge of DANE by
+construction; `pkix-dane` itself is no_std and resolves nothing.
+"""
+
+[pkix-difftest]
+posture = "dev-tool"
+allow = ["clock", "fs", "process", "env"]
+reason = """
+The differential harness. It reads corpus manifests off disk, shells out
+to `openssl` and to a Python sidecar, and reads $OPENSSL_BIN /
+$PYCA_PYTHON to find them. publish = false, and its Cargo.toml says why
+it must never become a dependency of a library.
+"""
+
+[pkix-policy-zlint]
+posture = "os-bound"
+allow = ["global"]
+reason = """
+One `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>`, interning lint
+metadata by leaking so the `&'static str` the Lint trait requires can be
+produced from zlint's runtime catalogue.
+
+This is allowed under protest and PKIX-viz9 holds the decision: it is a
+global mutex a library takes on the caller's thread, holding a set that
+never shrinks. On an event loop that is a lock plus unbounded growth.
+The crate is already os-bound (it drives zlint through
+pkix-zlint-bridge), so the lock is not the only reason a latency-
+sensitive caller would keep it off the hot path — but it is the reason
+that is not obvious from the crate's name.
+"""
+
+[pkix-profiles]
+posture = "std-no-os"
+allow = ["global"]
+reason = """
+Two `OnceLock<Vec<Box<dyn Lint>>>` statics backing `LintProfile::lints`,
+which returns a borrowed slice and so needs somewhere with a lifetime
+longer than `&self`. Read-only after first initialisation and never
+mutated, so no lock is held across a caller's poll. PKIX-viz9 holds the
+question of whether the borrowed-slice signature is worth a global at
+all: this crate declares `std` for `OnceLock` and for nothing else.
+"""
+
+[pkix-profiles-cabf]
+posture = "std-no-os"
+allow = ["global"]
+reason = """
+Seven of the same `OnceLock<Vec<Box<dyn Lint>>>` statics as
+pkix-profiles, one per profile, six of them initialised to an empty Vec
+because their lint module does not exist yet. Same reasoning and same
+bead: PKIX-viz9.
+"""
+
+[pkix-revocation-http]
+posture = "os-bound"
+allow = ["clock"]
+reason = """
+One `SystemTime::now()`, in `time.rs`, which is the crate's named seam
+for the wall clock rather than a read scattered through it. The crate
+fetches CRLs and OCSP responses over HTTP, so it is os-bound already.
+
+The cache deliberately does not read it: `cache.rs` takes the instant as
+a parameter precisely so a caller driving simulated time gets the same
+answers, and says so at two call sites. PKIX-tnef tracks making the seam
+injectable rather than merely confined.
+"""
+
+[pkix-truststore]
+posture = "std-no-os"
+allow = ["fs"]
+reason = """
+One `File::open`, inside `read_file_capped`, which is the only filesystem
+call in the crate and exists to load a PEM bundle from a path the caller
+names. Every other entry point takes bytes. A caller that does not want
+the workspace touching a filesystem does not call the path-taking
+constructor, and nothing else in the crate reaches a file.
+"""
+
+[pkix-truststore-system]
+posture = "os-bound"
+allow = ["fs", "env"]
+reason = """
+Reading the operating system's trust store is the entire crate. It walks
+distribution CA directories, reads bundles, and honours
+$SSL_CERT_FILE / $SSL_CERT_DIR. Confining that here is what lets
+pkix-truststore stay a bytes-in API and pkix-path stay no_std.
+"""
+
+[pkix-zlint-bridge]
+posture = "os-bound"
+allow = ["clock", "thread", "sleep", "fs", "process", "env"]
+reason = """
+The widest OS surface in the workspace, and all of it inherent: the
+crate runs zlint as a subprocess. Two reader threads drain stdout and
+stderr so a large response cannot deadlock against a full pipe,
+`Instant::now()` enforces the timeout and the kill grace period,
+`thread::sleep` waits out a disconnected channel, a temp directory under
+$TMPDIR carries the certificates in, and `process::id` makes that
+directory's name unique.
+
+This is the crate that exists so no other one needs any of it. Nothing
+no_std depends on it; `pkix-policy-zlint` is its only in-workspace
+consumer and is itself os-bound.
+"""

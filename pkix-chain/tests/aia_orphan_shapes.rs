@@ -254,7 +254,7 @@ fn the_orphan_walk_skips_an_anchor_issued_certificate() {
     let chain = [load("anchored-leaf-expired.der"), load("anchored-int.der")];
     let mut state = ChainBuildState::new(&chain, &config);
 
-    match builder.next_step(&mut state, &chain[0]) {
+    match builder.next_step(&mut state, &chain[0], core::time::Duration::ZERO) {
         BuildStep::Failed(_) => {}
         BuildStep::Fetch(uris) => panic!(
             "nothing is missing: the intermediate's issuer is the anchor, so \

@@ -27,7 +27,7 @@
 //! organization whose own resolver strips or mangles DNSSEC records, where
 //! DANE queries need to go somewhere else without the consumer changing code.
 
-use std::net::{IpAddr, SocketAddr};
+use core::net::{IpAddr, SocketAddr};
 
 use crate::ResolverError;
 
@@ -148,7 +148,7 @@ fn parse_server(entry: &str) -> Option<SocketAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{Ipv4Addr, Ipv6Addr};
+    use core::net::{Ipv4Addr, Ipv6Addr};
 
     #[test]
     fn an_unset_or_empty_value_means_system_configuration() {

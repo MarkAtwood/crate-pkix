@@ -10,6 +10,20 @@
 //! fetches. A synchronous caller calls `batch_fetch`; an asynchronous one
 //! awaits it. Neither owns a copy of the policy.
 //!
+//! # I/O-free includes the clock
+//!
+//! Nothing here reads a clock. [`ChainBuildState::new`] is deterministic
+//! and [`ChainBuilder::next_step`] takes the elapsed time as an
+//! argument, so the caller that owns the I/O also owns the only clock
+//! read — [`ChainBuilder::build_with`] does it with `Instant::elapsed`,
+//! and a caller driving simulated time passes whatever it likes.
+//!
+//! It did not start that way. `ChainBuildState::new` called
+//! `Instant::now()` and the deadline check read `started.elapsed()`,
+//! which made this module's central type impossible to construct
+//! deterministically and tied it to `std` — in a module whose name and
+//! documentation both claim the opposite. PKIX-6h03.
+//!
 //! # Why this is not a duplicated orchestration layer
 //!
 //! The obvious way to add an async verify path is a parallel `AsyncVerifier`
@@ -86,19 +100,22 @@ pub struct ChainBuildState<C = Certificate> {
     /// A fetch that failed is more informative to report than "no path
     /// found", which is what the path builder would otherwise say.
     last_aia_error: Option<AiaError>,
-    started: Instant,
     iteration: usize,
 }
 
 impl<C: Clone> ChainBuildState<C> {
     /// Seeds the state with the caller-supplied chain.
+    ///
+    /// Deterministic: the same chain and config give the same state, and
+    /// nothing here reads a clock. The elapsed time the deadline is
+    /// measured against is an argument to
+    /// [`ChainBuilder::next_step`], supplied by whoever owns the I/O.
     pub fn new(supplied_chain: &[C], config: &AiaConfig) -> Self {
         Self {
             pool: supplied_chain.iter().cloned().collect(),
             tried_uris: HashSet::new(),
             fetches_left: config.max_total_fetches,
             last_aia_error: None,
-            started: Instant::now(),
             iteration: 0,
         }
     }
@@ -128,10 +145,16 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
     /// Returns [`BuildStep::Fetch`] when the caller must perform I/O; the caller
     /// then hands the results to [`absorb`](Self::absorb) and calls this
     /// again.
+    /// `elapsed` is how long reassembly has been running, which the
+    /// caller measures however it likes. It is compared against
+    /// [`AiaConfig::deadline`] and used for nothing else, so a caller
+    /// with no deadline configured may pass
+    /// [`Duration::ZERO`][core::time::Duration::ZERO].
     pub fn next_step<C: PathCertificate + Clone>(
         &self,
         state: &mut ChainBuildState<C>,
         leaf: &C,
+        elapsed: core::time::Duration,
     ) -> BuildStep<C> {
         // Past the depth cap: give the path builder one last attempt with the
         // fully-augmented pool before declaring depth exceeded. The final
@@ -219,11 +242,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
             ));
         }
 
-        if self
-            .config
-            .deadline
-            .is_some_and(|d| state.started.elapsed() >= d)
-        {
+        if self.config.deadline.is_some_and(|d| elapsed >= d) {
             return BuildStep::Failed(Error::AiaDeadlineExceeded);
         }
 
@@ -487,9 +506,13 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
             .first()
             .ok_or(Error::PathBuild(pkix_path_builder::Error::NoPathFound))?;
         let mut state = ChainBuildState::new(supplied_chain, self.config);
+        // The driver owns the clock, because the driver is what does the
+        // I/O. `next_step` takes the elapsed time rather than reading it
+        // (PKIX-6h03).
+        let started = Instant::now();
 
         loop {
-            match self.next_step(&mut state, leaf) {
+            match self.next_step(&mut state, leaf, started.elapsed()) {
                 BuildStep::Built(built) => return Ok(built),
                 BuildStep::Failed(e) => return Err(e),
                 BuildStep::Fetch(uris) => {

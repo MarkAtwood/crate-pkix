@@ -99,7 +99,7 @@ fn an_incomplete_chain_asks_for_what_it_needs() {
 
     let mut rounds = 0;
     let built = loop {
-        match b.next_step(&mut state, leaf) {
+        match b.next_step(&mut state, leaf, core::time::Duration::ZERO) {
             BuildStep::Built(built) => break built,
             BuildStep::Failed(e) => panic!("reassembly failed: {e}"),
             BuildStep::Fetch(uris) => {
@@ -151,7 +151,7 @@ async fn an_async_caller_drives_the_same_reassembly() {
     let mut state = ChainBuildState::new(&chain, &config);
 
     let built = loop {
-        match b.next_step(&mut state, leaf) {
+        match b.next_step(&mut state, leaf, core::time::Duration::ZERO) {
             BuildStep::Built(built) => break built,
             BuildStep::Failed(e) => panic!("reassembly failed: {e}"),
             BuildStep::Fetch(uris) => {
@@ -344,7 +344,7 @@ fn absorb_flags_a_fetcher_that_returns_too_few_results() {
     let leaf = &chain[0];
     let mut state = ChainBuildState::new(&chain, &config);
 
-    match b.next_step(&mut state, leaf) {
+    match b.next_step(&mut state, leaf, core::time::Duration::ZERO) {
         BuildStep::Fetch(uris) => {
             assert!(
                 !uris.is_empty(),
@@ -378,7 +378,7 @@ fn absorb_flags_a_fetcher_that_returns_too_many_results() {
     let leaf = &chain[0];
     let mut state = ChainBuildState::new(&chain, &config);
 
-    match b.next_step(&mut state, leaf) {
+    match b.next_step(&mut state, leaf, core::time::Duration::ZERO) {
         BuildStep::Fetch(uris) => {
             let requested = uris.len();
             let mut results: Vec<Result<Vec<u8>, AiaError>> =
@@ -426,5 +426,72 @@ fn a_verifier_renders_its_shape() {
     assert!(
         text.contains("anchors_len: 2"),
         "reports how many anchors it holds: {text}"
+    );
+}
+
+/// The deadline branch, driven by the caller's clock rather than by the
+/// module's.
+///
+/// Before PKIX-6h03 this branch could only be reached by configuring a
+/// zero deadline and relying on `Instant::now()` having already moved,
+/// because `ChainBuildState` read the clock itself. With `elapsed` an
+/// argument it is an ordinary comparison, and the test says so without
+/// waiting for anything.
+///
+/// Oracle: `AiaConfig::deadline`'s own contract — the deadline is
+/// checked before each fetch round, so a state that would otherwise
+/// return `Fetch` returns `Failed(AiaDeadlineExceeded)` once elapsed
+/// reaches it. The leaf alone needs its issuer fetched, which is what
+/// makes the `Fetch` the deadline pre-empts.
+#[test]
+fn the_deadline_is_measured_against_the_elapsed_argument() {
+    use core::time::Duration;
+
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
+    let policy = policy();
+    let mut config = AiaConfig::default();
+    config.deadline = Some(Duration::from_secs(30));
+    let b = builder(&anchors, &policy, &config);
+    let chain = [load(VALID_EE_DER)];
+
+    for (elapsed, past_deadline) in [
+        (Duration::from_secs(0), false),
+        (Duration::from_secs(29), false),
+        (Duration::from_secs(30), true),
+        (Duration::from_secs(31), true),
+    ] {
+        let mut state = ChainBuildState::new(&chain, &config);
+        let step = b.next_step(&mut state, &chain[0], elapsed);
+        assert_eq!(
+            matches!(step, BuildStep::Failed(Error::AiaDeadlineExceeded)),
+            past_deadline,
+            "at {elapsed:?} against a 30s deadline, got {step:?}"
+        );
+    }
+}
+
+/// `ChainBuildState::new` is deterministic, which is what a sans-I/O
+/// core is for and what a constructor reading `Instant::now()` cannot
+/// promise. Two states from the same inputs take the same step.
+#[test]
+fn state_construction_reads_no_clock() {
+    use core::time::Duration;
+
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
+    let policy = policy();
+    let config = AiaConfig::default();
+    let b = builder(&anchors, &policy, &config);
+    let chain = [load(VALID_EE_DER)];
+
+    let mut first = ChainBuildState::new(&chain, &config);
+    let mut second = ChainBuildState::new(&chain, &config);
+    let a = b.next_step(&mut first, &chain[0], Duration::ZERO);
+    let z = b.next_step(&mut second, &chain[0], Duration::ZERO);
+    assert_eq!(
+        format!("{a:?}"),
+        format!("{z:?}"),
+        "two states from the same inputs must take the same step"
     );
 }

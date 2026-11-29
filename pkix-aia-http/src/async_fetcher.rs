@@ -140,7 +140,7 @@ impl<F: AiaFetcher + Send + Sync> AsyncAiaFetcher for SyncAsAsync<F> {
 
 #[cfg(feature = "client-reqwest-async")]
 mod reqwest_backend {
-    use std::net::SocketAddr;
+    use core::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -281,7 +281,7 @@ mod reqwest_backend {
             .strip_prefix('[')
             .and_then(|h| h.strip_suffix(']'))
             .unwrap_or(host);
-        let Ok(addr) = unbracketed.parse::<std::net::IpAddr>() else {
+        let Ok(addr) = unbracketed.parse::<core::net::IpAddr>() else {
             // A name: the resolver applies the filter at connect time.
             return Ok(());
         };

@@ -138,6 +138,20 @@ jobs:
             pkix-tlsrpt \
             pkix-truststore-system
 
+      - name: OS surface
+        # Fails when a crate's production code acquires a dependency on an
+        # OS service that scripts/os-surface-baseline.toml does not allow
+        # it: a clock read, a thread, a sleep, a mutable global, a file,
+        # a socket, a subprocess, an environment read, or a block_on.
+        #
+        # It also fails when an allowance in the baseline no longer
+        # matches any code, so the file cannot drift into permitting
+        # things nothing does any more. PKIX-6h03; OS-SURFACE.md explains
+        # what each posture claims.
+        #
+        # No toolchain needed — it reads the source.
+        run: python3 -I scripts/os-surface.py --check
+
   test:
     name: test (stable)
     runs-on: ubuntu-latest
