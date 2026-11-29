@@ -88,12 +88,10 @@
 //! above was asserted for some time before anyone checked it, and the
 //! check is the only reason it is true.
 //!
-//! Two things this still does not mean. It is not a claim about CA/B
-//! Forum conformance in general: 32 entries of one corpus is not the
-//! Baseline Requirements, and a consumer who needs that should run zlint
-//! or pkilint. And it is not a claim that every issuance rule has a
-//! lint — one was deliberately left unwritten, and
-//! `pkix-lint`'s `rfc5280` module docs name it and say why.
+//! What it still does not mean. It is not a claim about CA/B Forum
+//! conformance in general: 32 entries of one corpus is not the Baseline
+//! Requirements, and a consumer who needs that should run zlint or
+//! pkilint.
 //!
 //! The measurement is `pkix-difftest/lint-coverage.json`, re-derivable
 //! with `pkix-difftest lint-limbo --features lint-oracles`, and the

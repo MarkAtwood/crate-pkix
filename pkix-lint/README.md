@@ -55,7 +55,7 @@ layer. This is intentional:
 
 ## Built-in lints (`pkix-lint::rfc5280`)
 
-Thirteen RFC 5280 lints, each citing the section it enforces. `Scope` is
+Fourteen RFC 5280 lints, each citing the section it enforces. `Scope` is
 the chain position the lint asks about; see `SubjectKind` and
 `LintRunner::run_chain`, which takes one per certificate.
 
@@ -73,15 +73,24 @@ the chain position the lint asks about; see `SubjectKind` and
 | `rfc5280.cert.nc.ca_only` | `nameConstraints` only in a CA certificate (§4.2.1.10) | Leaf |
 | `rfc5280.cert.nc.non_empty` | `nameConstraints` constrains something (§4.2.1.10) | Any |
 | `rfc5280.cert.nc.dnsname_syntax` | `dNSName` constraint bases in the preferred name syntax (§4.2.1.10) | Any |
-| `rfc5280.cert.aia.syntax` | `authorityInfoAccess` decodes and is non-empty (§4.2.2.1) | Any |
+| `rfc5280.cert.aia.non_empty` | `authorityInfoAccess` holds at least one `AccessDescription` (§4.2.2.1) | Any |
+| `rfc5280.cert.extensions.syntax` | Each standard extension's `extnValue` decodes as the type its `extnID` names (§4.2) | Any |
 
-Two notes the module documentation expands on. `rfc5280.cert.eku.server_auth_required`
-is use-case specific to TLS server certificates and must be registered through a
-profile that bundles it with other TLS-server lints, not against arbitrary leaves.
-And every lint that decodes an extension in order to check its contents reports a
-decode failure as an `Error`, so one malformed extension draws a finding from each
-lint that reads it — deliberate, and measured, under "A malformed extension is an
-`Error`, from every lint that reads it".
+Two notes the module documentation expands on.
+
+`rfc5280.cert.eku.server_auth_required` is use-case specific to TLS server
+certificates and must be registered through a profile that bundles it with
+other TLS-server lints, not against arbitrary leaves.
+
+And `rfc5280.cert.extensions.syntax` owns every extension decode. A lint whose
+rule is about an extension's *contents* returns `NotApplicable` when the
+extension does not decode, because it has nothing to say about contents it
+cannot read — so **a lint set holding any of the others must hold that one**,
+or a certificate whose extension no parser accepts passes silently. The three
+profiles in this workspace that bundle content lints all do. The alternative,
+each reader reporting its own `Error`, is what this crate did until PKIX-64rb;
+the measurement that decided against it is under "A malformed extension is one
+lint's finding, not every reader's".
 
 CA/B Forum TLS BR lints (`cabf.br.tls.*`) — SC-081 phased validity caps,
 SHA-1 prohibition, RSA key sizes, SAN presence and criticality, EKU presence,

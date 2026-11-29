@@ -74,9 +74,13 @@ pub fn is_self_issued(cert: &Certificate) -> bool {
 /// is not an assertion of `cA`, so both answer `false`. RFC 5280
 /// §4.2.1.9 gives the first case that meaning explicitly ("If the basic
 /// constraints extension is not present [...] then the certified public
-/// key MUST NOT be used to verify certificate signatures");
-/// [`crate::rfc5280::Rfc5280BasicConstraintsCaLeafLint`] owns the
-/// malformed case.
+/// key MUST NOT be used to verify certificate signatures").
+///
+/// The malformed case is reported by
+/// [`crate::rfc5280::Rfc5280ExtensionSyntaxLint`], the one lint in this
+/// crate whose rule is that an extension decodes at all. Every other
+/// lint treats an extension it cannot read as one it has nothing to say
+/// about, and so does this predicate.
 #[must_use]
 pub fn asserts_ca(cert: &Certificate) -> bool {
     find_extension(cert, OID_BASIC_CONSTRAINTS).is_some_and(|ext| {

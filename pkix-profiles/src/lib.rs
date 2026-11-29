@@ -204,7 +204,13 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
     /// or iPAddress (RFC 6125), id-kp-serverAuth EKU presence (RFC 5280 + RFC 6125),
     /// subscriber-cert basicConstraints non-CA (RFC 5280 §4.2.1.9), SAN required
     /// when Subject DN is empty (RFC 5280 §4.2.1.6), outer/inner signatureAlgorithm
-    /// match (RFC 5280 §4.1), and serial-number length cap (RFC 5280 §4.1.2.2).
+    /// match (RFC 5280 §4.1), and serial-number length cap (RFC 5280 §4.1.2.2).    ///
+    /// `rfc5280.cert.extensions.syntax` is in the bundle because the rest
+    /// of it needs it (PKIX-64rb). Every lint here that reads an
+    /// extension's contents returns `NotApplicable` when the extension
+    /// does not decode, leaving the decode to that one lint; a bundle
+    /// holding the readers and not the reporter would pass a certificate
+    /// whose extension no parser accepts.
     ///
     /// The returned slice is backed by a lazily-initialized `static OnceLock`.
     /// CA/B Forum TLS BR overlay lints (SHA-1 prohibition, RSA min-key-size,
@@ -215,6 +221,7 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
             std::sync::OnceLock::new();
         LINTS.get_or_init(|| {
             vec![
+                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
                 Box::new(pkix_lint::rfc6125::Rfc6125TlsServerSanLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint),
@@ -405,7 +412,13 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
     /// id-kp-emailProtection EKU presence (RFC 8551 §3.3), rfc822Name /
     /// SmtpUTF8Mailbox equivalence when both are present (RFC 8398 §3),
     /// outer/inner signatureAlgorithm match (RFC 5280 §4.1), and
-    /// serial-number length cap (RFC 5280 §4.1.2.2).
+    /// serial-number length cap (RFC 5280 §4.1.2.2).    ///
+    /// `rfc5280.cert.extensions.syntax` is in the bundle because the rest
+    /// of it needs it (PKIX-64rb). Every lint here that reads an
+    /// extension's contents returns `NotApplicable` when the extension
+    /// does not decode, leaving the decode to that one lint; a bundle
+    /// holding the readers and not the reporter would pass a certificate
+    /// whose extension no parser accepts.
     ///
     /// The returned slice is backed by a lazily-initialized `static OnceLock`.
     /// CA/B Forum S/MIME BR overlay lints are NOT included here — those would
@@ -416,6 +429,7 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
             std::sync::OnceLock::new();
         LINTS.get_or_init(|| {
             vec![
+                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
                 Box::new(pkix_lint::rfc8398::Rfc8398SmimeSanLint),
                 Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
                 Box::new(pkix_lint::rfc8398::Rfc8398SmimeMailboxEquivalenceLint),

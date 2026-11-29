@@ -332,9 +332,17 @@ asserted before anyone checked it, and only the check made it true.
 
 This is not a CA/B Forum conformance claim. 32 entries of one corpus is
 not the Baseline Requirements, and a consumer who needs that should
-still run zlint or pkilint. One lint was also deliberately left
-unwritten; `pkix-lint`'s `rfc5280` module documentation names it, gives
-the measurement behind the decision, and cites `PKIX-64rb`.
+still run zlint or pkilint.
+
+One of the 32 changed owner afterwards, under PKIX-64rb, which settled
+what a lint reports when the extension it reads does not decode: one
+lint, `rfc5280.cert.extensions.syntax`, reports every extension
+decode, and every reader returns `NotApplicable`.
+`webpki::malformed-aia` therefore belongs to that lint rather than to
+`rfc5280.cert.aia.non_empty`, because an `authorityInfoAccess` holding
+the ASCII bytes of the word "malformed" violates RFC 5280 §4.2 and
+never reaches §4.2.2.1's `SIZE (1..MAX)`. The measurement behind the
+decision is in `pkix-lint`'s `rfc5280` module documentation.
 
 **Status**: **intentional**, with three carve-outs that are also
 intentional and are *stricter* than §6.1: the trust anchor is validated

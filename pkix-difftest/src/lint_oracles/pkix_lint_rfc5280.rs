@@ -12,7 +12,7 @@
 //!
 //! # The catalogue, and why it is built by hand
 //!
-//! `pkix-lint` implements thirteen RFC 5280 lints, enumerated in
+//! `pkix-lint` implements fourteen RFC 5280 lints, enumerated in
 //! [`PkixLintRfc5280Oracle::new`]. Five of them predate PKIX-9kag; the
 //! other eight were written for it, because PKIX-x2gx measured the
 //! stance in `pkix-path`'s crate docs — "those rules belong to the lint
@@ -42,12 +42,12 @@
 use der::Decode as _;
 use pkix_lint::{
     rfc5280::{
-        Rfc5280AiaSyntaxLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
-        Rfc5280EkuServerAuthLint, Rfc5280KeyCertSignRequiresCaLint, Rfc5280MaxSerialLengthLint,
-        Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
-        Rfc5280NameConstraintsNonEmptyLint, Rfc5280SanDnsNameSyntaxLint,
-        Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
-        Rfc5280SkiRequiredLint,
+        Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
+        Rfc5280EkuServerAuthLint, Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignRequiresCaLint,
+        Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
+        Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
+        Rfc5280SanDnsNameSyntaxLint, Rfc5280SanRequiredWhenSubjectEmptyLint,
+        Rfc5280SignatureAlgorithmMatchLint, Rfc5280SkiRequiredLint,
     },
     Lint, LintRunner, SubjectKind,
 };
@@ -85,7 +85,13 @@ impl PkixLintRfc5280Oracle {
             Box::new(Rfc5280NameConstraintsDnsNameSyntaxLint),
             Box::new(Rfc5280SanDnsNameSyntaxLint),
             Box::new(Rfc5280KeyCertSignRequiresCaLint),
-            Box::new(Rfc5280AiaSyntaxLint),
+            Box::new(Rfc5280AiaNonEmptyLint),
+            // PKIX-64rb: this one owns every extension decode, so the
+            // thirteen above are free to return NotApplicable on an
+            // extension they cannot read. Leaving it out of a lint set
+            // that holds any of them turns a malformed extension into a
+            // silent pass.
+            Box::new(Rfc5280ExtensionSyntaxLint),
         ];
         Self {
             runner: LintRunner::new(lints),
@@ -156,10 +162,11 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "rfc5280.cert.aia.syntax",
+                "rfc5280.cert.aia.non_empty",
                 "rfc5280.cert.aki.required",
                 "rfc5280.cert.bc.ca_false_for_leaf",
                 "rfc5280.cert.eku.server_auth_required",
+                "rfc5280.cert.extensions.syntax",
                 "rfc5280.cert.keyusage.keycertsign_requires_ca",
                 "rfc5280.cert.nc.ca_only",
                 "rfc5280.cert.nc.dnsname_syntax",

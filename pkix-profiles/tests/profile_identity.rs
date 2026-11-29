@@ -113,3 +113,51 @@ fn these_profiles_require_no_policy_oids() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// PKIX-64rb: a lint set holding a content lint must hold the lint that
+// reports an extension decode.
+// ---------------------------------------------------------------------------
+
+/// Every lint in `pkix-lint` whose rule is about an extension's contents
+/// returns `NotApplicable` when the extension does not decode, leaving
+/// the decode to `rfc5280.cert.extensions.syntax`. A bundle holding the
+/// readers and not the reporter therefore passes a certificate whose
+/// extension no parser accepts — the silent miss the old convention
+/// existed to prevent, reintroduced by omission.
+///
+/// Both of this crate's `LintProfile` impls bundle content lints, so
+/// both must bundle that one. Asserted rather than left to the module
+/// documentation, because the failure mode is a lint set that looks
+/// complete and is quietly blind.
+///
+/// Oracle: `pkix_lint::rfc5280`'s documented contract, under "A
+/// malformed extension is one lint's finding, not every reader's".
+#[test]
+fn every_lint_bundle_reports_extension_decodes() {
+    use pkix_lint::LintProfile as _;
+
+    const REPORTER: &str = "rfc5280.cert.extensions.syntax";
+
+    for (name, lints) in [
+        (
+            "BasicTlsProfile",
+            pkix_profiles::BasicTlsProfile.lints().to_vec(),
+        ),
+        (
+            "BasicSmimeProfile",
+            pkix_profiles::BasicSmimeProfile.lints().to_vec(),
+        ),
+    ] {
+        let ids: Vec<&str> = lints.iter().map(|l| l.id()).collect();
+        assert!(
+            ids.contains(&REPORTER),
+            "{name} bundles content lints ({ids:?}) and must bundle \
+             {REPORTER}, or an undecodable extension passes silently"
+        );
+        assert!(
+            ids.len() > 1,
+            "{name} is expected to bundle content lints as well"
+        );
+    }
+}

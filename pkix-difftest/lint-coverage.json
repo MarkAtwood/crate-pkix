@@ -698,12 +698,17 @@
     {
       "findings": [
         {
-          "id": "rfc5280.cert.aia.syntax",
+          "id": "rfc5280.cert.extensions.syntax",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
         },
         {
           "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        },
+        {
+          "id": "rfc5280.cert.extensions.syntax",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
         }

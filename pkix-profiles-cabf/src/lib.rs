@@ -315,32 +315,59 @@ impl Profile for WebPkiProfile {
     }
 }
 
+/// The lints `WebPkiProfile` bundles: the CA/B Forum TLS BR set, plus
+/// `rfc5280.cert.extensions.syntax`.
+///
+/// That last one is not a CA/B Forum lint and is in the bundle because
+/// the rest of it needs it (PKIX-64rb). Five of the BR lints read an
+/// extension's contents and return `NotApplicable` when the extension
+/// does not decode, leaving the decode to `pkix-lint`'s one lint whose
+/// rule is that an extension decodes at all. A bundle holding the
+/// readers and not the reporter would pass a certificate whose
+/// `subjectAltName` no parser accepts.
+///
+/// It is added here, at the profile, rather than inside
+/// [`pkix_lint_cabf::cabf_tls_br::all_lints`], because that constructor
+/// is the CA/B Forum TLS BR set and an `rfc5280.*` id does not belong in
+/// it. Bundling across specifications is what a profile is for.
+fn web_pki_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
+    let mut lints = pkix_lint_cabf::cabf_tls_br::all_lints();
+    lints.push(Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint));
+    lints
+}
+
 impl pkix_lint::LintProfile for WebPkiProfile {
-    /// Return the canonical list of CA/B Forum TLS BR lints bundled with this profile.
+    /// Return the list of lints bundled with this profile.
     ///
     /// The returned slice is backed by a lazily-initialized `static OnceLock`,
     /// so calling `lints()` multiple times is cheap. The lint instances inside
     /// the slice are different objects from those used inside a [`pkix_lint::LintRunner`]
     /// produced by [`lint_runner`](#method.lint_runner): each call to
-    /// `lint_runner()` allocates a fresh set of instances via
-    /// [`pkix_lint_cabf::cabf_tls_br::all_lints`]. Both routes source their
-    /// lint types from the same constructor; the objects are distinct
-    /// allocations. The set of lint IDs is identical.
+    /// `lint_runner()` allocates a fresh set of instances. Both routes
+    /// source their lint types from the same private constructor; the
+    /// objects are distinct allocations. The set of lint IDs is
+    /// identical, and is
+    /// [`pkix_lint_cabf::cabf_tls_br::all_lints`] plus
+    /// [`pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint`], which the
+    /// CA/B Forum set needs in order to work: five of its lints read an
+    /// extension's contents and return `NotApplicable` when the
+    /// extension does not decode, leaving the decode to that one
+    /// (PKIX-64rb).
     fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
         // `OnceLock` (stable since Rust 1.70) gives us a lazily-initialized
         // static `Vec<Box<dyn Lint>>` whose reference outlives `&self`.
         static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
             std::sync::OnceLock::new();
-        LINTS.get_or_init(pkix_lint_cabf::cabf_tls_br::all_lints)
+        LINTS.get_or_init(web_pki_lints)
     }
 
     /// Allocate a fresh [`pkix_lint::LintRunner`] backed by a new set of
-    /// CA/B Forum TLS BR lint instances on each call.
+    /// lint instances on each call.
     ///
     /// For repeated use, cache the returned [`pkix_lint::LintRunner`] at the
     /// call site rather than calling this method on every evaluation.
     fn lint_runner(&self) -> pkix_lint::LintRunner {
-        pkix_lint::LintRunner::new(pkix_lint_cabf::cabf_tls_br::all_lints())
+        pkix_lint::LintRunner::new(web_pki_lints())
     }
 }
 

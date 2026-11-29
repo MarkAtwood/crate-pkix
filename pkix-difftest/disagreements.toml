@@ -54,6 +54,14 @@ lint-coverage.json and the per-entry table is in
 disagreement-classification.md, so naming a layer is checkable rather
 than rhetorical. A new entry classified scope should name the lint that
 owns its rule, and if no such lint exists, say so.
+
+Name the lint whose rule the entry violates, not merely a lint that
+fires on the certificate. PKIX-64rb moved webpki::malformed-aia from
+rfc5280.cert.aia.non_empty to rfc5280.cert.extensions.syntax for that
+reason: its authorityInfoAccess holds the ASCII bytes of the word
+"malformed", so what it breaks is RFC 5280 4.2 -- an extnValue must be
+the DER encoding of the type its extnID names -- and it never reaches
+4.2.2.1's SIZE (1..MAX).
 """
 
 unimplemented = """

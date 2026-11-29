@@ -31,6 +31,16 @@ Maintained on a best-effort basis. If your deployment depends on bit-exact CA/B 
   `cabf.br.tls.eku.server_auth` reports an `Error` on every intermediate
   that correctly declines to assert `id-kp-serverAuth`.
 
+  Five of the lints read an extension's contents, and return
+  `NotApplicable` when the extension does not decode:
+  `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` is the one lint that
+  reports a decode, under RFC 5280 §4.2 (PKIX-64rb). A lint set holding
+  any of the five must hold that one too, or a certificate whose
+  extension no parser accepts passes silently.
+  `pkix_profiles_cabf::WebPkiProfile` bundles it for exactly that
+  reason, which is why its lint list is `all_lints()` plus one
+  non-CA/B-Forum id.
+
 Future bundles (`cabf_smime_br`, `cabf_cs_br`) and zlint-derived catalog
 content will land via PKIX-amgn.8 and friends. The wire format for the
 vendored catalog data is an open design question (OSCAL Catalog JSON is

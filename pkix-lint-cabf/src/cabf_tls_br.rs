@@ -580,7 +580,10 @@ impl Lint for SanRequiredLint {
                 LintResult::error("SubjectAltName extension is present but contains no names")
             }
             Ok(_) => LintResult::Pass,
-            Err(_) => LintResult::error("SubjectAltName extension value is malformed DER"),
+            // `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+            // decode (PKIX-64rb): a lint about an extension's contents has
+            // nothing to say about contents it cannot read.
+            Err(_) => LintResult::NotApplicable,
         }
     }
 }
@@ -654,7 +657,8 @@ impl Lint for EkuServerAuthLint {
                     )
                 }
             }
-            Err(_) => LintResult::error("ExtendedKeyUsage extension value is malformed DER"),
+            // `Rfc5280ExtensionSyntaxLint` reports the decode (PKIX-64rb).
+            Err(_) => LintResult::NotApplicable,
         }
     }
 }
@@ -724,8 +728,9 @@ impl Lint for BcCaFlagLint {
             );
         };
 
+        // `Rfc5280ExtensionSyntaxLint` reports the decode (PKIX-64rb).
         x509_cert::ext::pkix::BasicConstraints::from_der(bc_ext.extn_value.as_bytes()).map_or(
-            LintResult::error("BasicConstraints extension value is malformed DER"),
+            LintResult::NotApplicable,
             |bc| {
                 if bc.ca {
                     LintResult::Pass
@@ -813,7 +818,9 @@ impl Lint for BcCaFlagLint {
 ///   against SAN entries, and with no SAN there is nothing to compare
 ///   against; `cabf.br.tls.san.required` owns the missing extension, and
 ///   reporting it twice under two ids would double-count one defect.
-/// - `subjectAltName` present and not decodable → `Error`.
+/// - `subjectAltName` present and not decodable → `NotApplicable`;
+///   `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+///   decode.
 /// - Any of the three comparisons succeeds → `Pass`.
 /// - None does → `Error` naming the CN.
 ///
@@ -888,16 +895,9 @@ impl Lint for CnMatchesSanLint {
         let Some(ext) = find_extension(cert, OID_SUBJECT_ALT_NAME) else {
             return LintResult::NotApplicable;
         };
-        let san = match SubjectAltName::from_der(ext.extn_value.as_bytes()) {
-            Ok(san) => san,
-            Err(e) => {
-                return LintResult::error(format!(
-                    "subjectAltName extension value is not a decodable \
-                     SubjectAltName, so the commonName cannot be compared \
-                     against it: {}",
-                    truncate_for_detail(&e.to_string())
-                ));
-            }
+        // `Rfc5280ExtensionSyntaxLint` reports the decode (PKIX-64rb).
+        let Ok(san) = SubjectAltName::from_der(ext.extn_value.as_bytes()) else {
+            return LintResult::NotApplicable;
         };
 
         if cn_is_a_san_value(common_name, &san) {
@@ -1152,7 +1152,9 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 /// - `authorityKeyIdentifier` absent → `Pass`. §7.1.2.1.2 lists the
 ///   extension as RECOMMENDED, not MUST; §7.1.2.1.3 constrains it only
 ///   if it is there.
-/// - Present and not decodable → `Error`.
+/// - Present and not decodable → `NotApplicable`;
+///   `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+///   decode.
 /// - `keyIdentifier` absent → `Error`.
 /// - `authorityCertIssuer` or `authorityCertSerialNumber` present →
 ///   `Error` naming which.
@@ -1208,15 +1210,9 @@ impl Lint for AkiRootFieldsLint {
         let Some(aki_ext) = find_extension(cert, OID_AUTHORITY_KEY_IDENTIFIER) else {
             return LintResult::Pass;
         };
-        let aki = match AuthorityKeyIdentifier::from_der(aki_ext.extn_value.as_bytes()) {
-            Ok(aki) => aki,
-            Err(e) => {
-                return LintResult::error(format!(
-                    "authorityKeyIdentifier extension value is not a decodable \
-                     AuthorityKeyIdentifier: {}",
-                    truncate_for_detail(&e.to_string())
-                ));
-            }
+        // `Rfc5280ExtensionSyntaxLint` reports the decode (PKIX-64rb).
+        let Ok(aki) = AuthorityKeyIdentifier::from_der(aki_ext.extn_value.as_bytes()) else {
+            return LintResult::NotApplicable;
         };
 
         let mut faults: Vec<&str> = Vec::new();

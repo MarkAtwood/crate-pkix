@@ -33,7 +33,13 @@ use x509_cert::Certificate;
 /// Verified via: `python3 -c "import calendar; print(calendar.timegm((2026,1,1,0,0,0,0,0,0)))"`
 const T_2026_JAN_01: u64 = 1_767_225_600;
 
-/// The canonical lint ids the bundle must hold, as of PKIX-9kag.
+/// The lint ids the bundle must hold, as of PKIX-64rb.
+///
+/// `rfc5280.cert.extensions.syntax` is not a CA/B Forum lint and is here
+/// deliberately: five of the BR lints read an extension's contents and
+/// return `NotApplicable` when it does not decode, and that lint is the
+/// one that reports the decode. A bundle with the readers and not the
+/// reporter would pass a certificate whose extension no parser accepts.
 const EXPECTED_IDS: &[&str] = &[
     "cabf.br.tls.aki.root_fields",
     "cabf.br.tls.alg.sha1_prohibited",
@@ -44,6 +50,7 @@ const EXPECTED_IDS: &[&str] = &[
     "cabf.br.tls.san.criticality",
     "cabf.br.tls.san.required",
     "cabf.br.tls.validity.max",
+    "rfc5280.cert.extensions.syntax",
 ];
 
 /// Load `leaf-p256-365d-cn-matches-san.der` from the shared
@@ -74,20 +81,94 @@ fn web_pki_profile_lints_method_has_all_ids() {
 }
 
 #[test]
-fn web_pki_profile_lints_matches_canonical_constructor() {
+fn web_pki_profile_lints_is_the_cabf_set_plus_the_extension_syntax_lint() {
     // Cross-validation against the independent oracle:
-    // `pkix_lint_cabf::cabf_tls_br::all_lints` is the canonical constructor.
-    // WebPkiProfile's LintProfile impl must return the same lint IDs.
+    // `pkix_lint_cabf::cabf_tls_br::all_lints` is the canonical CA/B
+    // Forum constructor, and the profile's job is to bundle that set
+    // with whatever else the set needs to work.
     let from_profile: Vec<&str> = WebPkiProfile.lints().iter().map(|l| l.id()).collect();
     let from_constructor: Vec<String> = pkix_lint_cabf::cabf_tls_br::all_lints()
         .iter()
         .map(|l| l.id().to_string())
         .collect();
-    let from_constructor_ref: Vec<&str> = from_constructor.iter().map(String::as_str).collect();
+    let mut expected: Vec<&str> = from_constructor.iter().map(String::as_str).collect();
+    expected.push("rfc5280.cert.extensions.syntax");
     assert_eq!(
-        from_profile, from_constructor_ref,
-        "WebPkiProfile::lints() must mirror pkix_lint_cabf::cabf_tls_br::all_lints()"
+        from_profile, expected,
+        "WebPkiProfile::lints() must be all_lints() plus the extension-syntax lint"
     );
+    assert!(
+        !from_constructor.iter().any(|id| id.starts_with("rfc5280.")),
+        "the CA/B Forum constructor must stay CA/B Forum only; bundling \
+         across specifications is the profile's job"
+    );
+}
+
+/// The reason the bundle carries a non-CA/B Forum lint: without it, a
+/// malformed `subjectAltName` is reported by nothing at all.
+///
+/// Oracle: the certificate is `leaf-p256-365d-cn-matches-san.der` with
+/// its `subjectAltName` value replaced by four bytes that are not a
+/// `SubjectAltName`, so the three BR lints that read it
+/// (`san.required`, `san.criticality`, `cn.matches_san`) each have
+/// nothing to say, and the extension-syntax lint has everything to say.
+#[test]
+fn a_malformed_extension_is_reported_by_the_bundle() {
+    let der = include_bytes!(
+        "../../pkix-path/tests/fixtures/policy-checks/leaf-p256-365d-cn-matches-san.der"
+    );
+    let cert = Certificate::from_der(der).expect("fixture is valid DER");
+    let broken = break_subject_alt_name(&cert);
+
+    let findings =
+        WebPkiProfile
+            .lint_runner()
+            .run_cert(&broken, SubjectKind::Leaf, 0, T_2026_JAN_01);
+    let reported: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.result.is_finding())
+        .map(|f| f.lint_id.as_ref())
+        .collect();
+    assert_eq!(reported, ["rfc5280.cert.extensions.syntax"]);
+}
+
+/// Replace `cert`'s `subjectAltName` value with bytes that are not a
+/// `SubjectAltName`, re-encoding the certificate around the edit.
+///
+/// The signature no longer verifies, which no certificate-scope lint
+/// checks.
+fn break_subject_alt_name(cert: &Certificate) -> Certificate {
+    use der::Encode as _;
+
+    // 2.5.29.17, as the DER of an OBJECT IDENTIFIER, so the edit can be
+    // made on the encoded certificate without a mutable mirror of
+    // x509-cert's private fields.
+    let der = cert.to_der().expect("re-encode fixture");
+    let oid: der::asn1::ObjectIdentifier = "2.5.29.17".parse().expect("OID");
+    let needle = oid.to_der().expect("encode OID");
+    let at = find_subsequence(&der, &needle).expect("fixture carries a subjectAltName");
+
+    // Immediately after the extnID comes the OCTET STRING extnValue
+    // (the fixture's SAN is non-critical, so there is no BOOLEAN
+    // between them). Replace its contents with a same-length run of
+    // 0xFF, which is not a valid GeneralNames.
+    let value_tag = at + needle.len();
+    assert_eq!(der[value_tag], 0x04, "expected an OCTET STRING extnValue");
+    let len = usize::from(der[value_tag + 1]);
+    assert!(len < 0x80, "fixture's SAN is short-form DER");
+    let mut edited = der.clone();
+    for byte in &mut edited[value_tag + 2..value_tag + 2 + len] {
+        *byte = 0xff;
+    }
+
+    Certificate::from_der(&edited).expect("the edit keeps the certificate decodable")
+}
+
+/// First index at which `needle` occurs in `haystack`.
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 #[test]

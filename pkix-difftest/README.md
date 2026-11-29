@@ -367,19 +367,38 @@ faith.
 not a statement about what a consumer running zlint would catch, in
 either direction.
 
-One lint was deliberately not written, and it is worth knowing which.
-Every lint that decodes an extension in order to check its contents
-reports a decode failure as an `Error`, so one malformed
-`subjectAltName` draws a finding from each lint that reads it.
-`rfc5280.cert.san.dnsname_syntax` records 567 findings over
-x509-limbo's 39,975 certificates; an independent DER walker attributes
-506 of those to a `GeneralName` tag `x509-cert` has no variant for and
-50 to a genuinely malformed `dNSName`, and cannot classify 11. So the
-large majority of what that lint reports here is "could not evaluate",
-not "bad dNSName". The fix is an `rfc5280.cert.san.syntax` lint owning
-the decode and `NotApplicable` from the rest, which is a change to a
-convention two pre-existing lints already follow and should be made for
-the whole crate at once. `PKIX-64rb` holds it.
+One entry's owning lint moved under `PKIX-64rb`, and the reason is
+worth recording because it is a fact about this measurement rather than
+about the corpus.
+
+Until then, every lint that decoded an extension in order to check its
+contents reported a decode failure as its own `Error`, so one malformed
+`subjectAltName` drew a finding from each of the six lints that read
+it. `rfc5280.cert.san.dnsname_syntax` recorded 567 findings over
+x509-limbo's 39,975 certificates, of which only 49 were about a
+`dNSName`. `PKIX-64rb` gave the decode to one lint,
+`rfc5280.cert.extensions.syntax`, and had every reader return
+`NotApplicable`:
+
+| | before | after |
+|---|---:|---:|
+| `rfc5280.cert.san.dnsname_syntax` | 567 | 49 |
+| `cabf.br.tls.san.required` | 1,493 | 975 |
+| `rfc5280.cert.extensions.syntax` | — | 519 |
+| all lints, every certificate | 6,407 | 5,887 |
+
+`webpki::malformed-aia` is the entry that moved: its
+`authorityInfoAccess` value is the nine ASCII bytes of the word
+"malformed", which violates RFC 5280 §4.2 rather than §4.2.2.1's `SIZE
+(1..MAX)` — you cannot reach the size constraint without decoding
+first. So its owner is now `rfc5280.cert.extensions.syntax`, and
+`rfc5280.cert.aia.non_empty` (named `aia.syntax` for the few hours
+between the two beads) keeps the half the decoder does not enforce.
+
+A consequence to know about if you build a lint set by hand: a set that
+holds any content lint must hold `rfc5280.cert.extensions.syntax`, or a
+certificate whose extension no parser accepts passes silently. The
+three profiles in this workspace that bundle content lints all do.
 
 ### The 2,902, and why it is 42
 

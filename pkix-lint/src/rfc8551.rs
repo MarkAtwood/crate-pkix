@@ -21,7 +21,7 @@
 use der::{asn1::ObjectIdentifier, Decode as _};
 use x509_cert::Certificate;
 
-use crate::{truncate_for_detail, Lint, LintResult, Scope, Severity, SubjectKind};
+use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
 
 // ---------------------------------------------------------------------------
 // OID constants
@@ -70,7 +70,8 @@ const ID_KP_EMAIL_PROTECTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1
 /// - `ExtendedKeyUsage` present and contains `id-kp-emailProtection` → `Pass`.
 /// - `ExtendedKeyUsage` present but does not contain `id-kp-emailProtection`
 ///   → `Error`.
-/// - `ExtendedKeyUsage` extension value is malformed → `Error`.
+/// - `ExtendedKeyUsage` extension value is not decodable →
+///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the decode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rfc8551EkuEmailProtectionLint;
 
@@ -132,13 +133,9 @@ impl Lint for Rfc8551EkuEmailProtectionLint {
                     )
                 }
             }
-            Err(e) => {
-                let e_str = e.to_string();
-                let safe_e = truncate_for_detail(&e_str);
-                LintResult::error(format!(
-                    "ExtendedKeyUsage extension value is malformed DER: {safe_e}"
-                ))
-            }
+            // `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports
+            // the decode (PKIX-64rb).
+            Err(_) => LintResult::NotApplicable,
         }
     }
 }

@@ -11,48 +11,54 @@
 //!
 //! [rfc5280]: https://www.rfc-editor.org/rfc/rfc5280
 //!
-//! # A malformed extension is an `Error`, from every lint that reads it
+//! # A malformed extension is one lint's finding, not every reader's
 //!
-//! A lint whose rule is about an extension's *contents* still has to
-//! decode the extension first, and the decode can fail. Every lint here
-//! reports that as an `Error` whose detail names the decode failure,
-//! rather than as `NotApplicable`. [`Rfc5280BasicConstraintsCaLeafLint`]
-//! has done this since it was written ("cannot confirm cA=FALSE"), and
-//! the lints added under PKIX-9kag follow it.
+//! A lint whose rule is about an extension's *contents* has to decode
+//! the extension first, and the decode can fail. Exactly one lint
+//! reports that: [`Rfc5280ExtensionSyntaxLint`], whose rule is RFC 5280
+//! §4.2's requirement that an `extnValue` be the DER encoding of the
+//! type its `extnID` names. Every other lint in this crate, and in
+//! `pkix-lint-cabf`, returns [`LintResult::NotApplicable`] — a lint
+//! about contents has nothing to say about contents it cannot read.
 //!
-//! The reason is that the lint set a consumer registers is their choice.
-//! `NotApplicable` would mean that a consumer who registered
-//! `rfc5280.cert.san.dnsname_syntax` and nothing else saw a certificate
-//! with an undecodable `subjectAltName` pass silently — the worst
-//! outcome available, since an extension a parser rejects is certainly
-//! not conforming.
+//! It went the other way first, with each reading lint reporting its own
+//! `Error`, and the argument for that was real: a consumer who registers
+//! one lint and nothing else still hears about a malformed extension,
+//! where `NotApplicable` would let it pass silently. The measurement
+//! under PKIX-64rb decided against it. One malformed `subjectAltName`
+//! drew a finding from each of the six lints that read it, and the
+//! counts stopped meaning what the ids said — of the 567 findings
+//! `rfc5280.cert.san.dnsname_syntax` recorded over x509-limbo's 39,975
+//! certificates, 506 were "could not evaluate" rather than "bad
+//! dNSName", nearly all of them the BetterTLS name-constraints suite
+//! planting `GeneralName` context tags 13 and 15 on purpose.
 //!
-//! The price is that one malformed extension produces one finding per
-//! lint that reads it, and it is not a small price on a corpus built to
-//! exercise parsers. `rfc5280.cert.san.dnsname_syntax` records 567
-//! findings over x509-limbo's 39,975 certificates. Attributing each to
-//! a cause with an independent DER walker (PKIX-9kag):
+//! The silent-miss worry is answered better by the lint that now fires:
+//! its id means "this extension is malformed", so one finding says one
+//! thing. What a consumer gives up is hearing it without registering
+//! that lint, so **a profile that bundles any content lint must bundle
+//! `rfc5280.cert.extensions.syntax` too**. The three profiles in this
+//! workspace that bundle content lints all do:
+//! `pkix_profiles::BasicTlsProfile`, `pkix_profiles::BasicSmimeProfile`
+//! and `pkix_profiles_cabf::WebPkiProfile`.
 //!
-//! | | findings |
-//! |---|---:|
-//! | `subjectAltName` holds a `GeneralName` tag `x509-cert` has no variant for | 506 |
-//! | `subjectAltName` holds a `dNSName` that fails the preferred name syntax | 50 |
-//! | the walker could not say which | 11 |
+//! What it bought, measured over the same 39,975 certificates after the
+//! change:
 //!
-//! So the large majority of what this lint reports on that corpus is
-//! "could not evaluate", not "bad dNSName" — almost all of it the
-//! BetterTLS name-constraints suite, which plants `GeneralName` context
-//! tags 13 and 15 on purpose. The walker is a hand-rolled scan rather
-//! than a parser, which is what makes it independent of the code under
-//! test and also why eleven findings are unattributed; the conclusion
-//! does not turn on them.
+//! | | before | after |
+//! |---|---:|---:|
+//! | `rfc5280.cert.san.dnsname_syntax` | 567 | 49 |
+//! | `cabf.br.tls.san.required` | 1,493 | 975 |
+//! | `rfc5280.cert.extensions.syntax` | — | 519 |
+//! | all lints, every certificate | 6,407 | 5,887 |
 //!
-//! The alternative design is one `rfc5280.cert.san.syntax` lint owning
-//! the decode and `NotApplicable` from the rest, which would make each
-//! count mean what its id says. It is deliberately not done here: it
-//! changes a convention this crate already applies elsewhere, and such
-//! a change should be made for the whole crate at once rather than for
-//! the newest lints only. PKIX-64rb holds that question.
+//! 1,039 findings about 519 certificates became 519 findings about 519
+//! certificates, and `rfc5280.cert.san.dnsname_syntax` now reports 49
+//! malformed `dNSName`s and nothing else. The 519 are 518 certificates
+//! whose `subjectAltName` does not decode and one whose
+//! `authorityInfoAccess` does not; across the other fifteen extensions
+//! in the table, every certificate in the corpus decodes, so the wider
+//! coverage cost no false positives.
 //!
 //! # Provenance
 //!
@@ -108,6 +114,39 @@ const OID_NAME_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5
 /// `AuthorityInfoAccess` extension OID — RFC 5280 §4.2.2.1.
 const OID_AUTHORITY_INFO_ACCESS: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.1.1");
+
+// The remaining RFC 5280 §4.2.1 / §4.2.2 certificate extensions. No lint
+// here reads their contents; `Rfc5280ExtensionSyntaxLint` checks that
+// they decode, which is a rule about every extension RFC 5280 defines
+// and not only the ones this crate happens to have a content lint for.
+
+/// `CertificatePolicies` extension OID — RFC 5280 §4.2.1.4.
+const OID_CERTIFICATE_POLICIES: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.32");
+
+/// `PolicyMappings` extension OID — RFC 5280 §4.2.1.5.
+const OID_POLICY_MAPPINGS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.33");
+
+/// `IssuerAltName` extension OID — RFC 5280 §4.2.1.7.
+const OID_ISSUER_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.18");
+
+/// `SubjectDirectoryAttributes` extension OID — RFC 5280 §4.2.1.8.
+const OID_SUBJECT_DIRECTORY_ATTRIBUTES: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.9");
+
+/// `PolicyConstraints` extension OID — RFC 5280 §4.2.1.11.
+const OID_POLICY_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.36");
+
+/// `CRLDistributionPoints` extension OID — RFC 5280 §4.2.1.13.
+const OID_CRL_DISTRIBUTION_POINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.31");
+
+/// `InhibitAnyPolicy` extension OID — RFC 5280 §4.2.1.14.
+const OID_INHIBIT_ANY_POLICY: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.54");
+
+/// `FreshestCRL` extension OID — RFC 5280 §4.2.1.15.
+const OID_FRESHEST_CRL: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.46");
+
+/// `SubjectInfoAccess` extension OID — RFC 5280 §4.2.2.2.
+const OID_SUBJECT_INFO_ACCESS: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.1.11");
 
 // ---------------------------------------------------------------------------
 // rfc5280.cert.serial_number.max_octets
@@ -367,8 +406,9 @@ impl Lint for Rfc5280MaxSerialLengthLint {
 /// - `BasicConstraints` extension absent → `Pass` (defaults to cA=FALSE).
 /// - `BasicConstraints` present with cA=FALSE → `Pass`.
 /// - `BasicConstraints` present with cA=TRUE → `Error`.
-/// - `BasicConstraints` extension value is malformed → `Error` (cannot
-///   confirm cA=FALSE).
+/// - `BasicConstraints` extension value is not decodable →
+///   `NotApplicable`. The lint cannot confirm cA=FALSE, and
+///   `rfc5280.cert.extensions.syntax` reports the decode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rfc5280BasicConstraintsCaLeafLint;
 
@@ -431,13 +471,10 @@ impl Lint for Rfc5280BasicConstraintsCaLeafLint {
                     LintResult::Pass
                 }
             }
-            Err(e) => {
-                let e_str = e.to_string();
-                let safe_e = truncate_for_detail(&e_str);
-                LintResult::error(format!(
-                    "BasicConstraints extension value is malformed DER: {safe_e}"
-                ))
-            }
+            // The decode itself is `rfc5280.cert.extensions.syntax`'s to
+            // report (PKIX-64rb): a lint about an extension's contents has
+            // nothing to say about contents it cannot read.
+            Err(_) => LintResult::NotApplicable,
         }
     }
 }
@@ -492,7 +529,8 @@ impl Lint for Rfc5280BasicConstraintsCaLeafLint {
 /// - `ExtendedKeyUsage` present and contains `id-kp-serverAuth` → `Pass`.
 /// - `ExtendedKeyUsage` present but does not contain `id-kp-serverAuth` →
 ///   `Error`.
-/// - `ExtendedKeyUsage` extension value is malformed → `Error`.
+/// - `ExtendedKeyUsage` extension value is not decodable →
+///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the decode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rfc5280EkuServerAuthLint;
 
@@ -553,13 +591,9 @@ impl Lint for Rfc5280EkuServerAuthLint {
                     )
                 }
             }
-            Err(e) => {
-                let e_str = e.to_string();
-                let safe_e = truncate_for_detail(&e_str);
-                LintResult::error(format!(
-                    "ExtendedKeyUsage extension value is malformed DER: {safe_e}"
-                ))
-            }
+            // `rfc5280.cert.extensions.syntax` reports the decode
+            // (PKIX-64rb).
+            Err(_) => LintResult::NotApplicable,
         }
     }
 }
@@ -890,24 +924,17 @@ fn check_preferred_name_syntax(name: &str, allow_wildcard: bool) -> Result<(), S
     Ok(())
 }
 
-/// Decode the `nameConstraints` extension of `cert`, if it has one.
+/// Decode the `nameConstraints` extension of `cert`, if it has one that
+/// decodes.
 ///
-/// `Some(Err(detail))` is a `nameConstraints` extension whose value is
-/// not a decodable `NameConstraints`; `None` is no extension at all.
-fn decode_name_constraints(
-    cert: &Certificate,
-) -> Option<Result<x509_cert::ext::pkix::NameConstraints, String>> {
+/// `None` covers both no extension and an extension whose value is not
+/// a decodable `NameConstraints`. The two are different defects, and
+/// neither is a defect the callers here are about: both mean there are
+/// no constraints to inspect, and the undecodable one belongs to
+/// [`Rfc5280ExtensionSyntaxLint`] (PKIX-64rb).
+fn decode_name_constraints(cert: &Certificate) -> Option<x509_cert::ext::pkix::NameConstraints> {
     let ext = find_extension(cert, OID_NAME_CONSTRAINTS)?;
-    Some(
-        x509_cert::ext::pkix::NameConstraints::from_der(ext.extn_value.as_bytes()).map_err(|e| {
-            let text = e.to_string();
-            format!(
-                "nameConstraints extension value is not a decodable \
-                 NameConstraints, so its contents cannot be checked: {}",
-                truncate_for_detail(&text)
-            )
-        }),
-    )
+    x509_cert::ext::pkix::NameConstraints::from_der(ext.extn_value.as_bytes()).ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -940,7 +967,8 @@ fn decode_name_constraints(
 ///   whose finding would otherwise be unfalsifiable.
 /// - `authorityKeyIdentifier` absent → `Error`.
 /// - Present, decodable, `keyIdentifier` absent → `Error`.
-/// - Present, not decodable → `Error`.
+/// - Present, not decodable → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode.
 /// - Present with a `keyIdentifier` → `Pass`.
 ///
 /// # What this lint does not check
@@ -1013,15 +1041,9 @@ impl Lint for Rfc5280AkiRequiredLint {
                     )
                 }
             }
-            Err(e) => {
-                let text = e.to_string();
-                LintResult::error(format!(
-                    "authorityKeyIdentifier extension value is not a decodable \
-                     AuthorityKeyIdentifier, so the presence of a keyIdentifier \
-                     cannot be confirmed: {}",
-                    truncate_for_detail(&text)
-                ))
-            }
+            // `rfc5280.cert.extensions.syntax` reports the decode
+            // (PKIX-64rb).
+            Err(_) => LintResult::NotApplicable,
         }
     }
 }
@@ -1206,8 +1228,9 @@ impl Lint for Rfc5280NameConstraintsCaOnlyLint {
 ///
 /// # Behavior
 ///
-/// - `nameConstraints` absent → `NotApplicable`.
-/// - Present and not decodable → `Error`.
+/// - `nameConstraints` absent, or present and not decodable →
+///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the
+///   decode.
 /// - Both `permittedSubtrees` and `excludedSubtrees` absent → `Error`.
 /// - Every present subtree list empty → `Error`.
 /// - At least one present subtree list non-empty → `Pass`.
@@ -1256,10 +1279,8 @@ impl Lint for Rfc5280NameConstraintsNonEmptyLint {
     }
 
     fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
-        let nc = match decode_name_constraints(cert) {
-            None => return LintResult::NotApplicable,
-            Some(Err(detail)) => return LintResult::error(detail),
-            Some(Ok(nc)) => nc,
+        let Some(nc) = decode_name_constraints(cert) else {
+            return LintResult::NotApplicable;
         };
 
         let permitted = nc.permitted_subtrees.as_deref().unwrap_or(&[]);
@@ -1336,8 +1357,9 @@ impl Lint for Rfc5280NameConstraintsNonEmptyLint {
 ///
 /// # Behavior
 ///
-/// - `nameConstraints` absent → `NotApplicable`.
-/// - Present and not decodable → `Error`.
+/// - `nameConstraints` absent, or present and not decodable →
+///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the
+///   decode.
 /// - Every `dNSName` base in `permittedSubtrees` and `excludedSubtrees`
 ///   in the preferred name syntax → `Pass`.
 /// - Any `dNSName` base not in it → `Error` naming the base and the
@@ -1390,10 +1412,8 @@ impl Lint for Rfc5280NameConstraintsDnsNameSyntaxLint {
     }
 
     fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
-        let nc = match decode_name_constraints(cert) {
-            None => return LintResult::NotApplicable,
-            Some(Err(detail)) => return LintResult::error(detail),
-            Some(Ok(nc)) => nc,
+        let Some(nc) = decode_name_constraints(cert) else {
+            return LintResult::NotApplicable;
         };
 
         for (field, subtrees) in [
@@ -1441,8 +1461,9 @@ impl Lint for Rfc5280NameConstraintsDnsNameSyntaxLint {
 ///
 /// # Behavior
 ///
-/// - `subjectAltName` absent → `NotApplicable`.
-/// - Present and not decodable → `Error`.
+/// - `subjectAltName` absent, or present and not decodable →
+///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the
+///   decode.
 /// - Every `dNSName` entry in the preferred name syntax, allowing a
 ///   leading `*` label → `Pass`.
 /// - Any other `dNSName` entry → `Error` naming the entry and the
@@ -1506,16 +1527,10 @@ impl Lint for Rfc5280SanDnsNameSyntaxLint {
             return LintResult::NotApplicable;
         };
 
-        let san = match x509_cert::ext::pkix::SubjectAltName::from_der(ext.extn_value.as_bytes()) {
-            Ok(san) => san,
-            Err(e) => {
-                let text = e.to_string();
-                return LintResult::error(format!(
-                    "subjectAltName extension value is not a decodable \
-                     SubjectAltName, so its dNSName entries cannot be checked: {}",
-                    truncate_for_detail(&text)
-                ));
-            }
+        // `rfc5280.cert.extensions.syntax` reports the decode (PKIX-64rb).
+        let Ok(san) = x509_cert::ext::pkix::SubjectAltName::from_der(ext.extn_value.as_bytes())
+        else {
+            return LintResult::NotApplicable;
         };
 
         for entry in &san.0 {
@@ -1568,7 +1583,8 @@ impl Lint for Rfc5280SanDnsNameSyntaxLint {
 ///
 /// - `keyUsage` absent → `NotApplicable`. Section 4.2.1.9's rule is
 ///   conditional on a `keyCertSign` bit existing to be asserted.
-/// - `keyUsage` present and not decodable → `Error`.
+/// - `keyUsage` present and not decodable → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode.
 /// - `keyCertSign` not asserted → `Pass`, whatever `basicConstraints`
 ///   says. A CA that does not claim to sign certificates with this key
 ///   is unusual, not non-conforming.
@@ -1616,16 +1632,10 @@ impl Lint for Rfc5280KeyCertSignRequiresCaLint {
             return LintResult::NotApplicable;
         };
 
-        let key_usage = match x509_cert::ext::pkix::KeyUsage::from_der(ext.extn_value.as_bytes()) {
-            Ok(ku) => ku,
-            Err(e) => {
-                let text = e.to_string();
-                return LintResult::error(format!(
-                    "keyUsage extension value is not a decodable KeyUsage, so the \
-                     keyCertSign bit cannot be read: {}",
-                    truncate_for_detail(&text)
-                ));
-            }
+        // `rfc5280.cert.extensions.syntax` reports the decode (PKIX-64rb).
+        let Ok(key_usage) = x509_cert::ext::pkix::KeyUsage::from_der(ext.extn_value.as_bytes())
+        else {
+            return LintResult::NotApplicable;
         };
 
         if !key_usage.key_cert_sign() {
@@ -1649,11 +1659,20 @@ impl Lint for Rfc5280KeyCertSignRequiresCaLint {
 }
 
 // ---------------------------------------------------------------------------
-// rfc5280.cert.aia.syntax
+// rfc5280.cert.aia.non_empty
 // ---------------------------------------------------------------------------
 
 /// RFC 5280 §4.2.2.1: an `authorityInfoAccess` extension holds at least
 /// one `AccessDescription`.
+///
+/// Named `non_empty` rather than `syntax`, which is what it was called
+/// for the few hours between PKIX-9kag and PKIX-64rb. Its rule was
+/// then "the extension decodes, and is not empty"; the first half moved
+/// to [`Rfc5280ExtensionSyntaxLint`], which owns every extension decode
+/// in this crate, and an id reading `aia.syntax` would now claim a rule
+/// the lint no longer has. What is left is the `SIZE (1..MAX)`
+/// constraint the decoder does not enforce, exactly as for
+/// [`Rfc5280NameConstraintsNonEmptyLint`].
 ///
 /// > AuthorityInfoAccessSyntax  ::=
 /// >         SEQUENCE SIZE (1..MAX) OF AccessDescription
@@ -1666,8 +1685,9 @@ impl Lint for Rfc5280KeyCertSignRequiresCaLint {
 ///
 /// - `authorityInfoAccess` absent → `NotApplicable`. The extension is
 ///   optional; §4.2.2.1 constrains its contents, not its presence.
-/// - Present and the value is not a decodable
-///   `AuthorityInfoAccessSyntax` → `Error`.
+/// - Present and not decodable → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode. What is left
+///   to this lint is the half the decoder does not enforce.
 /// - Present and decodable but empty → `Error`, per the `SIZE (1..MAX)`
 ///   constraint, which `x509_cert`'s `Vec<AccessDescription>`
 ///   representation does not enforce.
@@ -1684,11 +1704,11 @@ impl Lint for Rfc5280KeyCertSignRequiresCaLint {
 /// happens rather than as a certificate that was rejected, which is the
 /// harder kind to diagnose.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Rfc5280AiaSyntaxLint;
+pub struct Rfc5280AiaNonEmptyLint;
 
-impl Lint for Rfc5280AiaSyntaxLint {
+impl Lint for Rfc5280AiaNonEmptyLint {
     fn id(&self) -> &'static str {
-        "rfc5280.cert.aia.syntax"
+        "rfc5280.cert.aia.non_empty"
     }
 
     fn citation(&self) -> &'static str {
@@ -1708,7 +1728,7 @@ impl Lint for Rfc5280AiaSyntaxLint {
     }
 
     fn title(&self) -> &str {
-        "authorityInfoAccess must decode and hold at least one AccessDescription"
+        "authorityInfoAccess must hold at least one AccessDescription"
     }
 
     fn spec_section_id(&self) -> Option<&str> {
@@ -1736,15 +1756,303 @@ impl Lint for Rfc5280AiaSyntaxLint {
                     LintResult::Pass
                 }
             }
-            Err(e) => {
-                let text = e.to_string();
-                LintResult::error(format!(
-                    "authorityInfoAccess extension value is not a decodable \
-                     AuthorityInfoAccessSyntax: {}",
-                    truncate_for_detail(&text)
-                ))
+            // `rfc5280.cert.extensions.syntax` reports the decode
+            // (PKIX-64rb). What is left to this lint is the half the
+            // decoder does not enforce: `SIZE (1..MAX)`.
+            Err(_) => LintResult::NotApplicable,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.extensions.syntax
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2: an extension's `extnValue` must be the DER encoding of
+/// the type its `extnID` names.
+///
+/// > Each extension includes an OID and an ASN.1 structure.  When an
+/// > extension appears in a certificate, the OID appears as the field
+/// > extnID and the corresponding ASN.1 encoded structure is the value
+/// > of the octet string extnValue.
+///
+/// The `Extension` SEQUENCE itself always parses — `extnValue` is an
+/// OCTET STRING, so any byte sequence fits — which is why this needs a
+/// lint at all. The contents only get checked when something tries to
+/// decode them as the type `extnID` promised, and a certificate can
+/// carry an `extnID` of `2.5.29.17` over nine bytes of ASCII and reach
+/// a verifier intact.
+///
+/// # This lint owns the decode, and the other lints do not
+///
+/// Every lint whose rule is about an extension's *contents* has to
+/// decode the extension first. The decode can fail, and the question of
+/// what to report then is one question for the whole crate rather than
+/// a choice per lint. This lint is that answer: a failed decode is this
+/// lint's `Error`, and every other lint returns
+/// [`LintResult::NotApplicable`] — it has nothing to say about contents
+/// it cannot read.
+///
+/// The convention it replaced had each reading lint report its own
+/// `Error`. That is defensible — a consumer registering one lint and
+/// nothing else still hears about a malformed extension — and it was
+/// measurably the wrong trade. One malformed `subjectAltName` drew a
+/// finding from each of the six lints that read it, and the counts
+/// stopped meaning what the ids said: of the 567 findings
+/// `rfc5280.cert.san.dnsname_syntax` recorded over x509-limbo's 39,975
+/// certificates, 506 were "could not evaluate" rather than "bad
+/// dNSName", nearly all of them the BetterTLS name-constraints suite
+/// planting `GeneralName` context tags 13 and 15 on purpose.
+///
+/// The silent-miss worry the old convention answered is answered better
+/// here: the lint that fires is the one whose id means "this extension
+/// is malformed", so a consumer reads one finding and knows what it
+/// says. What they lose is the ability to hear it without registering
+/// this lint, which is why every profile in this workspace that bundles
+/// a content lint should bundle this one too.
+///
+/// # Which extensions
+///
+/// The seventeen RFC 5280 defines for a certificate: §4.2.1.1 through
+/// §4.2.1.15 and §4.2.2.1 through §4.2.2.2, listed in
+/// [`CERTIFICATE_EXTENSION_DECODERS`]. The list is the specification's,
+/// not this workspace's lint set — a lint whose coverage depended on
+/// which *other* lints a consumer registered would be a poor thing to
+/// publish.
+///
+/// Extensions outside that set are not examined, including the private
+/// and vendor extensions real certificates are full of. This lint
+/// cannot know their ASN.1, and an unrecognised `extnID` is not a
+/// defect: §4.2 provides for exactly that, requiring only that a
+/// certificate-using system reject a critical extension it does not
+/// recognise, which is a path-validation rule and
+/// `pkix_path`'s to enforce.
+///
+/// Two certificate extensions this crate's dependency can decode are
+/// deliberately left out. `privateKeyUsagePeriod` (2.5.29.16) was
+/// RFC 3280 §4.2.1.4 and RFC 5280 dropped it, so it is not in the
+/// profile this lint is named for. The Signed Certificate Timestamp
+/// List is RFC 6962, not RFC 5280.
+///
+/// # Behavior
+///
+/// - The certificate carries none of the seventeen → `NotApplicable`.
+/// - Every one it carries decodes → `Pass`.
+/// - Otherwise → `Error`, naming every extension that failed and the
+///   decoder's reason for each, so one finding covers a certificate
+///   with several malformed extensions.
+///
+/// # Provenance
+///
+/// PKIX-64rb, which existed to decide the convention this lint
+/// implements. The measurement that decided it is in the module
+/// documentation above.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280ExtensionSyntaxLint;
+
+/// Decode `bytes` as `T` and discard the value, keeping only whether it
+/// decoded.
+///
+/// Instantiated once per entry of [`CERTIFICATE_EXTENSION_DECODERS`] and
+/// stored there as a function pointer, which is what lets one table hold
+/// seventeen unrelated ASN.1 types. [`der::DecodeOwned`] rather than
+/// [`der::Decode`] because the table's entries are
+/// `fn(&[u8]) -> ...` for any input lifetime; the `Error = der::Error`
+/// bound is what makes the seventeen error types one type the table can
+/// return.
+fn decodes_as<T>(bytes: &[u8]) -> Result<(), der::Error>
+where
+    T: der::DecodeOwned + for<'a> der::Decode<'a, Error = der::Error>,
+{
+    T::from_der(bytes).map(|_| ())
+}
+
+/// One entry of [`CERTIFICATE_EXTENSION_DECODERS`]: an extension OID, the
+/// RFC 5280 section that defines it, and a decoder for the type that
+/// section names.
+#[derive(Clone, Copy, Debug)]
+pub struct CertificateExtensionDecoder {
+    /// The extension's `extnID`.
+    pub oid: ObjectIdentifier,
+    /// The RFC 5280 section that defines it, as a bare number such as
+    /// `"4.2.1.6"`. [`Rfc5280ExtensionSyntaxLint`] quotes it in the
+    /// finding, so an operator reading one has the citation without
+    /// looking anything up.
+    pub section: &'static str,
+    /// Decode `extnValue` as the type [`Self::oid`] names, keeping only
+    /// whether it decoded.
+    pub decode: fn(&[u8]) -> Result<(), der::Error>,
+}
+
+/// The extensions RFC 5280 defines for a certificate, each with the
+/// section that defines it and a decoder for the type its OID names.
+///
+/// Order follows the RFC.
+pub static CERTIFICATE_EXTENSION_DECODERS: &[CertificateExtensionDecoder] = {
+    use x509_cert::ext::pkix;
+    &[
+        CertificateExtensionDecoder {
+            oid: OID_AUTHORITY_KEY_IDENTIFIER,
+            section: "4.2.1.1",
+            decode: decodes_as::<pkix::AuthorityKeyIdentifier>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_SUBJECT_KEY_IDENTIFIER,
+            section: "4.2.1.2",
+            decode: decodes_as::<pkix::SubjectKeyIdentifier>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_KEY_USAGE,
+            section: "4.2.1.3",
+            decode: decodes_as::<pkix::KeyUsage>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_CERTIFICATE_POLICIES,
+            section: "4.2.1.4",
+            decode: decodes_as::<pkix::CertificatePolicies>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_POLICY_MAPPINGS,
+            section: "4.2.1.5",
+            decode: decodes_as::<pkix::PolicyMappings>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_SUBJECT_ALT_NAME,
+            section: "4.2.1.6",
+            decode: decodes_as::<pkix::SubjectAltName>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_ISSUER_ALT_NAME,
+            section: "4.2.1.7",
+            decode: decodes_as::<pkix::IssuerAltName>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_SUBJECT_DIRECTORY_ATTRIBUTES,
+            section: "4.2.1.8",
+            decode: decodes_as::<pkix::SubjectDirectoryAttributes>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_BASIC_CONSTRAINTS,
+            section: "4.2.1.9",
+            decode: decodes_as::<pkix::BasicConstraints>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_NAME_CONSTRAINTS,
+            section: "4.2.1.10",
+            decode: decodes_as::<pkix::NameConstraints>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_POLICY_CONSTRAINTS,
+            section: "4.2.1.11",
+            decode: decodes_as::<pkix::PolicyConstraints>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_EXTENDED_KEY_USAGE,
+            section: "4.2.1.12",
+            decode: decodes_as::<pkix::ExtendedKeyUsage>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_CRL_DISTRIBUTION_POINTS,
+            section: "4.2.1.13",
+            decode: decodes_as::<pkix::CrlDistributionPoints>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_INHIBIT_ANY_POLICY,
+            section: "4.2.1.14",
+            decode: decodes_as::<pkix::InhibitAnyPolicy>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_FRESHEST_CRL,
+            section: "4.2.1.15",
+            decode: decodes_as::<pkix::FreshestCrl>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_AUTHORITY_INFO_ACCESS,
+            section: "4.2.2.1",
+            decode: decodes_as::<pkix::AuthorityInfoAccessSyntax>,
+        },
+        CertificateExtensionDecoder {
+            oid: OID_SUBJECT_INFO_ACCESS,
+            section: "4.2.2.2",
+            decode: decodes_as::<pkix::SubjectInfoAccessSyntax>,
+        },
+    ]
+};
+
+impl Lint for Rfc5280ExtensionSyntaxLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.extensions.syntax"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "Each standard extension's extnValue must decode as the type its extnID names"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(extensions) = cert.tbs_certificate().extensions() else {
+            return LintResult::NotApplicable;
+        };
+
+        let mut examined = 0usize;
+        let mut faults: Vec<String> = Vec::new();
+        for ext in extensions {
+            let Some(entry) = CERTIFICATE_EXTENSION_DECODERS
+                .iter()
+                .find(|e| e.oid == ext.extn_id)
+            else {
+                continue;
+            };
+            examined += 1;
+            if let Err(e) = (entry.decode)(ext.extn_value.as_bytes()) {
+                let reason = e.to_string();
+                faults.push(format!(
+                    "{} (RFC 5280 §{}): {}",
+                    ext.extn_id,
+                    entry.section,
+                    truncate_for_detail(&reason)
+                ));
             }
         }
+
+        if examined == 0 {
+            return LintResult::NotApplicable;
+        }
+        if faults.is_empty() {
+            return LintResult::Pass;
+        }
+        LintResult::error(format!(
+            "extnValue does not decode as the type extnID names, for {}: {}",
+            if faults.len() == 1 {
+                "1 extension".to_owned()
+            } else {
+                format!("{} extensions", faults.len())
+            },
+            faults.join("; ")
+        ))
     }
 }
 
@@ -2849,19 +3157,6 @@ mod tests {
         assert!(detail.contains("not merely the extension"), "got {detail}");
     }
 
-    #[test]
-    fn aki_required_faults_an_undecodable_aki() {
-        let cert = with_ext(
-            &load_cert("int-p256.der"),
-            OID_AUTHORITY_KEY_IDENTIFIER,
-            false,
-            b"not an AuthorityKeyIdentifier",
-        );
-        let detail =
-            error_detail(Rfc5280AkiRequiredLint.check_cert(&cert, SubjectKind::IntermediateCa, 0));
-        assert!(detail.contains("not a decodable"), "got {detail}");
-    }
-
     // --- rfc5280.cert.ski.required ------------------------------------
 
     /// §4.2.1.2 states its own applicability: "all certificates
@@ -3048,22 +3343,6 @@ mod tests {
                 LintResult::Pass
             );
         }
-    }
-
-    #[test]
-    fn nc_non_empty_faults_an_undecodable_extension() {
-        let cert = with_ext(
-            &load_cert("int-p256.der"),
-            OID_NAME_CONSTRAINTS,
-            true,
-            b"not a NameConstraints",
-        );
-        let detail = error_detail(Rfc5280NameConstraintsNonEmptyLint.check_cert(
-            &cert,
-            SubjectKind::IntermediateCa,
-            0,
-        ));
-        assert!(detail.contains("not a decodable"), "got {detail}");
     }
 
     // --- rfc5280.cert.nc.dnsname_syntax -------------------------------
@@ -3291,20 +3570,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn san_dnsname_syntax_faults_an_undecodable_san() {
-        let cert = with_ext(
-            &load_cert("leaf-p256-365d-san-eku.der"),
-            OID_SUBJECT_ALT_NAME,
-            false,
-            b"not a SubjectAltName",
-        );
-        let detail =
-            error_detail(Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
-        assert!(detail.contains("not a decodable"), "got {detail}");
-        assert!(detail.contains("cannot be \nchecked") || detail.contains("cannot be"));
-    }
-
     // --- rfc5280.cert.keyusage.keycertsign_requires_ca ----------------
 
     /// §4.2.1.9's rule is conditional on a keyUsage extension existing.
@@ -3420,64 +3685,36 @@ mod tests {
         }
     }
 
-    #[test]
-    fn keycertsign_faults_an_undecodable_key_usage() {
-        let cert = with_ext(
-            &load_cert("leaf-p256-365d-san-eku.der"),
-            OID_KEY_USAGE,
-            true,
-            b"not a KeyUsage",
-        );
-        let detail =
-            error_detail(Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, SubjectKind::Leaf, 0));
-        assert!(detail.contains("not a decodable"), "got {detail}");
-    }
-
-    // --- rfc5280.cert.aia.syntax --------------------------------------
+    // --- rfc5280.cert.aia.non_empty --------------------------------------
 
     /// §4.2.2.1 constrains the extension's contents, not its presence.
     #[test]
-    fn aia_syntax_ignores_a_certificate_with_no_aia() {
+    fn aia_non_empty_ignores_a_certificate_with_no_aia() {
         let leaf = load_cert("leaf-p256-365d-san-eku.der");
         assert!(find_extension(&leaf, OID_AUTHORITY_INFO_ACCESS).is_none());
         assert_eq!(
-            Rfc5280AiaSyntaxLint.check_cert(&leaf, SubjectKind::Leaf, 0),
+            Rfc5280AiaNonEmptyLint.check_cert(&leaf, SubjectKind::Leaf, 0),
             LintResult::NotApplicable
         );
-    }
-
-    /// x509-limbo's `webpki::malformed-aia` carries the nine ASCII bytes
-    /// of the word "malformed" as the extension value, which is not DER
-    /// at all.
-    #[test]
-    fn aia_syntax_faults_an_undecodable_extension() {
-        let cert = with_ext(
-            &load_cert("leaf-p256-365d-san-eku.der"),
-            OID_AUTHORITY_INFO_ACCESS,
-            false,
-            b"malformed",
-        );
-        let detail = error_detail(Rfc5280AiaSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
-        assert!(detail.contains("not a decodable"), "got {detail}");
     }
 
     /// `SEQUENCE SIZE (1..MAX)`, which x509-cert's
     /// `Vec<AccessDescription>` does not enforce, so the lint must.
     #[test]
-    fn aia_syntax_faults_an_empty_sequence() {
+    fn aia_non_empty_faults_an_empty_sequence() {
         let cert = with_ext(
             &load_cert("leaf-p256-365d-san-eku.der"),
             OID_AUTHORITY_INFO_ACCESS,
             false,
             &[0x30, 0x00],
         );
-        let detail = error_detail(Rfc5280AiaSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        let detail = error_detail(Rfc5280AiaNonEmptyLint.check_cert(&cert, SubjectKind::Leaf, 0));
         assert!(detail.contains("empty SEQUENCE"), "got {detail}");
         assert!(detail.contains("SIZE (1..MAX)"), "got {detail}");
     }
 
     #[test]
-    fn aia_syntax_accepts_one_access_description() {
+    fn aia_non_empty_accepts_one_access_description() {
         use x509_cert::ext::pkix::{
             name::GeneralName, AccessDescription, AuthorityInfoAccessSyntax,
         };
@@ -3497,8 +3734,319 @@ mod tests {
             &value,
         );
         assert_eq!(
-            Rfc5280AiaSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            Rfc5280AiaNonEmptyLint.check_cert(&cert, SubjectKind::Leaf, 0),
             LintResult::Pass
+        );
+    }
+
+    // --- rfc5280.cert.extensions.syntax, and the convention it owns ---
+
+    /// The table is the seventeen extensions RFC 5280 defines for a
+    /// certificate — §4.2.1.1 through §4.2.1.15, §4.2.2.1 and §4.2.2.2 —
+    /// each paired with the section that defines it. Pinned by OID and
+    /// section rather than by count, because "seventeen" is also what a
+    /// table with a duplicated row and a missing one adds up to.
+    ///
+    /// Oracle: RFC 5280's own section numbering, read from the RFC.
+    #[test]
+    fn the_extension_table_is_the_rfc_5280_certificate_extensions() {
+        let listed: Vec<(&str, &str)> = CERTIFICATE_EXTENSION_DECODERS
+            .iter()
+            .map(|e| (e.section, e.oid.to_string()))
+            .map(|(section, oid)| (section, Box::leak(oid.into_boxed_str()) as &str))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("4.2.1.1", "2.5.29.35"),
+                ("4.2.1.2", "2.5.29.14"),
+                ("4.2.1.3", "2.5.29.15"),
+                ("4.2.1.4", "2.5.29.32"),
+                ("4.2.1.5", "2.5.29.33"),
+                ("4.2.1.6", "2.5.29.17"),
+                ("4.2.1.7", "2.5.29.18"),
+                ("4.2.1.8", "2.5.29.9"),
+                ("4.2.1.9", "2.5.29.19"),
+                ("4.2.1.10", "2.5.29.30"),
+                ("4.2.1.11", "2.5.29.36"),
+                ("4.2.1.12", "2.5.29.37"),
+                ("4.2.1.13", "2.5.29.31"),
+                ("4.2.1.14", "2.5.29.54"),
+                ("4.2.1.15", "2.5.29.46"),
+                ("4.2.2.1", "1.3.6.1.5.5.7.1.1"),
+                ("4.2.2.2", "1.3.6.1.5.5.7.1.11"),
+            ]
+        );
+    }
+
+    /// Each decoder in the table must actually belong to the OID beside
+    /// it. A transposed pair would leave the lint reporting a conforming
+    /// certificate as malformed and missing the real thing, and the
+    /// shapes are similar enough that the compiler cannot tell: every
+    /// entry is `fn(&[u8]) -> Result<(), der::Error>`.
+    ///
+    /// The probe is the fixtures' own extensions, which `openssl x509
+    /// -text` renders, so a decoder paired with the wrong OID is caught
+    /// by the extension it then fails to decode.
+    #[test]
+    fn each_table_decoder_belongs_to_its_oid() {
+        let certs = [
+            load_cert("leaf-p256-365d-san-eku.der"),
+            load_cert("int-p256.der"),
+            load_cert("root-p256.der"),
+            load_cert("leaf-p256-365d-cn-matches-san.der"),
+        ];
+        let mut probed = 0usize;
+        for cert in &certs {
+            let exts = cert
+                .tbs_certificate()
+                .extensions()
+                .cloned()
+                .unwrap_or_default();
+            for ext in &exts {
+                let Some(entry) = CERTIFICATE_EXTENSION_DECODERS
+                    .iter()
+                    .find(|e| e.oid == ext.extn_id)
+                else {
+                    continue;
+                };
+                probed += 1;
+                assert!(
+                    (entry.decode)(ext.extn_value.as_bytes()).is_ok(),
+                    "the §{} decoder rejected a conforming {} extension",
+                    entry.section,
+                    ext.extn_id
+                );
+            }
+        }
+        // basicConstraints, subjectAltName, extKeyUsage, keyUsage and
+        // subjectKeyIdentifier across the four fixtures.
+        assert!(probed >= 12, "only {probed} extensions probed");
+    }
+
+    #[test]
+    fn extension_syntax_passes_conforming_certificates() {
+        for name in [
+            "leaf-p256-365d-san-eku.der",
+            "int-p256.der",
+            "root-p256.der",
+            "leaf-p256-365d-cn-matches-san.der",
+        ] {
+            assert_eq!(
+                Rfc5280ExtensionSyntaxLint.check_cert(&load_cert(name), SubjectKind::Any, 0),
+                LintResult::Pass,
+                "{name}"
+            );
+        }
+    }
+
+    /// An `extnID` of a standard extension over bytes that are not that
+    /// extension. x509-limbo's `webpki::malformed-aia` is this shape: the
+    /// authorityInfoAccess value is the nine ASCII bytes of the word
+    /// "malformed".
+    #[test]
+    fn extension_syntax_faults_an_undecodable_extension() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            b"malformed",
+        );
+        let detail =
+            error_detail(Rfc5280ExtensionSyntaxLint.check_cert(&cert, SubjectKind::Any, 0));
+        assert!(detail.contains("1 extension"), "got {detail}");
+        assert!(detail.contains("1.3.6.1.5.5.7.1.1"), "got {detail}");
+        assert!(detail.contains("§4.2.2.1"), "got {detail}");
+    }
+
+    /// One finding covers a certificate with several malformed
+    /// extensions, and names all of them: an operator fixing an issuance
+    /// pipeline wants the list, not the first item of it.
+    #[test]
+    fn extension_syntax_reports_every_malformed_extension_in_one_finding() {
+        let cert = with_ext(
+            &with_ext(
+                &load_cert("leaf-p256-365d-san-eku.der"),
+                OID_SUBJECT_ALT_NAME,
+                false,
+                b"not a SubjectAltName",
+            ),
+            OID_KEY_USAGE,
+            true,
+            b"not a KeyUsage",
+        );
+        let detail =
+            error_detail(Rfc5280ExtensionSyntaxLint.check_cert(&cert, SubjectKind::Any, 0));
+        assert!(detail.contains("2 extensions"), "got {detail}");
+        assert!(detail.contains("2.5.29.17"), "got {detail}");
+        assert!(detail.contains("2.5.29.15"), "got {detail}");
+    }
+
+    /// An unrecognised `extnID` is not a defect — RFC 5280 §4.2 provides
+    /// for private extensions, and this lint cannot know their ASN.1.
+    /// Real certificates are full of them, so a lint that faulted them
+    /// would fault almost everything.
+    #[test]
+    fn extension_syntax_ignores_an_extension_it_does_not_know() {
+        // 1.3.6.1.4.1.11129.2.4.2 is Google's SCT list, which is RFC 6962
+        // and deliberately outside the table.
+        let sct = ObjectIdentifier::new_unwrap("1.3.6.1.4.1.11129.2.4.2");
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            sct,
+            false,
+            b"not anything",
+        );
+        assert_eq!(
+            Rfc5280ExtensionSyntaxLint.check_cert(&cert, SubjectKind::Any, 0),
+            LintResult::Pass,
+            "the certificate's own extensions still decode"
+        );
+    }
+
+    /// A certificate carrying none of the seventeen has nothing for this
+    /// lint to check, which is not the same as passing it.
+    #[test]
+    fn extension_syntax_is_not_applicable_with_nothing_it_knows() {
+        let bare = without_ext(
+            &without_ext(
+                &without_ext(
+                    &load_cert("leaf-p256-365d-san-eku.der"),
+                    OID_BASIC_CONSTRAINTS,
+                ),
+                OID_SUBJECT_ALT_NAME,
+            ),
+            OID_EXTENDED_KEY_USAGE,
+        );
+        assert_eq!(
+            Rfc5280ExtensionSyntaxLint.check_cert(&bare, SubjectKind::Any, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// The convention PKIX-64rb settled, stated once for every lint in
+    /// this crate that decodes an extension: the decode belongs to
+    /// `rfc5280.cert.extensions.syntax`, and every reader returns
+    /// `NotApplicable`.
+    ///
+    /// Each row plants a malformed value for one extension on a fixture
+    /// that otherwise satisfies the lint, then asserts two things: the
+    /// reader is silent, and the syntax lint is not. The second half is
+    /// what keeps this from being a test that deletes coverage — the
+    /// defect is still reported, by the lint whose id names it.
+    #[test]
+    fn a_malformed_extension_is_reported_once_by_the_syntax_lint() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        let int = load_cert("int-p256.der");
+
+        let cases: Vec<(&str, Certificate, LintResult)> = vec![
+            (
+                "rfc5280.cert.bc.ca_false_for_leaf",
+                with_ext(&leaf, OID_BASIC_CONSTRAINTS, true, b"x"),
+                Rfc5280BasicConstraintsCaLeafLint.check_cert(
+                    &with_ext(&leaf, OID_BASIC_CONSTRAINTS, true, b"x"),
+                    SubjectKind::Leaf,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.eku.server_auth_required",
+                with_ext(&leaf, OID_EXTENDED_KEY_USAGE, false, b"x"),
+                Rfc5280EkuServerAuthLint.check_cert(
+                    &with_ext(&leaf, OID_EXTENDED_KEY_USAGE, false, b"x"),
+                    SubjectKind::Leaf,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.aki.required",
+                with_ext(&int, OID_AUTHORITY_KEY_IDENTIFIER, false, b"x"),
+                Rfc5280AkiRequiredLint.check_cert(
+                    &with_ext(&int, OID_AUTHORITY_KEY_IDENTIFIER, false, b"x"),
+                    SubjectKind::IntermediateCa,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.nc.non_empty",
+                with_ext(&int, OID_NAME_CONSTRAINTS, true, b"x"),
+                Rfc5280NameConstraintsNonEmptyLint.check_cert(
+                    &with_ext(&int, OID_NAME_CONSTRAINTS, true, b"x"),
+                    SubjectKind::IntermediateCa,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.nc.dnsname_syntax",
+                with_ext(&int, OID_NAME_CONSTRAINTS, true, b"x"),
+                Rfc5280NameConstraintsDnsNameSyntaxLint.check_cert(
+                    &with_ext(&int, OID_NAME_CONSTRAINTS, true, b"x"),
+                    SubjectKind::IntermediateCa,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.san.dnsname_syntax",
+                with_ext(&leaf, OID_SUBJECT_ALT_NAME, false, b"x"),
+                Rfc5280SanDnsNameSyntaxLint.check_cert(
+                    &with_ext(&leaf, OID_SUBJECT_ALT_NAME, false, b"x"),
+                    SubjectKind::Leaf,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.keyusage.keycertsign_requires_ca",
+                with_ext(&leaf, OID_KEY_USAGE, true, b"x"),
+                Rfc5280KeyCertSignRequiresCaLint.check_cert(
+                    &with_ext(&leaf, OID_KEY_USAGE, true, b"x"),
+                    SubjectKind::Leaf,
+                    0,
+                ),
+            ),
+            (
+                "rfc5280.cert.aia.non_empty",
+                with_ext(&leaf, OID_AUTHORITY_INFO_ACCESS, false, b"x"),
+                Rfc5280AiaNonEmptyLint.check_cert(
+                    &with_ext(&leaf, OID_AUTHORITY_INFO_ACCESS, false, b"x"),
+                    SubjectKind::Leaf,
+                    0,
+                ),
+            ),
+        ];
+
+        for (id, cert, reader_result) in cases {
+            assert_eq!(
+                reader_result,
+                LintResult::NotApplicable,
+                "{id} must defer the decode"
+            );
+            assert!(
+                matches!(
+                    Rfc5280ExtensionSyntaxLint.check_cert(&cert, SubjectKind::Any, 0),
+                    LintResult::Error(_)
+                ),
+                "the defect {id} deferred must still be reported"
+            );
+        }
+    }
+
+    /// `asserts_ca` is the same decision in predicate form, and answers
+    /// `false` rather than reporting anything, which is what lets the
+    /// lints above stay silent without treating a malformed
+    /// `basicConstraints` as `cA=TRUE`.
+    #[test]
+    fn asserts_ca_defers_the_decode_too() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_BASIC_CONSTRAINTS,
+            true,
+            b"not a BasicConstraints",
+        );
+        assert!(!asserts_ca(&cert));
+        assert_eq!(
+            Rfc5280SkiRequiredLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
+            LintResult::NotApplicable,
+            "a certificate whose cA cannot be read is not a CA for §4.2.1.2"
         );
     }
 
@@ -3554,8 +4102,8 @@ mod tests {
                 SubjectKind::Any,
             ),
             (
-                &Rfc5280AiaSyntaxLint,
-                "rfc5280.cert.aia.syntax",
+                &Rfc5280AiaNonEmptyLint,
+                "rfc5280.cert.aia.non_empty",
                 "RFC 5280 §4.2.2.1",
                 SubjectKind::Any,
             ),

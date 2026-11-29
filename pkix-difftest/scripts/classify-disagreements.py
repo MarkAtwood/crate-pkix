@@ -400,7 +400,14 @@ OWNING_LINT: dict[str, str] = {
     ),
     "webpki::aki::root-with-aki-missing-keyidentifier": "cabf.br.tls.aki.root_fields",
     "webpki::aki::root-with-aki-ski-mismatch": "cabf.br.tls.aki.root_fields",
-    "webpki::malformed-aia": "rfc5280.cert.aia.syntax",
+    # PKIX-64rb moved this one. The AIA value is the nine ASCII bytes of
+    # the word "malformed", so what it violates is RFC 5280 4.2's
+    # requirement that an extnValue be the DER encoding of the type its
+    # extnID names -- not 4.2.2.1's SIZE (1..MAX), which you cannot
+    # reach without decoding first. rfc5280.cert.aia.non_empty (named
+    # aia.syntax until PKIX-64rb) now defers every decode to
+    # rfc5280.cert.extensions.syntax, so the latter is the owner.
+    "webpki::malformed-aia": "rfc5280.cert.extensions.syntax",
 }
 
 #: Every lint implemented in this workspace, as of PKIX-9kag. Written
@@ -419,11 +426,15 @@ OWNING_LINT: dict[str, str] = {
 #:
 #: Eleven of these arrived under PKIX-9kag, which existed because
 #: PKIX-x2gx measured 28 of the 32 scope-classified entries as owned by
-#: a lint that did not exist.
+#: a lint that did not exist. `rfc5280.cert.extensions.syntax` arrived
+#: under PKIX-64rb, which settled what a lint reports when the
+#: extension it reads does not decode: that one lint reports it, and
+#: every other returns NotApplicable.
 IMPLEMENTED_LINTS = frozenset(
     {
-        "rfc5280.cert.aia.syntax",
+        "rfc5280.cert.aia.non_empty",
         "rfc5280.cert.aki.required",
+        "rfc5280.cert.extensions.syntax",
         "rfc5280.cert.bc.ca_false_for_leaf",
         "rfc5280.cert.eku.server_auth_required",
         "rfc5280.cert.keyusage.keycertsign_requires_ca",

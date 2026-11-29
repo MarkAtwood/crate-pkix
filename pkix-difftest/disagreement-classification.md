@@ -232,7 +232,7 @@ entry it applies to.
 | `webpki::ee-basicconstraints-ca` | `rfc5280.cert.bc.ca_false_for_leaf` | fires |
 | `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
 | `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.rsa.min_key_size` | fires |
-| `webpki::malformed-aia` | `rfc5280.cert.aia.syntax` | fires |
+| `webpki::malformed-aia` | `rfc5280.cert.extensions.syntax` | fires |
 | `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences` | `rfc5280.cert.nc.non_empty` | fires |
 | `webpki::nc::intermediate-permitted-excluded-subtrees-both-null` | `rfc5280.cert.nc.non_empty` | fires |
 | `webpki::san::san-critical-with-nonempty-subject` | `cabf.br.tls.san.criticality` | fires |

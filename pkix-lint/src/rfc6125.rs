@@ -24,7 +24,7 @@ use der::{asn1::ObjectIdentifier, Decode as _};
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::Certificate;
 
-use crate::{truncate_for_detail, Lint, LintResult, Scope, Severity, SubjectKind};
+use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
 
 // ---------------------------------------------------------------------------
 // OID constants
@@ -78,7 +78,8 @@ const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5
 /// - `SubjectAltName` present but no `dNSName` or `iPAddress` entry → `Error`.
 /// - `SubjectAltName` present with at least one `dNSName` or `iPAddress`
 ///   entry → `Pass`.
-/// - `SubjectAltName` extension value is malformed → `Error`.
+/// - `SubjectAltName` extension value is not decodable →
+///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the decode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rfc6125TlsServerSanLint;
 
@@ -130,17 +131,13 @@ impl Lint for Rfc6125TlsServerSanLint {
             );
         };
 
-        let san =
-            match x509_cert::ext::pkix::SubjectAltName::from_der(san_ext.extn_value.as_bytes()) {
-                Ok(san) => san,
-                Err(e) => {
-                    let e_str = e.to_string();
-                    let safe_e = truncate_for_detail(&e_str);
-                    return LintResult::error(format!(
-                        "SubjectAltName extension value is malformed DER: {safe_e}"
-                    ));
-                }
-            };
+        // `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+        // decode (PKIX-64rb): a lint about an extension's contents has
+        // nothing to say about contents it cannot read.
+        let Ok(san) = x509_cert::ext::pkix::SubjectAltName::from_der(san_ext.extn_value.as_bytes())
+        else {
+            return LintResult::NotApplicable;
+        };
 
         if san.0.is_empty() {
             return LintResult::error("SubjectAltName extension is present but contains no names");
