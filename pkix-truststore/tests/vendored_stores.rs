@@ -75,6 +75,7 @@ const STORES: &[(&str, usize)] = &[
     ("kr-npki", 11),
     ("matter-paa", 74),
     ("ru-national", 8),
+    ("rpki-rir", 5),
     ("tr-kamusm", 42),
     ("uefi-oem-pk", 494),
 ];
@@ -1407,6 +1408,31 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "jp-gpki",
         "9121bc3e5ce952ad",
         AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    (
+        "rpki-rir",
+        "2014230ad49b2777",
+        AnchorDefect::UnhandledCriticalExtension,
+    ),
+    (
+        "rpki-rir",
+        "43a26fd28bafb939",
+        AnchorDefect::UnhandledCriticalExtension,
+    ),
+    (
+        "rpki-rir",
+        "48b53c9dae8c3e93",
+        AnchorDefect::UnhandledCriticalExtension,
+    ),
+    (
+        "rpki-rir",
+        "f20c9fbbc5eb3119",
+        AnchorDefect::UnhandledCriticalExtension,
+    ),
+    (
+        "rpki-rir",
+        "f44bc51008fd6998",
+        AnchorDefect::UnhandledCriticalExtension,
     ),
     (
         "tr-kamusm",

@@ -217,6 +217,7 @@ jobs:
           - kr-npki
           - matter-paa
           - ru-national
+          - rpki-rir
           - tr-kamusm
           - uefi-oem-pk
     steps:

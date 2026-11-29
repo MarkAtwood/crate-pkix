@@ -1,0 +1,6 @@
+rir	uris	spki_sha256	cert_sha256
+afrinic	rsync://rpki.afrinic.net/repository/AfriNIC.cer;https://rpki.afrinic.net/repository/AfriNIC.cer	25927ba316fb67f1a19355b900230fb9529186c25800bd57d94d17ecb50b0034	43a26fd28bafb9398e5b2ab19e036b450bd04f4973a7f5ad151cebdee0edac36
+apnic	https://rpki.apnic.net/repository/apnic-rpki-root-iana-origin.cer;rsync://rpki.apnic.net/repository/apnic-rpki-root-iana-origin.cer	bae5d3c3d3b7d1195d756765f8c4164158927affdaea3f91c69a8c02d8cf3022	2014230ad49b2777ac2bde0948ddfa4b8f207114c549e26d755de88c3593e3af
+arin	rsync://rpki.arin.net/repository/arin-rpki-ta.cer;https://rrdp.arin.net/arin-rpki-ta.cer	e5ce11ce20c2811efec8209615e688946baf4988fbe263450345c0c0e14c944f	f20c9fbbc5eb31193e15e10fb5e20f0cfb7febed665c7b4311f72ae350adcb73
+lacnic	https://rrdp.lacnic.net/ta/rta-lacnic-rpki.cer;rsync://repository.lacnic.net/rpki/lacnic/rta-lacnic-rpki.cer	2b701ba6899728b1e45c0be30938174fb60171ed3959525a4d13a5845a0ba489	f44bc51008fd6998de7597b72a79b07bf3ebcb0f14daa7c7c022c0e9d66e0ad0
+ripe-ncc	https://rpki.ripe.net/ta/ripe-ncc-ta.cer;rsync://rpki.ripe.net/ta/ripe-ncc-ta.cer	5e22b2daa07f1a6b78d2f81b0ca5e06eafc2a9c817d1edfc78021522a987b34e	48b53c9dae8c3e934092d02a97c00a6ddcf287b450c84760cbcb7be7e5458f0b
