@@ -1663,25 +1663,22 @@ fn the_anchor_profile_refuses_exactly_the_documented_certificates() {
              so the REFUSED table cannot name them apart"
         );
 
-        // Per certificate rather than `from_pem` over the whole bundle:
-        // `Certificate::load_pem_chain` fails the entire bundle on the
-        // first block it cannot decode, and `fido-mds` holds three such
-        // blocks (see `UNPARSEABLE`). Loading per block keeps the other
-        // 264 measurable. Whether `from_pem` ought to skip-and-record an
-        // undecodable block, the way it already skip-and-records a
-        // profile-refused one, is a live design question and is not
-        // settled here: see PKIX-7fo2.10.
-        for (index, der) in blocks.iter().enumerate() {
-            if x509_cert::Certificate::from_der(der).is_err() {
-                continue; // accounted for by UNPARSEABLE
-            }
-            if let Err(e) = pkix_truststore::from_der(der) {
-                actual.push((
-                    (*store).to_string(),
-                    prints[index][..PREFIX].to_string(),
-                    defect_of_load(&e),
-                ));
-            }
+        // Through `from_pem` over the whole bundle, which is the API a
+        // caller uses. It reports a block it cannot decode rather than
+        // failing the bundle, so `fido-mds`'s three undecodable blocks no
+        // longer hide the other 264 -- they arrive here as rejections
+        // carrying a DER error and are accounted for by `UNPARSEABLE`
+        // instead, which also records why each one fails.
+        let loaded =
+            pkix_truststore::from_pem(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        for r in &loaded.rejected {
+            let Some(defect) = profile_defect(&r.source) else {
+                continue; // a decode failure; see UNPARSEABLE
+            };
+            let print = prints
+                .get(r.index)
+                .unwrap_or_else(|| panic!("{store}: rejected index {} has no block", r.index));
+            actual.push(((*store).to_string(), print[..PREFIX].to_string(), defect));
         }
     }
     actual.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
@@ -1713,17 +1710,17 @@ fn render_table(rows: &[(String, String, AnchorDefect)]) -> String {
 /// Hex digits of the SHA-256 prefix the [`REFUSED`] table keys on.
 const PREFIX: usize = 16;
 
-/// The profile defect behind a single-certificate load failure.
+/// The profile defect behind a rejection, or `None` when the block simply
+/// did not decode.
 ///
-/// Panics on anything else deliberately: a failure that is neither a
-/// profile refusal nor a parse failure would be a new category, and
-/// bucketing it silently would hide it.
-fn defect_of_load(e: &pkix_truststore::Error) -> AnchorDefect {
-    match e {
-        pkix_truststore::Error::AnchorRejected { source, .. } => match source {
-            pkix_truststore::AnchorError::TrustAnchorRejected { defect } => *defect,
-            other => panic!("a rejected anchor carried an unexpected error: {other:?}"),
-        },
-        other => panic!("an unexpected load failure: {other:?}"),
+/// Those are the only two kinds `from_pem` produces, and they belong to
+/// different tables: a profile verdict to [`REFUSED`], a decode failure to
+/// [`UNPARSEABLE`]. Panics on anything else deliberately -- a third kind
+/// would be a new category, and bucketing it silently would hide it.
+fn profile_defect(source: &pkix_truststore::AnchorError) -> Option<AnchorDefect> {
+    match source {
+        pkix_truststore::AnchorError::TrustAnchorRejected { defect } => Some(*defect),
+        pkix_truststore::AnchorError::Der(_) => None,
+        other => panic!("a rejected anchor carried an unexpected error: {other:?}"),
     }
 }

@@ -165,7 +165,10 @@ fn store_certs(store: &str) -> Option<Vec<Certificate>> {
         // -- that is where an unexpected new one fails. Skipping here
         // keeps the other 264 certificates of that store measurable;
         // panicking would make one publisher's malformed serial erase a
-        // whole store from the path analysis.
+        // whole store from the path analysis. `pkix_truststore::from_pem`
+        // takes the same view and reports such a block rather than
+        // failing the bundle; this file does not use it only because it
+        // needs `Certificate` values rather than anchors.
         if let Ok(cert) = Certificate::from_der(doc.as_bytes()) {
             out.push(cert);
         }

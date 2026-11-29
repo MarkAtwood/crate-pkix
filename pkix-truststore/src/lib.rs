@@ -491,24 +491,14 @@ const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
 /// First-line marker of a PEM-encoded certificate block (RFC 7468).
 const BEGIN_BOUNDARY: &[u8] = b"-----BEGIN CERTIFICATE-----";
 
+const END_BOUNDARY: &[u8] = b"-----END CERTIFICATE-----";
+
 /// Strip a leading UTF-8 BOM from `bytes`, if present.
 fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes)
 }
 
 /// Split candidate certificates into usable anchors and refusals.
-fn partition_anchors<I: IntoIterator<Item = Certificate>>(certs: I) -> LoadedAnchors {
-    let mut anchors = Vec::new();
-    let mut rejected = Vec::new();
-    for (index, cert) in certs.into_iter().enumerate() {
-        match TrustAnchor::try_from(cert) {
-            Ok(a) => anchors.push(a),
-            Err(source) => rejected.push(RejectedAnchor { index, source }),
-        }
-    }
-    LoadedAnchors { anchors, rejected }
-}
-
 /// What loading a collection of candidate trust anchors produced.
 ///
 /// A bundle is a collection, so one unusable certificate in it is not a
@@ -608,13 +598,46 @@ pub struct RejectedAnchor {
 ///
 /// # Errors
 ///
-/// * [`Error::Pem`] — PEM boundary or base64 was malformed.
-/// * [`Error::Der`] — a PEM block decoded but its DER body was not a valid
-///   `Certificate`.
+/// * [`Error::Pem`] — a PEM boundary or base64 was malformed, a `BEGIN`
+///   had no matching `END`, or non-whitespace followed the last `END`.
 /// * [`Error::NoCertificates`] — input contained zero PEM blocks.
 ///
-/// A certificate that decodes but cannot serve as a trust anchor is
-/// deliberately not in that list; it is reported instead.
+/// Neither a certificate that fails to decode nor one that decodes and
+/// cannot serve as a trust anchor is in that list. Both are reported in
+/// [`LoadedAnchors::rejected`] instead; see "One unusable block" below.
+///
+/// # One unusable block
+///
+/// A block whose PEM decodes but whose DER body is not a `Certificate`
+/// is recorded as a [`RejectedAnchor`] carrying its block index and
+/// [`pkix_path::Error::Der`], and the rest of the bundle loads. This used
+/// to fail the whole call, because `Certificate::load_pem_chain` stops at
+/// the first block it cannot decode — so three malformed certificates in
+/// the FIDO Alliance's 267-root metadata bundle yielded no anchors at
+/// all, not even a rejection list. That is the argument
+/// [`LoadedAnchors`] already makes about profile refusals, applied one
+/// step earlier: a bundle is a collection, and one unreadable
+/// certificate in it is not a reason to withhold the rest.
+///
+/// A PEM-level failure is still fatal, and the distinction is the point.
+/// Corrupt base64, a missing `END`, or unexpected bytes after the last
+/// one mean the file may be truncated mid-block and every block after it
+/// may be misaligned — the doubt is about the delimitation itself. A
+/// well-formed block whose body is not a certificate casts no such
+/// doubt: the envelope delimited it correctly and exactly one
+/// certificate is unusable.
+///
+/// Callers that require a clean bundle check [`LoadedAnchors::is_clean`],
+/// which does not distinguish the two kinds of rejection — the `source`
+/// on each [`RejectedAnchor`] does.
+///
+/// [`from_der_iter`] deliberately does not follow this: bytes that are not
+/// a certificate stay [`Error::MalformedAnchor`] there. The difference is
+/// where the blocks came from. A PEM bundle is one file written by someone
+/// else, and this function discovered the blocks in it; a caller of
+/// `from_der_iter` assembled the sequence itself, so a member that is not
+/// a certificate is that caller's own mistake rather than a fact about a
+/// file they were handed.
 ///
 /// # Certificates that cannot be anchors
 ///
@@ -679,11 +702,102 @@ pub fn from_pem(bytes: &[u8]) -> Result<LoadedAnchors> {
     {
         return Err(Error::NoCertificates);
     }
-    let certs = Certificate::load_pem_chain(bytes).map_err(map_pem_chain_error)?;
-    if certs.is_empty() {
+    load_blocks(bytes)
+}
+
+/// Decode each PEM block independently, recording the ones whose DER is
+/// not a certificate instead of failing the whole bundle.
+///
+/// `Certificate::load_pem_chain` cannot be used here: it stops at the
+/// first block it cannot decode and returns an error for the entire
+/// input, which is the behaviour this function exists to replace. See
+/// the "One unusable block" section on [`from_pem`].
+///
+/// The split is on the boundary strings rather than by re-parsing, so a
+/// block's own base64 problems stay that block's. A `BEGIN` with no
+/// matching `END` is the one structural failure that is still fatal:
+/// without a closing boundary the remaining blocks cannot be delimited
+/// at all, so there is nothing to report per block.
+fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
+    let mut anchors = Vec::new();
+    let mut rejected = Vec::new();
+    let mut rest = bytes;
+    let mut index = 0usize;
+
+    while let Some(begin) = find(rest, BEGIN_BOUNDARY) {
+        rest = &rest[begin..];
+        // Delimit this block. A `BEGIN` with no matching `END` leaves the
+        // remainder as the block and lets the PEM reader below report
+        // what is wrong with it: synthesising an error here would mean
+        // choosing which `der::ErrorKind::Pem` to claim, and the reader
+        // knows.
+        let block = match find(rest, END_BOUNDARY) {
+            Some(end) => {
+                let (block, tail) = rest.split_at(end + END_BOUNDARY.len());
+                rest = tail;
+                block
+            }
+            None => {
+                let block = rest;
+                rest = &[];
+                block
+            }
+        };
+
+        // A PEM-level failure in a single block is still fatal, unlike a
+        // DER-level one. Corrupt base64 or a missing boundary means the
+        // file may be truncated mid-block and every block after it may be
+        // misaligned, so the doubt is about the delimitation itself. A
+        // well-formed block whose body simply is not a certificate casts
+        // no such doubt: the envelope delimited it correctly.
+        //
+        // `from_utf8_lossy` borrows when the bytes are already UTF-8, so
+        // the common path does not allocate; non-UTF-8 becomes
+        // replacement characters that the reader then rejects as PEM.
+        let text = String::from_utf8_lossy(block);
+        let (_, doc) = der::Document::from_pem(&text).map_err(map_pem_chain_error)?;
+
+        match Certificate::from_der(doc.as_bytes()) {
+            Ok(cert) => match TrustAnchor::try_from(cert) {
+                Ok(a) => anchors.push(a),
+                Err(source) => rejected.push(RejectedAnchor { index, source }),
+            },
+            // The fix: a block that decoded as PEM but whose body is not
+            // a `Certificate` is reported at its index rather than
+            // failing the bundle.
+            Err(e) => rejected.push(RejectedAnchor {
+                index,
+                source: pkix_path::Error::Der(DerError::new(e)),
+            }),
+        }
+        index += 1;
+    }
+
+    if index == 0 {
         return Err(Error::NoCertificates);
     }
-    Ok(partition_anchors(certs))
+    // Trailing content after the last `END` is rejected, which
+    // `load_pem_chain` did and a boundary split would not.
+    // `trailing_non_whitespace_after_last_end_is_rejected` pins it, and
+    // the reason is the same one that keeps a PEM-level failure fatal:
+    // unexpected bytes where the file should have ended cast doubt on
+    // the delimitation, not on one certificate. Whitespace is permitted
+    // per RFC 7468 §2, as the rustdoc promises.
+    if !rest.trim_ascii().is_empty() {
+        // Let the PEM reader name the problem rather than asserting a
+        // kind: hand it the last block plus the trailing bytes, which is
+        // the input `load_pem_chain` would have choked on.
+        let tail = String::from_utf8_lossy(rest);
+        if let Err(e) = der::Document::from_pem(&tail) {
+            return Err(map_pem_chain_error(e));
+        }
+    }
+    Ok(LoadedAnchors { anchors, rejected })
+}
+
+/// First index of `needle` in `haystack`.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 /// Parse a single DER-encoded certificate into a trust anchor.
