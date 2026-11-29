@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-mv0e",
+  "title": "Read the three bettertls::pathbuilding chains pkix-path accepts and OpenSSL cannot build",
+  "notes": "The last three unexamined entries in the limbo ground-truth\ndisagreement set. PKIX-hbzo.2 classified 39 of 42 and declared these\nthree as the remaining budget rather than guessing at them, so closing\nthis takes disagreements.toml's limbo unexamined_budget from 3 to 0.\n\nWHAT IS KNOWN. All three expect FAILURE and pkix-path passes. Unlike the\nother 39, permissive OpenSSL DISAGREES with pkix-path here -- it reports\n\"unable to get local issuer certificate\" (error 20), at depth 1 for tc44\nand depth 6 for tc71 and tc77. So pkix-path builds a path that OpenSSL\ncannot, and the corpus says no acceptable path exists.\n\n  tc44  1 root, 2 intermediates,  peer localhost\n  tc71  1 root, 35 intermediates, peer localhost\n  tc77  1 root, 35 intermediates, peer localhost\n\nTHE TWO READINGS, and the job is to decide which. OpenSSL filters issuer\ncandidates on authorityKeyIdentifier; pkix-path-builder treats AKI as an\nordering hint and matches on issuer name plus signature (see the AKI\ngroup in disagreement-classification.md, where five entries are\nclassified `scope` on exactly that difference). If that is all this is,\nthese three belong with them and pkix-path finding a path OpenSSL will\nnot is a feature. The 35-intermediate pools in tc71/tc77 are consistent\nwith that: they are candidate-ordering stress cases.\n\nBut the corpus expects FAILURE, and the BetterTLS pathbuilding suite's\nwhole subject is whether a validator accepts a path it should not. So\nthe other reading is that pkix-path built a path through an intermediate\nthat should have disqualified it. That would be a real bug, and it would\nnot resemble PKIX-5wak -- it would be a path-building defect, not a\nmissing certificate check.\n\nWHY IT WAS NOT SETTLED IN hbzo.2. tc5, tc12 and tc38 were read and\nclassified `corpus-expectation`: tc5 was walked cert by cert and is a\nclean three-cert chain with nothing for RFC 5280 6.1 to reject, and\npermissive OpenSSL accepts it, so the expectation is the outlier. These\nthree are NOT that -- OpenSSL splits from pkix-path, so the same\nreasoning does not carry over and the chains have to be read.\n\nHOW TO DO IT. Dump the path pkix-path actually built (not the positional\nchain) and name the certificate OpenSSL refused to use and why. For\ntc71/tc77 the 35-certificate pool means the built path is the only thing\nworth looking at; do not read all 35. Compare against BetterTLS's own\nexpectation for those testcase numbers upstream if it states a reason --\nx509-limbo's description does not, it only says \"Testcase N from the\nBetterTLS pathbuilding suite\".\n\nACCEPTANCE CRITERIA:\n[ ] for each of the three, the built path and the reason OpenSSL\n    declined, recorded\n[ ] each classified scope / harness / corpus-expectation / bug with a\n    rationale naming the rule, in classify-disagreements.py's GROUPS\n[ ] any real bug filed as its own bead, not fixed inline here\n[ ] limbo unexamined_budget reaches 0 and the gate still passes",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T08:29:38.399644604Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T08:29:38.399644604Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-mv0e",
+      "depends_on_id": "PKIX-hbzo.2",
+      "type": "discovered-from",
+      "created_at": "2026-11-29T08:33:17.746270417Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
