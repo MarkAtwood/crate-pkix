@@ -13,7 +13,7 @@
 
 ## Ground-truth disagreements
 
-42 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
+41 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
 
 ### `bettertls::pathbuilding::tc12`
 
@@ -71,13 +71,6 @@
 * Verdicts:
   * pkix-path: Pass
 
-### `rfc5280::ca-empty-subject`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
 ### `rfc5280::eku::ee-eku-empty`
 
 * Ground truth: DISAGREES
@@ -85,7 +78,14 @@
 * Verdicts:
   * pkix-path: Pass
 
-_(32 additional ground-truth disagreement(s) omitted; see JSON report.)_
+### `rfc5280::eku::ee-wrong-eku`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+_(31 additional ground-truth disagreement(s) omitted; see JSON report.)_
 
 ## Agreement (9731)
 

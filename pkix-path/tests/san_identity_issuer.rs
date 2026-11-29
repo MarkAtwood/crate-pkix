@@ -1,17 +1,41 @@
-//! RFC 5280 §4.2.1.6: an issuer identified by its SAN rather than its DN.
+//! An issuer with an empty Subject, and why its `SubjectAltName` does not
+//! stand in for one.
 //!
-//! `cert_has_san_identity` decides this, and `check_issuer_linkage` skips the
-//! §6.1.3(a)(2) DN comparison entirely when it holds. Four mutations of that
-//! function survived the suite, so nothing distinguished "this issuer is
-//! SAN-identified" from "it is not".
+//! These three chains were written to pin an accommodation this crate used
+//! to make: when the working issuer had an empty Subject and a critical
+//! SAN, `check_issuer_linkage` skipped the §6.1.3(a)(4) DN comparison
+//! entirely, on the reading that §4.2.1.6 makes the SAN such a
+//! certificate's identity so comparing against an empty DN says nothing.
 //!
-//! The two chains here are different on purpose: the mutations need
-//! different inputs. Chain A has an empty-subject issuer, which is the case
-//! the accommodation exists for. Chain B has a *named* issuer that also
-//! carries a critical SAN, which must still have its linkage checked —
-//! without that case, deleting the `!` in the empty-subject guard would skip
-//! linkage for every certificate with a critical SAN and nothing would
-//! notice.
+//! **The accommodation was wrong, and it was a name-chaining bypass.** The
+//! first chain below is the demonstration: its leaf names `CN=si other` as
+//! its issuer, which is *not* the certificate that signed it, and under the
+//! old rule the chain validated — because the only check that would have
+//! caught the mismatch was the one being skipped. The justification offered
+//! was that the signature still binds the leaf to the issuer's key, which
+//! is true and insufficient: §6.1's working issuer name is what name
+//! constraints, policy mapping and the rest of the state machine key off,
+//! and an unnamed CA gives them nothing to key off.
+//!
+//! The reading does not survive the text either. §4.2.1.6 governs how a
+//! certificate's own *subject entity* is identified; it does not reach
+//! §6.1.3(a)(4), which compares DNs and has no SAN provision. And §4.1.2.6
+//! settles the case directly: "If the subject is a CA [...] then the
+//! subject field MUST be populated with a non-empty distinguished name".
+//! A certificate acting as the working issuer has issued the certificate
+//! below it, so it is a CA and that MUST applies — whatever its SAN says.
+//! §4.1.2.4 closes it from the other side: every certificate's issuer field
+//! "MUST contain a non-empty distinguished name", so a certificate that
+//! needs an empty issuer field in order to chain is itself non-conforming.
+//!
+//! So an unnamed CA is now refused outright, and the file is kept —
+//! fixtures and all — to pin that it stays refused. See also
+//! `empty_subject.rs`, and PKIX-5wak, which found this by way of
+//! x509-limbo's `rfc5280::ca-empty-subject`.
+//!
+//! Nothing that was rejected before is accepted now: the two chains that
+//! used to fail still fail, one of them earlier and with a more specific
+//! error.
 //!
 //! Fixtures: `tests/fixtures/san-identity/` (see `gen.py`).
 
@@ -37,30 +61,26 @@ fn run(leaf: &str, int_cert: &str) -> pkix_path::Result<pkix_path::ValidatedPath
     )
 }
 
-/// An empty-subject issuer with a critical SAN: linkage is skipped.
+/// The bypass, closed. This chain used to validate.
 ///
-/// §4.2.1.6 makes the SAN the certificate's identity when the Subject is an
-/// empty sequence, so comparing the child's issuer field against an empty DN
-/// says nothing. The leaf here names `CN=si other` as its issuer, which is
-/// not the (empty) subject of the certificate that signed it, and the chain
-/// validates only because the comparison is skipped.
-///
-/// The signature still binds the leaf to that issuer's key — that is what
-/// makes skipping the DN check safe rather than merely lenient.
+/// The intermediate is a CA with an empty Subject and a critical SAN, and
+/// the leaf names `CN=si other` — nobody's subject — as its issuer. It is
+/// refused for the CA's missing name, before linkage is ever reached.
 #[test]
-fn an_empty_subject_issuer_with_a_critical_san_skips_dn_linkage() {
-    run("si-leaf-empty", "si-int-empty")
-        .expect("the issuer is SAN-identified, so the DN comparison is skipped");
+fn an_unnamed_issuer_is_refused_whatever_its_san_says() {
+    assert_eq!(
+        run("si-leaf-empty", "si-int-empty").err(),
+        Some(Error::CaEmptySubject { index: 1 }),
+        "RFC 5280 §4.1.2.6: a CA must be populated with a non-empty \
+         distinguished name, and a critical SAN does not supply one"
+    );
 }
 
-/// A *named* issuer with a critical SAN still has its linkage checked.
-///
-/// A critical SAN on a CA is unusual but legal, and it does not make the
-/// Subject DN meaningless — only an empty Subject does. Deleting the `!` in
-/// `if !subject.is_empty()` inverts exactly that, treating every
-/// critical-SAN certificate as SAN-identified and skipping linkage for all
-/// of them. This leaf names the same wrong issuer as the one above and must
-/// be refused.
+/// A *named* issuer with a critical SAN still has its linkage checked, and
+/// this is the case that keeps the fix honest in the other direction: a
+/// critical SAN on a CA is unusual but legal, and it must not make the
+/// Subject DN stop mattering. This leaf names the same wrong issuer as the
+/// one above and is refused for that, not for the CA's name.
 #[test]
 fn a_named_issuer_with_a_critical_san_still_checks_dn_linkage() {
     assert_eq!(
@@ -70,25 +90,16 @@ fn a_named_issuer_with_a_critical_san_still_checks_dn_linkage() {
     );
 }
 
-/// An empty subject with a *non-critical* SAN is not SAN-identified.
-///
-/// §4.2.1.6 requires the SAN to be marked critical when the Subject is an
-/// empty sequence, so this certificate is non-conformant and
-/// `cert_has_san_identity` documents itself as rejecting it: "Returns
-/// `false` for any cert that has a non-empty Subject or a non-critical SAN."
-/// Linkage therefore runs, and this leaf's wrong issuer DN is caught.
-///
-/// This is the chain that distinguishes *which* extension the function looks
-/// at. The issuers in the two chains above carry critical `basicConstraints`
-/// and `keyUsage`, so flipping the OID comparison to `!=` — or the `&&` to
-/// `||` — still reports SAN-identity from those, and both chains pass either
-/// way. Here the only SAN is non-critical, so a mutation that accepts any
-/// critical extension skips linkage and lets the wrong issuer through.
+/// An unnamed issuer whose SAN is non-critical. Rejected before, rejected
+/// now: only the error moved, from `ChainBroken` at the leaf to
+/// `CaEmptySubject` at the CA. Kept because it is the chain that showed the
+/// old guard was reading the SAN's criticality at all, and because it pins
+/// that the new rule does not depend on criticality either way.
 #[test]
-fn an_empty_subject_with_a_non_critical_san_is_not_san_identified() {
+fn an_unnamed_issuer_with_a_noncritical_san_is_refused_too() {
     assert_eq!(
         run("si-leaf-noncrit", "si-int-noncrit").err(),
-        Some(Error::ChainBroken { index: 0 }),
-        "a non-critical SAN does not make the issuer SAN-identified"
+        Some(Error::CaEmptySubject { index: 1 }),
+        "the CA has no name, which is decided before anything reads its SAN"
     );
 }

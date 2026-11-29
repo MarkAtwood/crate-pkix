@@ -412,6 +412,24 @@ pub enum AnchorDefect {
     /// `BasicConstraints` present with `cA=FALSE`: the certificate says
     /// it is not a CA, so it cannot be one.
     NotCa,
+    /// The certificate is a CA and its subject names nothing. RFC 5280
+    /// §4.1.2.6: "If the subject is a CA [...], then the subject field
+    /// MUST be populated with a non-empty distinguished name".
+    ///
+    /// §4.1.2.6 also lets an *end entity* carry its name only in a
+    /// critical `subjectAltName`, with an empty subject. That exception
+    /// does not extend to a CA, and the reason is structural rather than
+    /// stylistic: §6.1.3(a)(4) chains a certificate to its issuer by
+    /// comparing the issuer field against the working issuer name, and an
+    /// empty DN matches an empty DN. A CA named by nothing therefore
+    /// issues certificates whose issuer field is also empty, and any such
+    /// CA chains to any other -- name chaining stops distinguishing
+    /// issuers at all. The SAN cannot stand in, because §6.1.3 never
+    /// reads a SAN as the working issuer name.
+    ///
+    /// Reported for a CA whatever its `subjectAltName` says, including a
+    /// critical one.
+    EmptySubject,
     /// `KeyUsage` is present and does not assert `keyCertSign`, so the
     /// key is not permitted to sign certificates. Absent `KeyUsage` is
     /// not a defect -- §4.2.1.3 leaves every usage permitted then.
@@ -564,6 +582,21 @@ pub enum Error {
     NoTrustedPath,
     /// Path length exceeds [`ValidationPolicy::max_path_len`].
     PathTooLong,
+    /// A certificate that issues another in the path is a CA whose
+    /// subject names nothing, against RFC 5280 §4.1.2.6.
+    ///
+    /// Distinct from [`NotCA`] because the certificate does claim to be a
+    /// CA; what it lacks is a name to be one under. See
+    /// [`AnchorDefect::EmptySubject`] for why an empty DN on a CA is not
+    /// merely non-conforming: §6.1.3(a)(4) name chaining compares DNs,
+    /// and an empty DN matches an empty DN, so such a CA chains to any
+    /// other certificate issued by any other unnamed CA.
+    ///
+    /// [`NotCA`]: Error::NotCA
+    CaEmptySubject {
+        /// Position of the offending certificate in the chain.
+        index: usize,
+    },
     /// An intermediate certificate is missing `BasicConstraints` `cA=TRUE`.
     NotCA {
         /// Zero-based index into the `chain` slice of the failing certificate.
@@ -744,6 +777,7 @@ impl core::fmt::Display for Error {
                         "BasicConstraints is not marked critical"
                     }
                     AnchorDefect::NotCa => "BasicConstraints says cA=FALSE",
+                    AnchorDefect::EmptySubject => "a CA certificate's subject is empty",
                     AnchorDefect::KeyCertSignMissing => "KeyUsage does not permit keyCertSign",
                     AnchorDefect::UnhandledCriticalExtension => {
                         "an unhandled critical extension is present"
@@ -769,6 +803,9 @@ impl core::fmt::Display for Error {
             }
             Self::NoTrustedPath => write!(f, "no path to a trusted anchor"),
             Self::PathTooLong => write!(f, "path length exceeds maximum"),
+            Self::CaEmptySubject { index } => {
+                write!(f, "CA certificate at index {index} has an empty subject")
+            }
             Self::NotCA { index } => write!(f, "certificate at index {index} is not a CA"),
             Self::KeyUsageMissing { index } => {
                 write!(f, "keyCertSign missing at chain index {index}")
@@ -841,6 +878,7 @@ impl core::error::Error for Error {
             | Self::NoTrustedPath
             | Self::PathTooLong
             | Self::NotCA { .. }
+            | Self::CaEmptySubject { .. }
             | Self::KeyUsageMissing { .. }
             | Self::CrlSignMissing { .. }
             | Self::UnhandledCriticalExtension { .. }
@@ -1323,6 +1361,13 @@ fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
     };
     if !bc.ca {
         return reject(AnchorDefect::NotCa);
+    }
+
+    // After cA is known, because the rule is about CAs: §4.1.2.6 permits
+    // an end entity to carry its name only in a critical SAN, and an
+    // anchor that is not a CA has already been refused above.
+    if dn_names_nothing(cert.tbs_certificate().subject()) {
+        return reject(AnchorDefect::EmptySubject);
     }
 
     // Absent `KeyUsage` leaves every usage permitted (RFC 5280
@@ -2122,8 +2167,26 @@ where
     // its `notBefore` -- is the case where both arise, and there the
     // expired root is the one the deployment was relying on.
     let mut expired_anchor: Option<AnchorDefect> = None;
+    //: Reported in preference to an expiry, because it does not depend on
+    //: the clock and because it is the graver of the two: an expired
+    //: anchor is the wrong answer for a while, an unnamed one is the
+    //: wrong answer for everything.
+    let mut unnamed_anchor = false;
 
     for (anchor_index, anchor) in anchors.iter().enumerate() {
+        // An anchor that names nothing cannot be the issuer of anything in
+        // particular. §6.1.3(a)(4) chains on DN equality, so an empty
+        // subject matches every certificate whose own issuer field is
+        // empty -- which is every certificate an unnamed CA issues, from
+        // any unnamed CA. `TrustAnchor::from_cert_ref` already refuses
+        // such a certificate as `AnchorDefect::EmptySubject`, but
+        // `TrustAnchor::new` takes a bare name and key with no certificate
+        // to check, so a caller holding a name and a key from a trust
+        // store reaches here instead. RFC 5280 §4.1.2.6.
+        if dn_names_nothing(&anchor.subject) {
+            unnamed_anchor = true;
+            continue;
+        }
         if !names_match(&anchor.subject, last_cert.tbs_certificate().issuer()) {
             continue;
         }
@@ -2190,6 +2253,11 @@ where
     // useless, and an expired root in a trust store is precisely the
     // thing nobody notices.
     if matches!(last_err, Error::NoTrustedPath) {
+        if unnamed_anchor {
+            return Err(Error::TrustAnchorRejected {
+                defect: AnchorDefect::EmptySubject,
+            });
+        }
         if let Some(defect) = expired_anchor {
             return Err(Error::TrustAnchorRejected { defect });
         }
@@ -2364,10 +2432,10 @@ const OID_EMAIL_ADDRESS: der::asn1::ObjectIdentifier =
 /// OIDs of extensions that this implementation handles; all others, if critical, cause rejection.
 ///
 /// `OID_SUBJECT_ALT_NAME` is listed here so that certs with critical SAN extensions
-/// (e.g. TLS server certs) do not fail with `UnhandledCriticalExtension`. A cert
-/// with an empty Subject and a critical SAN is handled correctly: the SAN is
-/// used as the cert's identity via `cert_has_san_identity` / `working_issuer_is_san_identity`
-/// (RFC 5280 §4.2.1.6), so name linkage does not fall back to the empty Subject DN.
+/// (e.g. TLS server certs) do not fail with `UnhandledCriticalExtension`.
+/// An end entity may be named only by its critical SAN over an empty
+/// Subject (RFC 5280 §4.2.1.6); a CA may not (§4.1.2.6), and is refused as
+/// [`AnchorDefect::EmptySubject`] or [`Error::CaEmptySubject`].
 ///
 /// `OID_EXTENDED_KEY_USAGE` is listed here so that certs with critical EKU
 /// (common in CA/B Forum TLS and code-signing certificates) do not fail with
@@ -2757,6 +2825,21 @@ pub fn cert_is_ca(cert: &Certificate) -> core::result::Result<bool, DerError> {
     Ok(bc.ca)
 }
 
+/// Whether a distinguished name names nothing at all.
+///
+/// RFC 5280 §4.1.2.4 and §4.1.2.6 both speak of a "non-empty
+/// distinguished name". The obvious reading is an `RDNSequence` of zero
+/// `RelativeDistinguishedName`s, and that is the encoding seen in
+/// practice. But an `RDNSequence` holding RDNs that are themselves empty
+/// names nothing either, and X.501 defines an RDN as `SET SIZE (1..MAX)`
+/// so such a thing is already malformed -- it should not be treated as a
+/// name merely because it survived parsing. Both shapes answer `true`
+/// here, which is why this is a function and not a call to
+/// `Name::is_empty`.
+fn dn_names_nothing(name: &x509_cert::name::Name) -> bool {
+    name.iter_rdn().all(|rdn| rdn.is_empty())
+}
+
 /// RFC 5280 §3.3: a certificate is self-issued if subject == issuer and neither is empty.
 fn is_self_issued_cert(cert: &Certificate) -> bool {
     !cert.tbs_certificate().subject().is_empty()
@@ -2764,27 +2847,6 @@ fn is_self_issued_cert(cert: &Certificate) -> bool {
             cert.tbs_certificate().subject(),
             cert.tbs_certificate().issuer(),
         )
-}
-
-/// Returns `true` if `cert` is identified by its `SubjectAltName` rather than its
-/// Subject DN.
-///
-/// RFC 5280 §4.2.1.6 specifies that a certificate with an empty Subject field and
-/// a **critical** `SubjectAltName` extension is identified by the SAN, not the DN.
-/// In this case, name linkage checks against the Subject DN are meaningless.
-///
-/// Returns `false` for any cert that has a non-empty Subject or a non-critical SAN.
-fn cert_has_san_identity(cert: &Certificate) -> bool {
-    // Subject must be empty.
-    if !cert.tbs_certificate().subject().is_empty() {
-        return false;
-    }
-    // Must have a critical SubjectAltName extension.
-    cert.tbs_certificate()
-        .extensions()
-        .map_or(&[][..], |v| v.as_slice())
-        .iter()
-        .any(|ext| ext.extn_id == OID_SUBJECT_ALT_NAME && ext.critical)
 }
 
 /// RFC 5280 §7.1 DN comparison, and §4.2.1.10 subtree containment.
@@ -4431,11 +4493,8 @@ fn rsa_public_key_bits(spki: &spki::SubjectPublicKeyInfoOwned) -> Option<u32> {
 ///
 /// RFC 5280 §6.1.2 maps to the struct fields as follows:
 ///
-/// - `working_spki`, `working_issuer_name`, `working_issuer_is_san_identity`
-///   — §6.1.2(d)/(f) `working_public_key` + §6.1.2(e) `working_issuer_name`,
-///   plus the §4.2.1.6 SAN-identity escape hatch tracked separately so the
-///   §6.1.3(a)(2) DN-linkage check can be skipped when the issuer's identity
-///   came from a critical SAN over an empty Subject DN.
+/// - `working_spki`, `working_issuer_name`
+///   — §6.1.2(d)/(f) `working_public_key` + §6.1.2(e) `working_issuer_name`.
 /// - `nc_permitted`, `nc_excluded`, `nc_constrained_types`
 ///   — §6.1.2(b)/(c) `permitted_subtrees`/`excluded_subtrees`. The
 ///   `nc_constrained_types` bitmask is a workspace addition: it tracks which
@@ -4454,13 +4513,6 @@ struct WorkingState<'a> {
     /// §6.1.2(e) `working_issuer_name`. Borrows from the trust anchor or a
     /// chain certificate's subject; rebound at the end of every loop iteration.
     working_issuer_name: &'a x509_cert::name::Name,
-    /// Whether the certificate that produced `working_issuer_name` identifies
-    /// itself via a critical `SubjectAltName` over an empty Subject DN
-    /// (RFC 5280 §4.2.1.6). When `true`, the §6.1.3(a)(2) DN-linkage check is
-    /// skipped because comparing against an empty Subject would be meaningless;
-    /// the §6.1.3(a)(1) signature check has already established the
-    /// cryptographic binding.
-    working_issuer_is_san_identity: bool,
     /// §6.1.2(b) `permitted_subtrees`. `None` means "no permitted constraint
     /// of any type has been imposed yet"; once any CA contributes a
     /// `permittedSubtrees`, this becomes `Some(...)` and only narrows
@@ -4564,30 +4616,41 @@ fn check_min_rsa_bits(cert: &Certificate, policy: &ValidationPolicy, index: usiz
     Ok(())
 }
 
-/// RFC 5280 §6.1.3(a)(2) — issuer/subject DN linkage with §4.2.1.6 SAN-identity exception.
+/// RFC 5280 §6.1.3(a)(2) — issuer/subject DN linkage.
 ///
-/// Verifies that the cert's issuer DN matches the previously-validated cert's
-/// (or trust anchor's) subject DN, unless that subject DN was empty and the
-/// previous cert identified itself via a critical SubjectAltName (RFC 5280
-/// §4.2.1.6). In the SAN-identity case the DN comparison is skipped because
-/// comparing against an empty Subject is meaningless; the signature check in
-/// §6.1.3(a)(1) has already established the cryptographic binding.
+/// Verifies that the cert's issuer DN matches the previously-validated
+/// cert's (or trust anchor's) subject DN.
 ///
-/// IMPORTANT (PKIX-als9 design §7): the *assignment* of
-/// `working_issuer_is_san_identity` for the next iteration is the caller's
-/// responsibility (see chain_walk's end-of-loop state update). Moving the
-/// assignment into this helper would silently break the §4.2.1.6 exception
-/// for chains where an intermediate (not the leaf) uses SAN identity, a case
-/// PKITS does not cover.
+/// # There is no SubjectAltName exception here
+///
+/// This check used to be skipped when the working issuer had an empty
+/// Subject and a critical SAN, on the reading that §4.2.1.6 makes the SAN
+/// such a certificate's identity, so comparing against an empty DN says
+/// nothing. The accommodation was wrong, and it was a name-chaining
+/// bypass: a leaf naming `CN=anyone` as its issuer validated against an
+/// unnamed CA, because the only check that would have caught the
+/// mismatch was the one being skipped.
+///
+/// §4.2.1.6 governs how the certificate's own *subject entity* is
+/// identified. It does not reach §6.1.3(a)(4), which compares DNs and has
+/// no SAN provision, and it is overridden for this case by §4.1.2.6: "If
+/// the subject is a CA [...] then the subject field MUST be populated
+/// with a non-empty distinguished name". A certificate that is the
+/// working issuer has issued the one being checked, so it is a CA and
+/// that MUST applies. §4.1.2.4 closes it from the other side: every
+/// certificate's issuer field "MUST contain a non-empty distinguished
+/// name", so a certificate needing an empty issuer to chain is itself
+/// non-conforming.
+///
+/// An unnamed CA is now refused outright -- [`AnchorDefect::EmptySubject`]
+/// as an anchor, [`Error::CaEmptySubject`] inside a path -- so no chain
+/// that this skip used to admit is admitted by any other route.
 fn check_issuer_linkage(
     cert: &Certificate,
     working_issuer_name: &x509_cert::name::Name,
-    working_issuer_is_san_identity: bool,
     index: usize,
 ) -> Result<()> {
-    if !working_issuer_is_san_identity
-        && !names_match(working_issuer_name, cert.tbs_certificate().issuer())
-    {
+    if !names_match(working_issuer_name, cert.tbs_certificate().issuer()) {
         return Err(Error::ChainBroken { index });
     }
     Ok(())
@@ -5153,7 +5216,6 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         // SubjectAltName, the SAN is the cert's identity — the Subject DN is not used
         // for name matching. Track whether the current issuer was set from such a cert
         // so we can skip the DN linkage check below.
-        working_issuer_is_san_identity: false,
         nc_permitted: initial_nc_permitted,
         nc_excluded: initial_nc_excluded,
         nc_constrained_types: initial_nc_constrained_types,
@@ -5179,16 +5241,7 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         verify_cert_signature(cert, element.signed_tbs(), state.working_spki, verifier, i)?;
 
         // (b) §6.1.3(a)(2) issuer DN linkage (extracted; see `check_issuer_linkage`).
-        //     NOTE: the `working_issuer_is_san_identity` assignment for the next
-        //     iteration is updated at the end-of-loop state block below (PKIX-als9
-        //     design §7 — must stay in chain_walk to preserve §4.2.1.6 handling
-        //     across multi-intermediate chains).
-        check_issuer_linkage(
-            cert,
-            state.working_issuer_name,
-            state.working_issuer_is_san_identity,
-            i,
-        )?;
+        check_issuer_linkage(cert, state.working_issuer_name, i)?;
 
         // (c) Validity period.
         check_validity(cert, policy.current_time_unix, i)?;
@@ -5414,6 +5467,16 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
             .map_err(|_| Error::MalformedCertificate { index: i })?;
             if !bc.as_ref().is_some_and(|b| b.ca) {
                 return Err(Error::NotCA { index: i });
+            }
+
+            // A CA has to have a name to be a CA under. Checked here and
+            // not only on the anchor because a chain may carry its root
+            // inline, and because an intermediate is reachable the same
+            // way: §6.1.3(a)(4) chains on DN equality and an empty DN
+            // matches an empty DN, so an unnamed CA would chain to
+            // anything another unnamed CA issued. RFC 5280 §4.1.2.6.
+            if dn_names_nothing(cert.tbs_certificate().subject()) {
+                return Err(Error::CaEmptySubject { index: i });
             }
 
             // (g) KeyUsage keyCertSign required (when policy demands it).
@@ -5647,7 +5710,6 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         // Determine whether the cert we just processed presents itself via SAN
         // identity (empty Subject + critical SAN). This affects the chain-linkage
         // check for the certificate immediately below it in the next iteration.
-        state.working_issuer_is_san_identity = cert_has_san_identity(cert);
     }
 
     // RFC 5280 §6.1.5(a-b): post-loop leaf policy finalisation.
@@ -7438,20 +7500,6 @@ mod tests_validate_path {
         assert!(
             !matches!(result, Err(Error::Der(_))),
             "heap-backed encoding must not return Error::Der for a normal cert"
-        );
-    }
-
-    /// Verify `cert_has_san_identity` returns false for normal certs (non-empty Subject).
-    ///
-    /// Oracle: RFC 5280 §4.2.1.6 — `cert_has_san_identity` must return true only when
-    /// Subject is empty AND SAN is critical. Normal certs have non-empty Subject.
-    #[test]
-    fn cert_has_san_identity_false_for_normal_cert() {
-        let cert = load(include_bytes!("../tests/fixtures/ec-p256-sha256.der"));
-        // This is a normal self-signed cert with a non-empty Subject DN.
-        assert!(
-            !cert_has_san_identity(&cert),
-            "normal cert with non-empty Subject must not be SAN-identity"
         );
     }
 }

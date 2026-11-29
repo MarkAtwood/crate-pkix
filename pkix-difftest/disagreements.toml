@@ -94,9 +94,15 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,731 chains, 42 ground-truth disagreements. 39 are
+# x509-limbo Tier-2, 9,731 chains, 41 ground-truth disagreements. 38 are
 # classified in classify-disagreements.py, where each rationale sits next
 # to the group it justifies; 3 are not yet read.
+#
+# It was 42. The one entry classified `bug` -- rfc5280::ca-empty-subject,
+# a CA:TRUE certificate with an empty subject accepted as an issuer,
+# against RFC 5280 4.1.2.6 -- was fixed in PKIX-5wak and left the set.
+# classify-disagreements.py keeps it under "Fixed", because a ledger that
+# only ever shows the current set cannot show the exercise found anything.
 #
 # No rule applies here, and that is deliberate. Every entry's dissent
 # shape is `uncorroborated`: OpenSSL and pyca abstain on any chain that

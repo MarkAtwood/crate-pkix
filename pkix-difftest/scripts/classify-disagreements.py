@@ -325,26 +325,24 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
             "bettertls::pathbuilding::tc38",
         ],
     ),
-    (
-        "bug",
-        "an empty-subject CA is accepted as an issuer",
-        """
-        RFC 5280 4.1.2.6 is unambiguous, and the corpus quotes it: "If
-        the subject is a CA [...], then the subject field MUST be
-        populated with a non-empty distinguished name". This trust
-        anchor is CA:TRUE with an empty subject `SEQUENCE`, and
-        `pkix-path` accepts it and builds a path through it. Permissive
-        OpenSSL rejects it.
-
-        This is the one entry in the 42 that is a defect in this
-        workspace rather than a difference of scope or an artefact of the
-        harness, and it is the only one of the fourteen that the original
-        baseline flagged which this session's work did not already move.
-        Filed as PKIX-5wak.
-        """,
-        ["rfc5280::ca-empty-subject"],
-    ),
 ]
+
+#: Entries that were classified `bug` here and have since been fixed, so
+#: they no longer disagree. Kept because a classification file that only
+#: ever shows the current set cannot show that the exercise found
+#: anything, and the one defect in 42 is the whole return on it.
+FIXED: dict[str, str] = {
+    "rfc5280::ca-empty-subject": (
+        "RFC 5280 4.1.2.6: a CA:TRUE certificate with an empty subject "
+        "SEQUENCE was accepted as an issuer and as a trust anchor. "
+        "Permissive OpenSSL rejected it. Fixed in PKIX-5wak, which also "
+        "removed a name-chaining bypass found while fixing it: "
+        "`check_issuer_linkage` used to skip the 6.1.3(a)(4) DN "
+        "comparison entirely when the working issuer had an empty subject "
+        "and a critical SAN, so a leaf naming any issuer at all validated "
+        "under an unnamed CA."
+    ),
+}
 
 #: Entries nobody has read yet. Listed, not hidden: the gate counts them
 #: against `unexamined_budget` in `disagreements.toml`, and the budget
@@ -545,6 +543,18 @@ def render(path, entries, assigned, probe, corpus) -> str:
         )
         for n in sorted(unex):
             w(f"- `{n}` — {UNEXAMINED[n]}")
+        w("")
+
+    gone = {n: why for n, why in FIXED.items() if n not in names}
+    if gone:
+        w("## Fixed, and no longer disagreeing\n")
+        w(
+            f"{len(gone)} entry classified `bug` here has since been fixed. "
+            "Recorded because a file that only shows the current set cannot "
+            "show that the exercise found anything.\n"
+        )
+        for n, why in sorted(gone.items()):
+            w(f"- `{n}` — {' '.join(why.split())}")
         w("")
 
     w("## The CN-as-dNSName attribution, withdrawn\n")

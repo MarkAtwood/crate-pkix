@@ -261,7 +261,7 @@ The current state:
 | corpus | disagreements | classified | unexamined |
 |---|---:|---:|---:|
 | `pkits` | 1 | 1 | 0 |
-| `limbo` | 42 | 39 | 3 |
+| `limbo` | 41 | 38 | 3 |
 | `ct-tier3` | 0 | — | 0 |
 | `ct-tier3-allfeatures` | 0 | — | 0 |
 
@@ -294,7 +294,8 @@ Once `pkix-path` itself checked the stated identity, the whole
 703-chain `bettertls::nameconstraints` family left the disagreement set,
 because `pkix-path` now rejects those chains. That family was the
 dominant signal, and `baseline-limbo-analysis.md` had attributed it to a
-documented name-constraints policy choice. 2,902 became 42.
+documented name-constraints policy choice. 2,902 became 42, and then 41
+once the one entry classified `bug` was fixed.
 
 Two lessons are baked into the current design:
 
@@ -312,6 +313,15 @@ Two lessons are baked into the current design:
   rather than to path validation, and it is what 39 of the 42
   classifications rest on. Wiring the abstaining oracles properly is
   PKIX-rnsv.
+
+The exercise returned one defect, which is worth stating plainly against
+the 41: `rfc5280::ca-empty-subject`, a CA:TRUE certificate with an empty
+subject accepted as an issuer and as a trust anchor, against RFC 5280
+§4.1.2.6. Fixing it (PKIX-5wak) also closed a name-chaining bypass found
+on the way: `check_issuer_linkage` used to skip the §6.1.3(a)(4) DN
+comparison whenever the working issuer had an empty subject and a
+critical SAN, so a leaf naming *any* issuer validated under an unnamed
+CA.
 
 
 ## Tier-2: x509-limbo corpus

@@ -115286,13 +115286,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "rfc5280::ca-empty-subject",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "trust anchor rejected: a CA certificate's subject is empty",
+          "verdict": "fail"
         }
       ]
     },
@@ -116862,18 +116862,6 @@
       "class": "Agreement",
       "ground_truth_agreement": false,
       "name": "rfc5280::aki::leaf-missing-aki",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "rfc5280::ca-empty-subject",
       "verdicts": [
         {
           "oracle": "pkix-path",

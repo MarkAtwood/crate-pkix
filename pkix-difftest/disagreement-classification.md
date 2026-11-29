@@ -5,7 +5,7 @@ not edit. PKIX-hbzo.2 was filed because an attribution in
 `baseline-limbo-analysis.md` was unverified at this scale; the
 counts here come from the baseline and the certificates.
 
-**42 entries disagree with the corpus's own expected result.**
+**41 entries disagree with the corpus's own expected result.**
 
 ## Who dissents
 
@@ -13,7 +13,7 @@ Derived from the verdicts, never the reason strings: those move
 with OpenSSL and pyca releases, which is why `ci-diff-baseline.sh`
 strips them.
 
-- `uncorroborated` — 42
+- `uncorroborated` — 41
 
 `uncorroborated` is the whole set, and that is a property of the
 harness rather than of these chains: OpenSSL and pyca abstain on
@@ -41,7 +41,6 @@ is about profile strictness rather than path validation.
 | `bettertls::pathbuilding::tc77` | failure | pass | fail | fail | **unexamined** |
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
-| `rfc5280::ca-empty-subject` | failure | pass | fail | fail | bug |
 | `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
 | `rfc5280::eku::ee-wrong-eku` | failure | pass | pass | fail | harness |
 | `rfc5280::leaf-ku-keycertsign` | failure | pass | pass | fail | scope |
@@ -77,14 +76,13 @@ is about profile strictness rather than path validation.
 | `webpki::san::san-critical-with-nonempty-subject` | failure | pass | pass | pass | scope |
 
 **Permissive OpenSSL reaches the same verdict as `pkix-path` on
-34 of 42.** Two independent implementations
+34 of 41.** Two independent implementations
 accepting what the corpus expects to fail is the strongest evidence
 available here that the entry is about which rules a path validator
 owns, not about getting path validation wrong.
 
 ## The classification
 
-- **bug** — 1
 - **corpus-expectation** — 3
 - **harness** — 3
 - **scope** — 32
@@ -178,12 +176,6 @@ Three `bettertls::pathbuilding` testcases expecting FAILURE that both `pkix-path
 - `bettertls::pathbuilding::tc38`
 - `bettertls::pathbuilding::tc5`
 
-### bug: an empty-subject CA is accepted as an issuer
-
-RFC 5280 4.1.2.6 is unambiguous, and the corpus quotes it: "If the subject is a CA [...], then the subject field MUST be populated with a non-empty distinguished name". This trust anchor is CA:TRUE with an empty subject `SEQUENCE`, and `pkix-path` accepts it and builds a path through it. Permissive OpenSSL rejects it. This is the one entry in the 42 that is a defect in this workspace rather than a difference of scope or an artefact of the harness, and it is the only one of the fourteen that the original baseline flagged which this session's work did not already move. Filed as PKIX-5wak.
-
-- `rfc5280::ca-empty-subject`
-
 ### unexamined
 
 Nobody has read these yet, and this file says so rather than
@@ -194,6 +186,12 @@ ratchet down.
 - `bettertls::pathbuilding::tc44` — PKIX-mv0e
 - `bettertls::pathbuilding::tc71` — PKIX-mv0e
 - `bettertls::pathbuilding::tc77` — PKIX-mv0e
+
+## Fixed, and no longer disagreeing
+
+1 entry classified `bug` here has since been fixed. Recorded because a file that only shows the current set cannot show that the exercise found anything.
+
+- `rfc5280::ca-empty-subject` — RFC 5280 4.1.2.6: a CA:TRUE certificate with an empty subject SEQUENCE was accepted as an issuer and as a trust anchor. Permissive OpenSSL rejected it. Fixed in PKIX-5wak, which also removed a name-chaining bypass found while fixing it: `check_issuer_linkage` used to skip the 6.1.3(a)(4) DN comparison entirely when the working issuer had an empty subject and a critical SAN, so a leaf naming any issuer at all validated under an unnamed CA.
 
 ## The CN-as-dNSName attribution, withdrawn
 
