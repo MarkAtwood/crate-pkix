@@ -368,6 +368,42 @@ other projects — we are happy to collaborate.
 
 ## Interoperability
 
+### It runs PKITS over itself and passes — take that as you will
+
+`cargo test -p pkix-path` runs the NIST PKITS certification-path vectors
+against this implementation: **181 tests pass, none fail, six are
+`#[ignore]`d** with the reason in the attribute — three DSA vectors
+(deprecated, will not implement), two that need
+`ValidationPolicy::require_crl_sign_on_cas` because RFC 5280 §6.1 only
+requires `keyCertSign` by default (`PKIX-0x9z`), and one carrying a
+1950 `UTCTime` the `der` crate will not parse, which is a deliberate
+1970–2049 range choice rather than a defect to fix here.
+
+That sentence is worth less than it sounds, and it is worth saying why.
+PKITS is a fixed, published corpus. Anyone can download the same 249
+vectors and run them, so passing them demonstrates that we ran them —
+not that the implementation is correct, and not that anything was
+independently checked. A paid audit of this layer would consist
+substantially of someone else running these same public files and
+signing a statement that they did. There is no certification regime for
+RFC 5280 path validation in any case: FIPS 140-3 validates
+cryptographic modules, not path builders, and WebTrust and ETSI audit a
+CA's operations rather than a validator's code.
+
+So treat the number as a floor on obvious breakage, not as evidence of
+conformance. Two things in this repository are designed to do what
+self-run vectors cannot:
+
+- [**COMPARISON.md**](COMPARISON.md) measures 9,944 verdicts against an
+  independent implementation through one harness. A disagreement there
+  is a question neither project can answer by testing itself.
+- [`pkix-lint/divergences.md`](pkix-lint/divergences.md) records where
+  reading the normative text contradicted our own code. Three lints were
+  found asserting requirements their cited RFCs do not contain, one of
+  them quoting a passage that does not appear in the document it was
+  attributed to. Every PKITS and x509-limbo case passed throughout,
+  because no corpus tests whether a rule's citation supports it.
+
 `pkix-path`'s verdict behaviour is differential-tested against
 [OpenSSL](https://www.openssl.org/) and
 [pyca/cryptography](https://cryptography.io/) on the
