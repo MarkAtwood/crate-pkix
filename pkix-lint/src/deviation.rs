@@ -45,7 +45,7 @@
 //! let dev = Deviation::new(
 //!     "agency-x-fpki-keyusage-2026-q1",
 //!     "fpki.common.6.1.5",
-//!     DeviationScope::issuer_dn_contains("agency x issuing ca"),
+//!     DeviationScope::issuer_dn_contains("Agency X Issuing CA"),
 //!     DeviationAction::DowngradeSeverityTo(Severity::Info),
 //!     "FPKIPA waiver memo 2025-11-03; see exception register entry 47",
 //!     "agency-x-ciso@agency.gov",
@@ -570,17 +570,32 @@ impl DeviationScope {
     /// case mapping). Accented Latin, CJK kana, and other non-ASCII
     /// characters fold according to the Unicode case mapping tables on
     /// both the stored substring side and the cert-issuer-DN side, so
-    /// scoping a deviation by `"agency müller ca"` matches a cert whose
+    /// scoping a deviation by `"Agency Müller CA"` matches a cert whose
     /// issuer DN renders as `"CN=Agency Müller CA"`. The fold allocates
     /// a fresh `String` per match; caller-side caching is recommended
     /// for hot paths if profiling shows the cost.
+    ///
+    /// **The substring is folded here, at construction.** `substring`
+    /// may be in any case. This used to be the caller's job, or
+    /// [`DeviationStore::add`]'s, which made a scope built here and
+    /// matched directly -- without being inserted into a store -- never
+    /// match mixed-case input. Both sides of the comparison were folded
+    /// except the one the caller had just written, and the failure was
+    /// silent: `matches` simply returned `false`.
+    ///
+    /// `add` still folds as well. A scope can also arrive by
+    /// deserialization or be assembled from raw props, and those do not
+    /// pass through here; the fold is idempotent, so doing it twice
+    /// costs an allocation and changes no answer.
     #[must_use]
     pub fn issuer_dn_contains(substring: impl Into<String>) -> Self {
         Self {
             kind: SCOPE_KIND_ISSUER_DN_CONTAINS.to_string(),
             props: vec![(
                 PROP_ISSUER_DN_SUBSTRING.to_string(),
-                ScopePropValue::Text(substring.into()),
+                // Folded here so that `matches` works on a scope that
+                // never saw a `DeviationStore`. See the section above.
+                ScopePropValue::Text(substring.into().to_lowercase()),
             )],
         }
     }
@@ -1529,25 +1544,44 @@ mod tests {
         assert!(DeviationScope::any().matches(&cert));
     }
 
+    /// A scope built by [`DeviationScope::issuer_dn_contains`] matches
+    /// case-insensitively whatever case the caller wrote, and without
+    /// being inserted into a [`DeviationStore`] first.
+    ///
+    /// This test used to pre-fold its own input --
+    /// `word.to_uppercase().to_lowercase()` -- with a comment saying the
+    /// constructor "requires a pre-lowercased substring". It did, and that
+    /// was the defect (PKIX-7f92.40): the cert side of the comparison is
+    /// folded at match time and the caller's side was not, so a bare scope
+    /// never matched mixed-case input and `matches` just returned `false`.
+    /// The workaround in the test was hiding the footgun it should have
+    /// caught.
+    ///
+    /// So the uppercase case is now passed through verbatim. Would catch a
+    /// regression that moved the fold back out of the constructor: the
+    /// store path would still work and this would not.
     #[test]
-    fn scope_issuer_dn_contains_case_insensitive() {
+    fn scope_issuer_dn_contains_folds_the_callers_case_without_a_store() {
         let cert = load_cert();
-        // The webpki-self-signed-365d cert has a CN we can match.
-        // Get the issuer string to find what's in it.
         let issuer = cert.tbs_certificate().issuer().to_string();
-        // Take the first word of the issuer for a partial match.
         let word = issuer.split_whitespace().next().unwrap_or("cert");
-        // issuer_dn_contains requires a pre-lowercased substring; the match
-        // is case-insensitive because the cert's issuer string is lowercased
-        // at match time. Both lowercase and originally-cased input must match
-        // once lowercased at construction.
-        let scope_lower = DeviationScope::issuer_dn_contains(word.to_lowercase());
-        let scope_upper = DeviationScope::issuer_dn_contains(word.to_uppercase().to_lowercase());
-        assert!(scope_lower.matches(&cert), "lowercase match must succeed");
         assert!(
-            scope_upper.matches(&cert),
-            "lowercased-at-construction match must succeed"
+            word.chars().any(char::is_alphabetic),
+            "the fixture's issuer DN must contain a cased word for this test \
+             to be about case at all; got {word:?}"
         );
+
+        for (label, substring) in [
+            ("as rendered", word.to_string()),
+            ("lowercased", word.to_lowercase()),
+            ("UPPERCASED", word.to_uppercase()),
+        ] {
+            let scope = DeviationScope::issuer_dn_contains(substring.clone());
+            assert!(
+                scope.matches(&cert),
+                "{label} ({substring:?}) must match without going through a store"
+            );
+        }
     }
 
     /// Regression test for PKIX-7f92.10: pin the documented matching

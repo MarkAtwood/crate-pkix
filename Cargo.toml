@@ -178,7 +178,7 @@ pkix-revocation       = { path = "pkix-revocation",       version = "0.5.3" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.5.3" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.4.0" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
-pkix-lint             = { path = "pkix-lint",             version = "0.12.0" }
+pkix-lint             = { path = "pkix-lint",             version = "0.13.0" }
 pkix-ct               = { path = "pkix-ct",               version = "0.4.2" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.1.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.0" }
