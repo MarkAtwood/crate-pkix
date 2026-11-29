@@ -1319,6 +1319,136 @@ impl Lint for Rfc5280NameConstraintsNonEmptyLint {
 }
 
 // ---------------------------------------------------------------------------
+// rfc5280.cert.nc.rfc822_host_or_domain
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.10, **as amended by [RFC 9549][rfc9549] §2.2**: an
+/// `rfc822Name` name-constraint base names a host or a domain, not a
+/// single mailbox.
+///
+/// RFC 5280 originally allowed three shapes. RFC 9549 §2.2 removed the
+/// first, replacing the paragraph outright:
+///
+/// > _OLD:_ A name constraint for Internet mail addresses MAY specify a
+/// > particular mailbox, all addresses at a particular host, or all
+/// > mailboxes in a domain. To indicate a particular mailbox, the
+/// > constraint is the complete mail address. For example,
+/// > "root@example.com" indicates the root mailbox on the host
+/// > "example.com". […]
+/// >
+/// > _NEW:_ A name constraint for Internet mail addresses MAY specify all
+/// > addresses at a particular host or all mailboxes in a domain. […]
+///
+/// And says why: "This capability was not used, and removing it allows
+/// name constraints to apply to email addresses in rfc822Name and
+/// SmtpUTF8Mailbox \[RFC8398\] within otherName." A constraint naming one
+/// mailbox cannot be applied to a `SmtpUTF8Mailbox`, whose local-part is
+/// by definition non-ASCII and so can never equal an `IA5String`
+/// local-part; keeping the form would have left the two name forms
+/// constrained differently, which RFC 9549 §2.5 forbids.
+///
+/// So the two surviving shapes are a bare host (`example.com`, every
+/// mailbox at that host) and a leading-period domain (`.example.com`,
+/// every mailbox at any host beneath it). An `@` anywhere in the base
+/// means the first, removed shape.
+///
+/// # `pkix-path` still enforces such a constraint, deliberately
+///
+/// This lint tells a CA not to issue one. It is not a statement that a
+/// relying party may ignore one, and `pkix-path` does not:
+/// [`matches_rfc822_name`][mrn] honours a mailbox-form base, now with the
+/// correct case rules.
+///
+/// The asymmetry is the safe direction and is chosen rather than
+/// inherited. RFC 9549 removes the *ability to include* the form — a rule
+/// addressed to issuers — and says nothing about what a verifier does
+/// with a certificate that already carries one. Declining to honour one
+/// would stop an `excludedSubtrees` entry from excluding anything, which
+/// is fail-open on exactly the constraint a CA wrote down to forbid a
+/// mailbox. Honouring it can only ever refuse more, never less. Recorded
+/// in `pkix-lint/divergences.md`.
+///
+/// [mrn]: https://docs.rs/pkix-path/latest/pkix_path/
+///
+/// # Behavior
+///
+/// - No `nameConstraints` extension → `NotApplicable`.
+/// - Extension present and not decodable → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode.
+/// - No `rfc822Name` base in either subtree list → `Pass`.
+/// - Every `rfc822Name` base is a host or a leading-period domain →
+///   `Pass`.
+/// - An `rfc822Name` base contains `@` → `Error`, naming the base and the
+///   subtree list it came from.
+///
+/// [rfc9549]: https://www.rfc-editor.org/rfc/rfc9549#section-2.2
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280NameConstraintsRfc822FormLint;
+
+impl Lint for Rfc5280NameConstraintsRfc822FormLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.nc.rfc822_host_or_domain"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.10 (as amended by RFC 9549 §2.2)"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "rfc822Name name-constraint bases must name a host or a domain, not a mailbox"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.10")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc9549#section-2.2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(nc) = decode_name_constraints(cert) else {
+            return LintResult::NotApplicable;
+        };
+
+        for (field, subtrees) in [
+            ("permittedSubtrees", nc.permitted_subtrees.as_deref()),
+            ("excludedSubtrees", nc.excluded_subtrees.as_deref()),
+        ] {
+            for subtree in subtrees.unwrap_or(&[]) {
+                let x509_cert::ext::pkix::name::GeneralName::Rfc822Name(addr) = &subtree.base
+                else {
+                    continue;
+                };
+                if addr.as_str().contains('@') {
+                    return LintResult::error(format!(
+                        "nameConstraints {field} contains the rfc822Name base \
+                         \"{}\", which names a single mailbox. RFC 9549 §2.2 \
+                         removed that constraint form; a base names a host \
+                         (\"example.com\") or a domain (\".example.com\")",
+                        truncate_for_detail(addr.as_str())
+                    ));
+                }
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+// ---------------------------------------------------------------------------
 // rfc5280.cert.nc.dnsname_syntax
 // ---------------------------------------------------------------------------
 
@@ -3031,6 +3161,13 @@ mod tests {
         )
     }
 
+    /// An `rfc822Name` `GeneralName`.
+    fn rfc822(addr: &str) -> x509_cert::ext::pkix::name::GeneralName {
+        x509_cert::ext::pkix::name::GeneralName::Rfc822Name(
+            der::asn1::Ia5String::new(addr).expect("rfc822Name is IA5"),
+        )
+    }
+
     /// DER for a `SubjectAltName` holding the given `GeneralName`s.
     fn san_der(names: &[x509_cert::ext::pkix::name::GeneralName]) -> Vec<u8> {
         x509_cert::ext::pkix::SubjectAltName(names.to_vec())
@@ -3351,6 +3488,97 @@ mod tests {
                 LintResult::Pass
             );
         }
+    }
+
+    // --- rfc5280.cert.nc.rfc822_host_or_domain ------------------------
+
+    /// The two shapes RFC 9549 §2.2 kept: a bare host and a
+    /// leading-period domain.
+    #[test]
+    fn nc_rfc822_form_accepts_a_host_and_a_domain() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(
+                Some(&[rfc822("example.com")]),
+                Some(&[rfc822(".internal.example.com")]),
+            ),
+        );
+        assert_eq!(
+            Rfc5280NameConstraintsRfc822FormLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// The shape RFC 9549 §2.2 removed. The RFC's own example is
+    /// `root@example.com`.
+    #[test]
+    fn nc_rfc822_form_faults_a_mailbox_in_permitted_subtrees() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(Some(&[rfc822("root@example.com")]), None),
+        );
+        let detail = error_detail(Rfc5280NameConstraintsRfc822FormLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("permittedSubtrees"), "got {detail}");
+        assert!(detail.contains("root@example.com"), "got {detail}");
+        assert!(detail.contains("single mailbox"), "got {detail}");
+    }
+
+    /// Both subtree lists are checked, not just the first. An excluded
+    /// mailbox base is the case where `pkix-path` deliberately keeps
+    /// enforcing what this lint reports — see the lint's rustdoc.
+    #[test]
+    fn nc_rfc822_form_faults_a_mailbox_in_excluded_subtrees() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(
+                Some(&[rfc822("example.com")]),
+                Some(&[rfc822("root@example.com")]),
+            ),
+        );
+        let detail = error_detail(Rfc5280NameConstraintsRfc822FormLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("excludedSubtrees"), "got {detail}");
+    }
+
+    /// A `dNSName` base is not this lint's business, even one that
+    /// somehow contains an `@`.
+    #[test]
+    fn nc_rfc822_form_ignores_bases_of_other_types() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(Some(&[dns("example.com")]), None),
+        );
+        assert_eq!(
+            Rfc5280NameConstraintsRfc822FormLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
+            LintResult::Pass
+        );
+    }
+
+    #[test]
+    fn nc_rfc822_form_ignores_a_certificate_without_name_constraints() {
+        assert_eq!(
+            Rfc5280NameConstraintsRfc822FormLint.check_cert(
+                &load_cert("int-p256.der"),
+                SubjectKind::IntermediateCa,
+                0
+            ),
+            LintResult::NotApplicable
+        );
     }
 
     // --- rfc5280.cert.nc.dnsname_syntax -------------------------------

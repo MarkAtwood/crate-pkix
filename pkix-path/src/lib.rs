@@ -4068,10 +4068,67 @@ fn rfc822_domain_matches(domain: &str, constraint: &str) -> bool {
 /// The domain part of `subject` is the text after the **last** `@`: an
 /// RFC 5322 quoted local-part may itself contain `@`
 /// (`"x@good.com"@evil.com` is a mailbox at `evil.com`).
+///
+/// # Two addresses match on an exact local-part and a folded host-part
+///
+/// RFC 5280 §7.5, unchanged in substance by [RFC 9549][rfc9549] §2.5,
+/// which restates it as §7.5.1 and §7.5.2:
+///
+/// > Two email addresses are considered to match if:
+/// >
+/// > 1) The local-part of each name is an exact match, AND
+/// >
+/// > 2) The host-part of each name matches using a case-insensitive ASCII
+/// >    comparison.
+///
+/// The local-part is case-**sensitive**. RFC 5321 §2.4 is why: "the
+/// local-part of a mailbox MUST BE treated as case sensitive", and
+/// `Root@example.com` is a different mailbox from `root@example.com` as
+/// far as any conforming mail system is concerned.
+///
+/// This function case-folded the whole address, local-part included, until
+/// `PKIX-z1o9`. In an **excluded** subtree that was merely too broad, which
+/// fails closed; in a **permitted** subtree it was fail-open — a CA
+/// constrained to permit `root@example.com` would have had
+/// `ROOT@example.com` accepted.
+///
+/// # RFC 9549 requires this to work identically for internationalized mail
+///
+/// §7.5.1 (ASCII local-part) and §7.5.2 (non-ASCII local-part) carry the
+/// same two-clause rule, word for word, and RFC 9549 §2.2 says the point of
+/// removing the per-mailbox constraint form was to let "name constraints
+/// apply to email addresses in rfc822Name and SmtpUTF8Mailbox within
+/// otherName". One function serves both, which is what makes the
+/// "identically" structural rather than a claim.
+///
+/// The old folding broke that too, and asymmetrically:
+/// `eq_ignore_ascii_case` folds only ASCII bytes, so a non-ASCII
+/// local-part was already compared exactly while an ASCII one was not.
+/// The rule was honoured for an internationalized mailbox and violated
+/// for a plain one — the exact divergence §2.5 exists to forbid.
+///
+/// # No U-label conversion, deliberately
+///
+/// Everything here compares A-labels as bytes. RFC 9549 §3 is explicit
+/// that its predecessor's conversion requirement "led to implementation
+/// complexity and at least two security vulnerabilities", and that "all
+/// IDNs are carried and processed as A-labels". A non-ASCII host-part
+/// never reaches a comparison: [`check_mailbox_against_rfc822`] rejects
+/// it before this function is called.
+///
+/// [rfc9549]: https://www.rfc-editor.org/rfc/rfc9549#section-2.5
 fn matches_rfc822_name(subject: &str, constraint: &str) -> bool {
-    if constraint.contains('@') {
-        // Constraint is a specific mailbox address: exact match required.
-        return subject.eq_ignore_ascii_case(constraint);
+    // A constraint with an `@` names one mailbox. RFC 9549 §2.2 removed
+    // that form from the issuance profile; this still honours it, because
+    // declining to would stop an excluded subtree from excluding and that
+    // is the fail-open direction. See `pkix-lint/divergences.md`.
+    if let Some((c_local, c_domain)) = constraint.rsplit_once('@') {
+        let Some((s_local, s_domain)) = subject.rsplit_once('@') else {
+            return false; // malformed subject
+        };
+        // (1) local-part exact, (2) host-part folded. Not one fold over
+        // the whole address.
+        return s_local == c_local && s_domain.eq_ignore_ascii_case(c_domain);
     }
     let Some((_, domain)) = subject.rsplit_once('@') else {
         return false; // malformed subject
@@ -7308,6 +7365,98 @@ mod tests_nc_review_a1 {
     fn rfc822_uses_last_at() {
         assert!(matches_rfc822_name("\"x@good.com\"@evil.com", "evil.com"));
         assert!(!matches_rfc822_name("\"x@good.com\"@evil.com", "good.com"));
+    }
+
+    /// RFC 5280 §7.5(1), restated by RFC 9549 §7.5.1(1) and §7.5.2(1): the
+    /// local-part of each name is an **exact** match. RFC 5321 §2.4 is the
+    /// reason — a local-part is case-sensitive, so `Root@` and `root@` are
+    /// different mailboxes.
+    ///
+    /// Before `PKIX-z1o9` this folded the whole address. In a permitted
+    /// subtree that was fail-open: a CA constrained to `root@example.com`
+    /// would have had `ROOT@example.com` accepted.
+    #[test]
+    fn rfc822_mailbox_constraint_matches_the_local_part_exactly() {
+        assert!(matches_rfc822_name("root@example.com", "root@example.com"));
+        assert!(
+            !matches_rfc822_name("ROOT@example.com", "root@example.com"),
+            "a case-folded local-part is a different mailbox (RFC 5321 §2.4)"
+        );
+        assert!(!matches_rfc822_name("Root@example.com", "root@example.com"));
+        assert!(!matches_rfc822_name("root@example.com", "ROOT@example.com"));
+    }
+
+    /// RFC 5280 §7.5(2): the host-part matches using a case-insensitive
+    /// ASCII comparison. Folding the host while not folding the local-part
+    /// is the whole point of the two-clause rule.
+    #[test]
+    fn rfc822_mailbox_constraint_folds_the_host_part() {
+        assert!(matches_rfc822_name("root@EXAMPLE.COM", "root@example.com"));
+        assert!(matches_rfc822_name("root@example.com", "root@EXAMPLE.COM"));
+        assert!(!matches_rfc822_name("root@other.com", "root@example.com"));
+    }
+
+    /// RFC 9549 §2.5 requires §7.5.1 (ASCII local-part) and §7.5.2
+    /// (non-ASCII local-part) to be handled the same way, and §2.2 says
+    /// removing the per-mailbox form was what let name constraints reach
+    /// `SmtpUTF8Mailbox` as well as `rfc822Name`.
+    ///
+    /// The old single `eq_ignore_ascii_case` broke that asymmetrically,
+    /// which is the subtle half of the bug: that function folds only ASCII
+    /// bytes, so a non-ASCII local-part was *already* compared exactly
+    /// while an ASCII one was not. The rule was honoured for an
+    /// internationalized mailbox and violated for a plain one.
+    ///
+    /// This test asserts the two now behave alike: exact local-part,
+    /// folded host, in both scripts.
+    #[test]
+    fn rfc822_ascii_and_internationalized_local_parts_are_handled_alike() {
+        // Non-ASCII local-part: exact, and the host still folds.
+        assert!(matches_rfc822_name(
+            "ユーザ@example.com",
+            "ユーザ@example.com"
+        ));
+        assert!(matches_rfc822_name(
+            "ユーザ@EXAMPLE.COM",
+            "ユーザ@example.com"
+        ));
+        assert!(!matches_rfc822_name(
+            "ユーザ2@example.com",
+            "ユーザ@example.com"
+        ));
+
+        // The ASCII case, which is the one that used to differ. Both
+        // scripts now reject a local-part that differs only by case --
+        // the non-ASCII one trivially, the ASCII one because the fold is
+        // gone.
+        let ascii_rejects_case = !matches_rfc822_name("ROOT@example.com", "root@example.com");
+        let idn_rejects_case = !matches_rfc822_name("ＲＯＯＴ@example.com", "root@example.com");
+        assert_eq!(
+            ascii_rejects_case, idn_rejects_case,
+            "RFC 9549 §2.5: an ASCII and an internationalized local-part must be \
+             handled in the same manner"
+        );
+        assert!(ascii_rejects_case);
+    }
+
+    /// Host- and domain-form constraints ignore the local-part entirely,
+    /// whatever script it is in, so the fix does not narrow them.
+    #[test]
+    fn rfc822_host_and_domain_constraints_are_unaffected_by_local_part_case() {
+        for subject in ["root@example.com", "ROOT@example.com", "ユーザ@example.com"] {
+            assert!(
+                matches_rfc822_name(subject, "example.com"),
+                "{subject} is at the constrained host"
+            );
+            assert!(
+                matches_rfc822_name(subject, ".com"),
+                "{subject} is under the constrained domain"
+            );
+            assert!(
+                !matches_rfc822_name(subject, ".example.com"),
+                "{subject}: a leading-period constraint excludes the apex"
+            );
+        }
     }
 
     #[test]

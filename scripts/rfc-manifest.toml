@@ -49,16 +49,17 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # 8398  the internationalized-email otherName, obsoleted by 9598, which
 #       this workspace now implements -- see [rfc9598] below
 # 8399  Internationalization Updates to RFC 5280, obsoleted by 9549
+# 9549  internationalization and name constraints; implemented -- see
+#       [rfc9549] below
 # 9598  the internationalized-email otherName; implemented
 # 9618  policy validation, already cited by pkix-path
 # 10007 the cRLSign presence check in 6.3.3(f); implemented -- see
 #       [rfc10007] below
-acknowledged_updates = ["8398", "8399", "9598", "9618", "10007"]
+acknowledged_updates = ["8398", "8399", "9549", "9598", "9618", "10007"]
 
 [rfc5280.tracked_updates]
 # Read, needs work here, and a bead says what.
 6818  = "PKIX-k1so"   # explicitText encoding, IDN label conversion, self-signed
-9549  = "PKIX-z1o9"   # ASCII and internationalized email name constraints alike
 9608  = "PKIX-gslw"   # noRevAvail, for certificates with no revocation info
 9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
 
@@ -155,6 +156,22 @@ why = """
 CARRY the KeyUsage extension rather than merely be consistent with it,
 and exempts v1 and v2 because they have no extensions field. Raised as
 `Error::CrlSignerKeyUsageMissing`. Implemented under PKIX-4ech.
+"""
+
+# Replaces RFC 5280 sections 7.2, 7.3 and 7.5 outright and rewrites the
+# mail-address paragraph of 4.2.1.10. Obsoletes RFC 8399, whose A-label
+# to U-label conversion requirement section 3 blames for "at least two
+# security vulnerabilities".
+[rfc9549]
+disposition = "normative"
+title = "Internationalization Updates to RFC 5280"
+why = """
+`pkix-path`'s rfc822Name name-constraint matching -- section 7.5.1 and
+7.5.2 carry one matching rule for both ASCII and internationalized
+local-parts, which is why `matches_rfc822_name` serves both -- and the
+lint `rfc5280.cert.nc.rfc822_host_or_domain`, which reports the
+per-mailbox constraint form section 2.2 removed. Implemented under
+PKIX-z1o9.
 """
 
 [rfc4985]

@@ -40,6 +40,7 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.nc.ca_only` | RFC 5280 §4.2.1.10 | Error | Leaf |
 | `rfc5280.cert.nc.non_empty` | RFC 5280 §4.2.1.10 | Error | Any |
 | `rfc5280.cert.nc.dnsname_syntax` | RFC 5280 §4.2.1.10 | Error | Any |
+| `rfc5280.cert.nc.rfc822_host_or_domain` | RFC 5280 §4.2.1.10 (RFC 9549 §2.2) | Error | Any |
 | `rfc5280.cert.eku.server_auth` | RFC 5280 §4.2.1.12 | Error | Leaf |
 | `rfc5280.cert.aia.non_empty` | RFC 5280 §4.2.2.1 | Error | Any |
 | `rfc8551.cert.eku.email_protection` | RFC 8551 §3.3 | Error | Leaf |
@@ -138,6 +139,32 @@ address "SHOULD be in the subjectAltName extension", then puts a MUST on
 the other side: "Receiving agents MUST recognize and accept certificates
 that contain no email address." The lint is now `Warn` and cites RFC
 8550 §3.
+
+### `rfc5280.cert.nc.rfc822_host_or_domain` reports a constraint form `pkix-path` still enforces
+
+RFC 9549 §2.2 removed the per-mailbox `rfc822Name` name-constraint form
+from RFC 5280 §4.2.1.10, replacing the paragraph so that a base may name
+only a host (`example.com`) or a domain (`.example.com`). The reason is
+given in the same section: the removal is what "allows name constraints
+to apply to email addresses in rfc822Name and SmtpUTF8Mailbox within
+otherName", since a constraint naming one mailbox could never match a
+`SmtpUTF8Mailbox`, whose local-part is non-ASCII by definition.
+
+The lint reports such a base as an `Error`. `pkix-path` nonetheless
+continues to enforce one, and the split is deliberate rather than
+inherited:
+
+- RFC 9549 removes the **ability to include** the form. That is a rule
+  addressed to issuers, and it is what the lint checks.
+- It says nothing about what a relying party does with a certificate
+  that already carries one, and the two available readings are not
+  symmetric in risk. Declining to honour a mailbox base in
+  `excludedSubtrees` would stop it excluding anything — fail-open on
+  precisely the constraint a CA wrote down in order to forbid a mailbox.
+  Honouring it can only ever refuse more, never less.
+
+So a certificate carrying one gets a finding telling the CA to stop, and
+a path containing one is still constrained by it.
 
 ## Interpretations
 
