@@ -1,0 +1,259 @@
+# Things outside this repository that it stands on, checked monthly.
+#
+# Two questions nobody asks unprompted:
+#
+#   1. Has a specification this workspace implements been obsoleted, or
+#      gained an update nobody here has read?
+#   2. Has a pinned test corpus moved?
+#
+# Both fail silently in the ordinary course of events. An RFC does not
+# notify its implementers, and a submodule pinned at a commit stays
+# pinned forever while upstream grows testcases. The answer in both
+# cases is a GitHub issue, because the alternative is a red check on a
+# scheduled run that nobody is watching.
+#
+# WHY THIS IS NOT IN external-anchors.yml, which already raises issues
+# for the 27 vendored trust stores: that workflow is about trust
+# anchors, and these are about specifications and corpora. The
+# issue-raising shell is deliberately the same shape -- find an open
+# issue with this label and comment on it, else create one -- so a
+# reader of either recognises the other. It is not factored into a
+# composite action for two call sites.
+#
+# A FAILURE TO LOOK IS NOT A FINDING. rfc-status.py exits 2 when it
+# cannot reach rfc-editor.org or when the index parses to implausibly
+# few entries, and this workflow raises nothing on a 2. An issue filed
+# because a server was down is how a monthly issue stream gets muted.
+
+name: upstream-drift
+
+on:
+  schedule:
+    # Monthly, an hour after external-anchors so a month's drift news
+    # arrives together without the two jobs contending for a runner.
+    - cron: "0 7 1 * *"
+  pull_request:
+    # On PRs the checks run and can fail, but nothing is filed: a fork's
+    # token cannot write issues, and a red check is visible anyway.
+    paths:
+      - "scripts/rfc-status.py"
+      - "scripts/rfc-manifest.toml"
+      - ".github/workflows/upstream-drift.yml"
+      - ".gitmodules"
+  workflow_dispatch:
+
+concurrency:
+  group: upstream-drift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spec-drift:
+    name: specifications we implement have not moved
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the manifest against the RFC Editor's index
+        id: check
+        # Three outcomes, kept apart. 0 clean, 1 a finding, 2 could not
+        # look. `|| true` plus an explicit code is how the issue step
+        # gets to see which.
+        run: |
+          set +e
+          python3 -I scripts/rfc-status.py --check 2>&1 | tee check.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          if [ "$code" = "2" ]; then
+            echo "::warning::could not reach the RFC index; nothing reported"
+          fi
+
+      - name: Raise or update an issue
+        if: steps.check.outputs.code == '1' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="spec drift: a specification this workspace implements has moved"
+
+          gh label create spec-drift \
+            --description "An RFC this workspace implements was obsoleted or updated" \
+            --color 1D76DB 2>/dev/null || true
+
+          {
+            echo "\`scripts/rfc-status.py\` found a specification marked"
+            echo "\`normative\` in \`scripts/rfc-manifest.toml\` that has been"
+            echo "obsoleted, or has gained an updating RFC that is in neither"
+            echo "\`acknowledged_updates\` nor \`tracked_updates\`."
+            echo
+            echo "**Read the document before deciding what this is.** The three"
+            echo "dispositions are not interchangeable:"
+            echo
+            echo "- It changes nothing here — add the number to"
+            echo "  \`acknowledged_updates\` with a comment saying why. An"
+            echo "  update to a part of the spec this workspace does not"
+            echo "  implement is the common case and is a legitimate answer."
+            echo "- It needs work — file a bead and add the number to"
+            echo "  \`tracked_updates\` pointing at it. The gate accepts a"
+            echo "  tracked update, so this is how the issue closes without"
+            echo "  the work being done, and the bead is what remembers."
+            echo "- The manifest is wrong about the disposition — a document"
+            echo "  marked \`normative\` that this workspace only cites should"
+            echo "  be \`context\`, and then it is not watched at all."
+            echo
+            echo "Acknowledging is not implementing. The lists record that"
+            echo "somebody looked."
+            echo
+            echo "[Run log]($RUN_URL)"
+            echo
+            echo '```'
+            head -c 40000 check.log
+            echo '```'
+          } >body.md
+
+          existing=$(gh issue list --state open --label spec-drift \
+            --search "$title in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")] | .[0].number // empty")
+
+          if [ -n "$existing" ]; then
+            # One thread, commented on monthly. A specification left
+            # unread for a quarter should be one conversation with three
+            # notes, not three issues.
+            gh issue comment "$existing" --body-file body.md
+            echo "commented on #$existing"
+          else
+            gh issue create --title "$title" \
+              --label spec-drift --body-file body.md
+          fi
+
+      - name: Fail if a specification moved
+        # After the issue, so the issue is filed even when the job fails.
+        if: steps.check.outputs.code == '1'
+        run: |
+          echo "::error::a specification this workspace implements has moved"
+          exit 1
+
+  corpus-pin-drift:
+    name: pinned test corpora have not moved
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v4
+        # No submodule checkout: this job compares the recorded commit
+        # against upstream and needs neither's contents. 40 MB saved on
+        # a job whose whole output is two hashes.
+
+      - name: Compare each pinned corpus against upstream
+        id: check
+        run: |
+          set -uo pipefail
+          drift=0
+          : >report.md
+          # The gitindex records the pinned commit; .gitmodules records
+          # where it came from. Reading both means a new submodule is
+          # covered without editing this workflow.
+          while read -r mode sha stage path; do
+            url=$(git config -f .gitmodules --get "submodule.$path.url" || echo "")
+            [ -n "$url" ] || continue
+            head=$(git ls-remote "$url" HEAD 2>/dev/null | awk '{print $1}')
+            if [ -z "$head" ]; then
+              echo "::warning::could not reach $url; $path not checked"
+              continue
+            fi
+            if [ "$sha" != "$head" ]; then
+              drift=1
+              {
+                echo "### \`$path\`"
+                echo
+                echo "- pinned:   \`$sha\`"
+                echo "- upstream: \`$head\`"
+                echo "- source:   $url"
+                echo
+              } >>report.md
+            fi
+            echo "$path: pinned $sha, upstream $head"
+          done < <(git ls-files -s --stage | awk '$1 == "160000"')
+          echo "drift=$drift" >>"$GITHUB_OUTPUT"
+
+      - name: Raise or update an issue
+        if: steps.check.outputs.drift == '1' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="corpus drift: a pinned test corpus has moved upstream"
+
+          gh label create corpus-drift \
+            --description "A pinned test corpus is behind its upstream" \
+            --color 0E8A16 2>/dev/null || true
+
+          {
+            echo "A submodule this repository pins is behind upstream."
+            echo
+            cat report.md
+            echo "**Being behind is not automatically a problem.** A pin is"
+            echo "what makes the corpus runs reproducible, and x509-limbo in"
+            echo "particular is 9,807 testcases that \`COMPARISON.md\` and the"
+            echo "committed baselines are measured against."
+            echo
+            echo "To take the new commits:"
+            echo
+            echo '```sh'
+            echo "git -C third_party/x509-limbo fetch origin"
+            echo "git -C third_party/x509-limbo checkout <sha>"
+            echo "# then regenerate everything measured against it:"
+            echo "cargo run --release -p pkix-difftest --features webpki-oracle -- \\"
+            echo "  run limbo third_party/x509-limbo/limbo.json \\"
+            echo "  --oracles pkix-path,webpki --output-json /tmp/limbo-webpki.json"
+            echo "python3 -I pkix-difftest/scripts/comparison-table.py \\"
+            echo "  /tmp/limbo-webpki.json /tmp/pkits-webpki.json"
+            echo "python3 -I pkix-difftest/scripts/check-disagreements.py --all"
+            echo '```'
+            echo
+            echo "New testcases usually mean new ground-truth disagreements."
+            echo "Classify them rather than widening a budget:"
+            echo "\`pkix-difftest/disagreements.toml\` and"
+            echo "\`scripts/classify-disagreements.py\` are where that happens,"
+            echo "and the totality gate will refuse an unexamined one."
+            echo
+            echo "[Run log]($RUN_URL)"
+          } >body.md
+
+          existing=$(gh issue list --state open --label corpus-drift \
+            --search "$title in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")] | .[0].number // empty")
+
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+            echo "commented on #$existing"
+          else
+            gh issue create --title "$title" \
+              --label corpus-drift --body-file body.md
+          fi
+
+      # Deliberately does NOT fail the job. Upstream adding testcases is
+      # news, not a regression, and a monthly red check on main for
+      # something nobody chose would be noise. The issue is the output.
+      - name: Note the outcome
+        run: |
+          if [ "${{ steps.check.outputs.drift }}" = "1" ]; then
+            echo "::notice::a pinned corpus is behind upstream; issue filed"
+          else
+            echo "::notice::every pinned corpus matches upstream"
+          fi

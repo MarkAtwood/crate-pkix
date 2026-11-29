@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-gslw",
+  "title": "RFC 9608: the noRevAvail extension for certificates with no revocation information",
+  "notes": "RFC 9608 (2024), No Revocation Available for X.509 Public Key Certificates.\nDefines a noRevAvail extension for certificates whose issuer publishes no revocation information -- short-lived certificates, which are now common. Two places it lands: pkix-revocation, which should not report an undetermined status for a certificate that says none is available; and pkix-lint's rfc5280 module, since noRevAvail is now part of the section 4.2 profile and rfc5280.cert.extensions.syntax carries a seventeen-extension table that does not include it.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T18:55:19.918135146Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T18:58:24.567914116Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-gslw",
+      "depends_on_id": "PKIX-4rpj",
+      "type": "parent-child",
+      "created_at": "2026-11-29T18:55:20.47753403Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

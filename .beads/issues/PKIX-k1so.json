@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-k1so",
+  "title": "RFC 6818: explicitText encoding, IDN label conversion and self-signed clarifications to 5280",
+  "notes": "RFC 6818 (2013), Updates to the Internet X.509 PKI Certificate and CRL Profile. Uncited here for thirteen years.\nThree changes, all touching pkix-path: the acceptable encoding methods for the explicitText field of the user notice policy qualifier; the rules for converting internationalized domain name labels to ASCII; and clarifications on the use of self-signed certificates. The third is the one to read first -- pkix-path has deliberate behaviour around self-issued and self-signed certificates (PKIX-2mof's trust-anchor validation, and is_self_issued in pkix-lint::cert) and should be checked against what 6818 actually says.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T18:55:19.258622843Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T18:58:24.362571288Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-k1so",
+      "depends_on_id": "PKIX-4rpj",
+      "type": "parent-child",
+      "created_at": "2026-11-29T18:55:19.726998919Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

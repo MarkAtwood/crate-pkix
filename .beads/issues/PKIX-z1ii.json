@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-z1ii",
+  "title": "RFC 9925: the placeholder signature algorithm for unsigned certificates",
+  "notes": "RFC 9925 (2026), Unsigned X.509 Certificates.\nDefines a placeholder signature algorithm for contexts where the consumer is not expected to verify the signature, and updates RFC 5280 to say so. Narrow, and filed at P4 for that reason. Where it would matter here: pkix-lint's rfc5280.cert.signature.algorithm_match compares the outer and inner AlgorithmIdentifier, and pkix-path's SignatureVerifier contract assumes a signature worth verifying. Decide whether this workspace wants to recognise the placeholder at all -- declining to is defensible and should be recorded in the manifest if so.",
+  "status": "open",
+  "priority": 4,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T18:55:21.434724002Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T18:58:24.976371915Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-z1ii",
+      "depends_on_id": "PKIX-4rpj",
+      "type": "parent-child",
+      "created_at": "2026-11-29T18:55:21.971368906Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

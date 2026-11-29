@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-vmur",
+  "title": "RFC 9598 obsoletes RFC 8398: the internationalized-email otherName, and two published lint ids",
+  "notes": "One migration, two obsoleted documents.\nRFC 9598 (2024) obsoletes RFC 8398 and defines the otherName form that associates a certificate subject with an internationalized email address. RFC 9598 appears NOWHERE in this tree, while pkix-lint/src/rfc8398.rs and two PUBLISHED lint ids (rfc8398.cert.san.mailbox, rfc8398.cert.san.mailbox_equivalence) name the retired document. First: check whether 9598 changed the SmtpUTF8Mailbox OID or semantics from 8398's 1.3.6.1.5.5.7.8.9, because that decides whether this is a rename or a behaviour change.\nRFC 9525 (2023) obsoletes RFC 6125 and is half-migrated already: pkix-path cites 9525 for the wildcard rules in three places while pkix-lint/src/rfc6125.rs and the published id rfc6125.cert.san.dns_or_ip still carry 6125. Two names for one rule is worse than either.\nRenaming a published lint id is a compatibility event -- see AGENTS.md non-negotiable #8 and pkix_lint::ids::RETIRED_LINT_IDS, which exists for exactly this.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T18:55:18.603803656Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T18:58:24.155287623Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-vmur",
+      "depends_on_id": "PKIX-4rpj",
+      "type": "parent-child",
+      "created_at": "2026-11-29T18:55:19.062953024Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

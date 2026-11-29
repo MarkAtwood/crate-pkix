@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-b94q",
+  "title": "RFC 9654: OCSP nonce size constraints, relaxing RFC 8954",
+  "notes": "RFC 9654 (2024), OCSP Nonce Extension, modifying RFC 8954's size constraints.\n8954 capped the nonce at 32 octets; 9654 relaxes that because some environments generate longer nonces. pkix-revocation's OCSP checker is where any nonce handling lives. Establish first whether it reads the nonce at all -- if it does not, this is a documentation note rather than a code change, and that is a legitimate outcome to record in the manifest.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T18:55:20.696131289Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T18:58:24.78047621Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-b94q",
+      "depends_on_id": "PKIX-4rpj",
+      "type": "parent-child",
+      "created_at": "2026-11-29T18:55:21.223926568Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

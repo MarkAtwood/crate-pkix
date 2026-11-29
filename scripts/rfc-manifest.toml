@@ -1,0 +1,619 @@
+# Which specifications this workspace stands on, and which of them we watch.
+#
+# `scripts/rfc-status.py` reads this against the RFC Editor's own index
+# and reports when a watched specification is obsoleted, or gains an
+# update nobody here has looked at. The monthly `spec-drift` job in
+# .github/workflows/external-anchors.yml turns a report into a GitHub
+# issue.
+#
+# WHY A MANIFEST AND NOT A GREP. A grep over the tree finds 72 RFCs and
+# cannot tell "we encode this document's rules" from "we cite this to
+# explain where a rule came from". Ten of the 72 are already obsolete,
+# and six of those are obsolete *on purpose* -- RFC 2459 and RFC 3280
+# are cited precisely because they are what RFC 5280 replaced. A gate
+# that reported those would be wrong every month until someone muted
+# it, which is the failure mode this file exists to avoid.
+#
+# THE TOTALITY RULE. Every RFC cited anywhere in the tree must appear
+# here, and every entry here must still be cited. Both halves are
+# checked. A new citation fails the gate until somebody classifies it,
+# which is the only moment anyone will.
+#
+# disposition = "normative"
+#   This workspace encodes the document's rules, or names a module, a
+#   lint id or a crate after it. Watched for both obsoletion and
+#   updates. `acknowledged_updates` lists the updating RFCs somebody has
+#   read; an update not listed there is reported.
+#
+# disposition = "context"
+#   Cited for background: a syntax we parse, a protocol a caller runs, a
+#   predecessor that explains a rule's shape. Not watched. An obsoletion
+#   here is expected and says nothing about this workspace.
+#
+# PKIX-6h03 is the OS-surface audit; this is the same idea applied to
+# specifications rather than to system calls.
+
+# ---------------------------------------------------------------------------
+# Normative: watched
+# ---------------------------------------------------------------------------
+
+[rfc5280]
+disposition = "normative"
+title = "Internet X.509 PKI Certificate and CRL Profile"
+why = """
+The document this workspace exists to implement. `pkix-path` is its section 6.1 state machine and `pkix-lint`'s rfc5280 module is its section 4.1 and 4.2 profile.
+"""
+# Every update to RFC 5280, read and dispositioned. An update in
+# neither list is reported.
+#
+# 8398  the internationalized-email otherName, obsoleted by 9598 below
+# 8399  Internationalization Updates to RFC 5280, obsoleted by 9549
+# 9618  policy validation, already cited by pkix-path
+acknowledged_updates = ["8398", "8399", "9618"]
+
+[rfc5280.tracked_updates]
+# Read, needs work here, and a bead says what.
+6818  = "PKIX-k1so"   # explicitText encoding, IDN label conversion, self-signed
+9549  = "PKIX-z1o9"   # ASCII and internationalized email name constraints alike
+9598  = "PKIX-vmur"   # the new otherName form; obsoletes 8398
+9608  = "PKIX-gslw"   # noRevAvail, for certificates with no revocation info
+9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
+10007 = "PKIX-4ech"   # cRLSign on the CRL issuer, which 6.3 does not check
+
+[rfc6960]
+disposition = "normative"
+title = "Online Certificate Status Protocol"
+why = """
+`pkix-revocation`'s OCSP checker.
+"""
+# 8954 set the Nonce extension's size constraints and 9654 relaxes
+# them, so tracking 9654 covers both.
+acknowledged_updates = ["8954"]
+
+[rfc6960.tracked_updates]
+9654 = "PKIX-b94q"
+
+[rfc5755]
+disposition = "normative"
+title = "An Internet Attribute Certificate Profile"
+why = """
+`pkix-ac`.
+"""
+
+[rfc6962]
+disposition = "normative"
+title = "Certificate Transparency"
+why = """
+`pkix-ct` implements v1, which is what every production CT log still speaks. Obsoleted by RFC 9162 and that is acknowledged: both are implemented deliberately, and dropping v1 would mean dropping the logs.
+"""
+# Updating RFCs somebody has read. An update not listed is reported.
+acknowledged_updates = ["9162"]
+
+[rfc9162]
+disposition = "normative"
+title = "Certificate Transparency Version 2.0"
+why = """
+`pkix-ct`'s v2 support, alongside v1.
+"""
+
+[rfc6125]
+disposition = "normative"
+title = "Representation and Verification of Domain-Based Application Service Identity"
+why = """
+`pkix-identity` and `pkix-lint`'s rfc6125 module. Obsoleted by RFC 9525, which `pkix-path` already cites for the wildcard rules -- the module and lint id still carry the old number.
+"""
+# Updating RFCs somebody has read. An update not listed is reported.
+[rfc6125.tracked_updates]
+# pkix-path cites 9525 for the wildcard rules while pkix-lint's module
+# and the published id rfc6125.cert.san.dns_or_ip still carry 6125.
+9525 = "PKIX-vmur"
+
+[rfc9525]
+disposition = "normative"
+title = "Service Identity in TLS"
+why = """
+The successor to RFC 6125, cited by `pkix-path` for section 6.3's wildcard rules.
+"""
+
+[rfc8398]
+disposition = "normative"
+title = "Internationalized Email Addresses in X.509 Certificates"
+why = """
+`pkix-lint`'s rfc8398 module and two published lint ids,
+`rfc8398.cert.san.mailbox` and `rfc8398.cert.san.mailbox_equivalence`.
+Obsoleted by RFC 9598, which appears nowhere in the tree -- so the
+module and both published ids name a retired document.
+"""
+
+[rfc8398.tracked_updates]
+9598 = "PKIX-vmur"
+
+[rfc8551]
+disposition = "normative"
+title = "S/MIME 4.0 Message Specification"
+why = """
+`pkix-lint`'s rfc8551 module and the S/MIME profiles.
+"""
+# 9788 replaces S/MIME's header-protection mechanism. That is about the
+# structure of an email message, not about a certificate; this
+# workspace's rfc8551 surface is the id-kp-emailProtection EKU check.
+acknowledged_updates = ["9788"]
+
+[rfc7672]
+disposition = "normative"
+title = "SMTP Security via Opportunistic DANE TLS"
+why = """
+`pkix-dane`'s SMTP path.
+"""
+
+[rfc6698]
+disposition = "normative"
+title = "DNS-Based Authentication of Named Entities (DANE) TLSA"
+why = """
+`pkix-dane`'s TLSA record handling.
+"""
+# 8749 retires DNSSEC Lookaside Validation and excludes the DLV record
+# from certificates. `pkix-dane` never implemented DLV, so retiring it
+# removes nothing from here.
+acknowledged_updates = ["7218", "7671", "8749"]
+
+[rfc7671]
+disposition = "normative"
+title = "DANE Protocol: Updates and Operational Guidance"
+why = """
+`pkix-dane`'s certificate-usage semantics.
+"""
+
+[rfc8461]
+disposition = "normative"
+title = "SMTP MTA Strict Transport Security"
+why = """
+`pkix-mta-sts`.
+"""
+
+[rfc8460]
+disposition = "normative"
+title = "SMTP TLS Reporting"
+why = """
+`pkix-tlsrpt`.
+"""
+
+[rfc3161]
+disposition = "normative"
+title = "Time-Stamp Protocol"
+why = """
+The time-stamping profile in `pkix-profiles`.
+"""
+# 5816 allows ESSCertIDv2 so a timestamp token can identify its signer
+# with a hash other than SHA-1. This workspace ships a time-stamping
+# ValidationPolicy and parses no TSP token, so there is no ESSCertID
+# here to update.
+acknowledged_updates = ["5816"]
+
+[rfc4158]
+disposition = "normative"
+title = "Certification Path Building"
+why = """
+`pkix-path-builder`'s approach, and cited in the README as a standard this workspace follows.
+"""
+
+[rfc4518]
+disposition = "normative"
+title = "LDAP Internationalized String Preparation"
+why = """
+The DN normalisation `pkix-path` applies for section 6.1.3(a)(4) name chaining. A divergence from it is recorded in INTEROP.md section 2.
+"""
+
+[rfc9618]
+disposition = "normative"
+title = "Updates to X.509 Policy Validation"
+why = """
+Cited by `pkix-path`'s policy-tree processing.
+"""
+
+# ---------------------------------------------------------------------------
+# Context: not watched
+# ---------------------------------------------------------------------------
+
+# Predecessors of RFC 5280, cited to explain how a rule got its shape. Alr
+# eady obsolete by construction; that is the point of citing them.
+[rfc2459]
+disposition = "context"
+why = """
+Predecessors of RFC 5280, cited to explain how a rule got its shape. Already obsolete by construction; that is the point of citing them.
+"""
+
+[rfc3280]
+disposition = "context"
+why = """
+Predecessors of RFC 5280, cited to explain how a rule got its shape. Already obsolete by construction; that is the point of citing them.
+"""
+
+# DNS name syntax and semantics, which the dNSName rules depend on. Watche
+# d for obsoletion would mean watching RFC 1034's twenty updates, none of 
+# which is about certificates.
+[rfc1034]
+disposition = "context"
+why = """
+DNS name syntax and semantics, which the dNSName rules depend on. Watched for obsoletion would mean watching RFC 1034's twenty updates, none of which is about certificates.
+"""
+
+[rfc1035]
+disposition = "context"
+why = """
+DNS name syntax and semantics, which the dNSName rules depend on. Watched for obsoletion would mean watching RFC 1034's twenty updates, none of which is about certificates.
+"""
+
+[rfc1123]
+disposition = "context"
+why = """
+DNS name syntax and semantics, which the dNSName rules depend on. Watched for obsoletion would mean watching RFC 1034's twenty updates, none of which is about certificates.
+"""
+
+[rfc4343]
+disposition = "context"
+why = """
+DNS name syntax and semantics, which the dNSName rules depend on. Watched for obsoletion would mean watching RFC 1034's twenty updates, none of which is about certificates.
+"""
+
+[rfc7218]
+disposition = "context"
+why = """
+DNS name syntax and semantics, which the dNSName rules depend on. Watched for obsoletion would mean watching RFC 1034's twenty updates, none of which is about certificates.
+"""
+
+# DNSSEC, cited by pkix-dnssec-anchor and pkix-dane-resolver for what a va
+# lidating resolver guarantees. The resolver is hickory's; these are conte
+# xt for its contract, not rules this workspace encodes.
+[rfc4033]
+disposition = "context"
+why = """
+DNSSEC, cited by pkix-dnssec-anchor and pkix-dane-resolver for what a validating resolver guarantees. The resolver is hickory's; these are context for its contract, not rules this workspace encodes.
+"""
+
+[rfc4034]
+disposition = "context"
+why = """
+DNSSEC, cited by pkix-dnssec-anchor and pkix-dane-resolver for what a validating resolver guarantees. The resolver is hickory's; these are context for its contract, not rules this workspace encodes.
+"""
+
+[rfc4035]
+disposition = "context"
+why = """
+DNSSEC, cited by pkix-dnssec-anchor and pkix-dane-resolver for what a validating resolver guarantees. The resolver is hickory's; these are context for its contract, not rules this workspace encodes.
+"""
+
+[rfc6840]
+disposition = "context"
+why = """
+DNSSEC, cited by pkix-dnssec-anchor and pkix-dane-resolver for what a validating resolver guarantees. The resolver is hickory's; these are context for its contract, not rules this workspace encodes.
+"""
+
+# Internationalised domain names, cited by the IDNA conversion in pkix-ide
+# ntity and pkix-lint's rfc8398 module. The idna crate owns the algorithm.
+[rfc5890]
+disposition = "context"
+why = """
+Internationalised domain names, cited by the IDNA conversion in pkix-identity and pkix-lint's rfc8398 module. The idna crate owns the algorithm.
+"""
+
+[rfc5891]
+disposition = "context"
+why = """
+Internationalised domain names, cited by the IDNA conversion in pkix-identity and pkix-lint's rfc8398 module. The idna crate owns the algorithm.
+"""
+
+[rfc5894]
+disposition = "context"
+why = """
+Internationalised domain names, cited by the IDNA conversion in pkix-identity and pkix-lint's rfc8398 module. The idna crate owns the algorithm.
+"""
+
+# Email address and message syntax, cited by the S/MIME and MTA-STS paths 
+# for what a mailbox is.
+[rfc5321]
+disposition = "context"
+why = """
+Email address and message syntax, cited by the S/MIME and MTA-STS paths for what a mailbox is.
+"""
+
+[rfc5322]
+disposition = "context"
+why = """
+Email address and message syntax, cited by the S/MIME and MTA-STS paths for what a mailbox is.
+"""
+
+[rfc6531]
+disposition = "context"
+why = """
+Email address and message syntax, cited by the S/MIME and MTA-STS paths for what a mailbox is.
+"""
+
+[rfc6532]
+disposition = "context"
+why = """
+Email address and message syntax, cited by the S/MIME and MTA-STS paths for what a mailbox is.
+"""
+
+# Algorithm and key identifiers. The OIDs and encodings are pinned by cons
+# t-oid and the RustCrypto crates; these are cited for which OID means wha
+# t.
+[rfc3174]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc3279]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc4055]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc5480]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc5753]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc5758]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc8017]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc8032]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+[rfc8410]
+disposition = "context"
+why = """
+Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
+"""
+
+# LDAP string and syntax specifications beyond RFC 4518's name preparation
+# , cited for DN attribute encodings.
+[rfc4514]
+disposition = "context"
+why = """
+LDAP string and syntax specifications beyond RFC 4518's name preparation, cited for DN attribute encodings.
+"""
+
+[rfc4517]
+disposition = "context"
+why = """
+LDAP string and syntax specifications beyond RFC 4518's name preparation, cited for DN attribute encodings.
+"""
+
+[rfc4519]
+disposition = "context"
+why = """
+LDAP string and syntax specifications beyond RFC 4518's name preparation, cited for DN attribute encodings.
+"""
+
+[rfc4523]
+disposition = "context"
+why = """
+LDAP string and syntax specifications beyond RFC 4518's name preparation, cited for DN attribute encodings.
+"""
+
+# Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. C
+# ited for a syntax this workspace parses or emits.
+[rfc3339]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+[rfc3986]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+[rfc4648]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+[rfc5952]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+[rfc7405]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+[rfc7468]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+[rfc9562]
+disposition = "context"
+why = """
+Encodings and formats: PEM, base64, URI, IPv6 text, timestamps, UUIDs. Cited for a syntax this workspace parses or emits.
+"""
+
+# TLS, cited as the protocol a caller is usually running. This workspace v
+# alidates certificates and implements no TLS; pkix-rustls integrates with
+# rustls, which owns it.
+[rfc5246]
+disposition = "context"
+why = """
+TLS, cited as the protocol a caller is usually running. This workspace validates certificates and implements no TLS; pkix-rustls integrates with rustls, which owns it.
+"""
+
+[rfc6066]
+disposition = "context"
+why = """
+TLS, cited as the protocol a caller is usually running. This workspace validates certificates and implements no TLS; pkix-rustls integrates with rustls, which owns it.
+"""
+
+[rfc6961]
+disposition = "context"
+why = """
+TLS, cited as the protocol a caller is usually running. This workspace validates certificates and implements no TLS; pkix-rustls integrates with rustls, which owns it.
+"""
+
+[rfc8446]
+disposition = "context"
+why = """
+TLS, cited as the protocol a caller is usually running. This workspace validates certificates and implements no TLS; pkix-rustls integrates with rustls, which owns it.
+"""
+
+# Reserved and special-use addresses and names, cited by pkix-net-guard an
+# d the identity tests for what must never be routed or matched.
+[rfc1918]
+disposition = "context"
+why = """
+Reserved and special-use addresses and names, cited by pkix-net-guard and the identity tests for what must never be routed or matched.
+"""
+
+[rfc2606]
+disposition = "context"
+why = """
+Reserved and special-use addresses and names, cited by pkix-net-guard and the identity tests for what must never be routed or matched.
+"""
+
+[rfc6598]
+disposition = "context"
+why = """
+Reserved and special-use addresses and names, cited by pkix-net-guard and the identity tests for what must never be routed or matched.
+"""
+
+[rfc6874]
+disposition = "context"
+why = """
+Reserved and special-use addresses and names, cited by pkix-net-guard and the identity tests for what must never be routed or matched.
+"""
+
+# Adjacent PKIX and CMS specifications, cited where this workspace's types
+# appear in them or theirs in ours, without implementing them.
+[rfc2585]
+disposition = "context"
+why = """
+Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
+"""
+
+[rfc2797]
+disposition = "context"
+why = """
+Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
+"""
+
+[rfc4556]
+disposition = "context"
+why = """
+Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
+"""
+
+[rfc5652]
+disposition = "context"
+why = """
+Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
+"""
+
+[rfc5912]
+disposition = "context"
+why = """
+Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
+"""
+
+[rfc8550]
+disposition = "context"
+why = """
+Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
+"""
+
+# Operational references: syslog severity vocabulary for pkix-lint's Sever
+# ity, HTTP semantics for the fetchers.
+[rfc5424]
+disposition = "context"
+why = """
+Operational references: syslog severity vocabulary for pkix-lint's Severity, HTTP semantics for the fetchers.
+"""
+
+[rfc9110]
+disposition = "context"
+why = """
+Operational references: syslog severity vocabulary for pkix-lint's Severity, HTTP semantics for the fetchers.
+"""
+
+# Cited only by the vendored trust-store generators in third_party/trust-s
+# tores, describing what a publisher serves or how its bundle is encoded. 
+# These document other people's artifacts; this workspace encodes none of 
+# their rules.
+[rfc2253]
+disposition = "context"
+why = """
+Cited only by the vendored trust-store generators in third_party/trust-stores, describing what a publisher serves or how its bundle is encoded. These document other people's artifacts; this workspace encodes none of their rules.
+"""
+
+[rfc3779]
+disposition = "context"
+why = """
+Cited only by the vendored trust-store generators in third_party/trust-stores, describing what a publisher serves or how its bundle is encoded. These document other people's artifacts; this workspace encodes none of their rules.
+"""
+
+[rfc4511]
+disposition = "context"
+why = """
+Cited only by the vendored trust-store generators in third_party/trust-stores, describing what a publisher serves or how its bundle is encoded. These document other people's artifacts; this workspace encodes none of their rules.
+"""
+
+[rfc7515]
+disposition = "context"
+why = """
+Cited only by the vendored trust-store generators in third_party/trust-stores, describing what a publisher serves or how its bundle is encoded. These document other people's artifacts; this workspace encodes none of their rules.
+"""
+
+[rfc8630]
+disposition = "context"
+why = """
+Cited only by the vendored trust-store generators in third_party/trust-stores, describing what a publisher serves or how its bundle is encoded. These document other people's artifacts; this workspace encodes none of their rules.
+"""
+
+[rfc9336]
+disposition = "context"
+why = """
+Cited only by the vendored trust-store generators in third_party/trust-stores, describing what a publisher serves or how its bundle is encoded. These document other people's artifacts; this workspace encodes none of their rules.
+"""
+
+# The original Internet text-message format, which RFC 5280 section 4.2.1.
+# 6 reaches back to when it defines what an rfc822Name holds, and which se
+# veral PKITS vector names carry. Long obsolete -- RFC 2822 then RFC 5322,
+# both already classified here -- and cited for the lineage of a GeneralN
+# ame type rather than for anything this workspace implements.
+[rfc822]
+disposition = "context"
+why = """
+The original Internet text-message format, which RFC 5280 section 4.2.1.6 reaches back to when it defines what an rfc822Name holds, and which several PKITS vector names carry. Long obsolete -- RFC 2822 then RFC 5322, both already classified here -- and cited for the lineage of a GeneralName type rather than for anything this workspace implements.
+"""
