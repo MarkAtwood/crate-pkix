@@ -15,8 +15,11 @@
 //! | [`cabf.br.tls.alg.sha1_prohibited`](Sha1ProhibitedLint) | [TLS BR §7.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#713-algorithm-object-identifiers) | Error | Any |
 //! | [`cabf.br.tls.rsa.min_key_size`](RsaMinKeySizeLint) | [TLS BR §6.1.5](https://github.com/cabforum/servercert/blob/main/docs/BR.md#615-key-sizes) | Error | Any |
 //! | [`cabf.br.tls.san.required`](SanRequiredLint) | [TLS BR §7.1.2.7.12](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name) | Error | Leaf |
+//! | [`cabf.br.tls.san.criticality`](SanCriticalityLint) | [TLS BR §7.1.2.7.12](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name) | Error | Leaf |
 //! | [`cabf.br.tls.eku.server_auth`](EkuServerAuthLint) | [TLS BR §7.1.2.7.10](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712710-subscriber-certificate-extended-key-usage) | Error | Leaf |
 //! | [`cabf.br.tls.bc.ca_flag`](BcCaFlagLint) | [TLS BR §7.1.2.10.4](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712104-ca-certificate-basic-constraints) | Error | `IntermediateCa` |
+//! | [`cabf.br.tls.cn.matches_san`](CnMatchesSanLint) | [TLS BR §7.1.4.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#7143-subscriber-certificate-common-name-attribute) | Error | Leaf |
+//! | [`cabf.br.tls.aki.root_fields`](AkiRootFieldsLint) | [TLS BR §7.1.2.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#71213-root-ca-authority-key-identifier) | Error | `IntermediateCa` |
 //!
 //! # Bundling these lints into a profile
 //!
@@ -38,12 +41,32 @@
 //! ```
 //!
 //! The canonical lint-list constructor is [`all_lints`]; the profile's
-//! `LintProfile` impl simply returns those six lints.
+//! `LintProfile` impl simply returns those nine lints.
+//!
+//! # Position matters, so pass the real one
+//!
+//! Four of the nine are not `SubjectKind::Any`, and two of those four
+//! ([`AkiRootFieldsLint`] and [`BcCaFlagLint`]) ask questions only a CA
+//! certificate owes an answer to. Running a whole chain through
+//! [`pkix_lint::LintRunner::run_cert`] with `SubjectKind::Leaf` for every
+//! position therefore does not merely miss findings, it manufactures
+//! them: [`EkuServerAuthLint`] reports an `Error` on every intermediate
+//! that correctly declines to assert `id-kp-serverAuth`. Use
+//! [`pkix_lint::LintRunner::run_chain`], which takes a position per
+//! certificate.
+
+use core::fmt::Write as _;
 
 use der::{asn1::ObjectIdentifier, Decode as _};
-use x509_cert::Certificate;
+use x509_cert::{
+    ext::pkix::{name::GeneralName, AuthorityKeyIdentifier, SubjectAltName, SubjectKeyIdentifier},
+    Certificate,
+};
 
-use pkix_lint::{Lint, LintResult, Scope, Severity, SubjectKind};
+use pkix_lint::{
+    cert::{asserts_ca, find_extension, is_self_issued},
+    truncate_for_detail, Lint, LintResult, Scope, Severity, SubjectKind,
+};
 
 // ---------------------------------------------------------------------------
 // OID constants
@@ -74,6 +97,15 @@ const OID_BASIC_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.
 
 /// id-kp-serverAuth — RFC 5280 §4.2.1.12, TLS BR §7.1.2.7.10.
 const ID_KP_SERVER_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
+
+/// `AuthorityKeyIdentifier` extension OID — RFC 5280 §4.2.1.1.
+const OID_AUTHORITY_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.35");
+
+/// `SubjectKeyIdentifier` extension OID — RFC 5280 §4.2.1.2.
+const OID_SUBJECT_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.14");
+
+/// `id-at-commonName` — RFC 4519 §2.3.
+const OID_COMMON_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
 
 /// Seconds in one day (60 × 60 × 24).
 const SECS_PER_DAY: u64 = 86_400;
@@ -276,13 +308,37 @@ impl Lint for Sha1ProhibitedLint {
 // Lint 3 — cabf.br.tls.rsa.min_key_size
 // ---------------------------------------------------------------------------
 
-/// RSA certificates (leaf and intermediate CA) must have a modulus of at least 2048 bits.
+/// RSA certificates (leaf and intermediate CA) must have a modulus of at least
+/// 2048 bits whose bit length is a multiple of 8.
+///
+/// TLS BR §6.1.5, in full:
+///
+/// > For RSA key pairs the CA SHALL:
+/// >
+/// > - Ensure that the modulus size, when encoded, is at least 2048 bits,
+/// >   and;
+/// > - Ensure that the modulus size, in bits, is evenly divisible by 8.
 ///
 /// Non-RSA keys (ECDSA, Ed25519, etc.) return `NotApplicable`.
 ///
 /// The RSA modulus bit length is computed from the DER-encoded `RSAPublicKey`
-/// structure inside the `SubjectPublicKeyInfo` bit string and compared against
-/// the 2048-bit floor.
+/// structure inside the `SubjectPublicKeyInfo` bit string and checked against
+/// both bullets.
+///
+/// # Why the second bullet is part of this lint and not a second one
+///
+/// It is the second half of one sentence about one property of one field,
+/// and both halves fail the same way — a key the CA was not permitted to
+/// certify. An RSA-2052 modulus clears the 2048-bit floor and is still
+/// forbidden; the BR wants both answers before it will accept the key, so
+/// the lint gives both. Splitting them would hand an operator a second id
+/// to deviate from and would invite deviating from the odd-looking one.
+///
+/// The divisibility rule is not arbitrary: a modulus whose bit length is
+/// not a multiple of 8 is a key no standard generator produces, so it is
+/// evidence about how the key was made rather than about its strength.
+/// The BR declines to reason about such a key at all, and so does this
+/// lint.
 ///
 /// # Why bit-length, not byte-length
 ///
@@ -305,6 +361,15 @@ impl Lint for Sha1ProhibitedLint {
 /// # Canonical source
 ///
 /// [TLS BR §6.1.5 Key sizes](https://github.com/cabforum/servercert/blob/main/docs/BR.md#615-key-sizes).
+///
+/// # Provenance
+///
+/// The divisibility clause arrived under PKIX-9kag. Until then the lint
+/// enforced only the 2048-bit floor, so it fired on the RSA-1024 root of
+/// the x509-limbo `webpki::forbidden-weak-rsa-key-in-root` testcase and
+/// not on the RSA-2052 root of `webpki::forbidden-rsa-not-divisible-by-8-in-root`
+/// — a lint that existed, was named as the owner of a ground-truth
+/// disagreement, and did not catch it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RsaMinKeySizeLint;
 
@@ -330,7 +395,7 @@ impl Lint for RsaMinKeySizeLint {
     }
 
     fn title(&self) -> &str {
-        "RSA modulus must be at least 2048 bits"
+        "RSA modulus must be at least 2048 bits and a multiple of 8 bits"
     }
 
     fn spec_section_id(&self) -> Option<&str> {
@@ -353,10 +418,19 @@ impl Lint for RsaMinKeySizeLint {
         rsa_modulus_bit_len(key_bytes).map_or(
             LintResult::error("RSA public key structure is unparseable"),
             |n_bits| {
-                if n_bits >= 2048 {
-                    LintResult::Pass
+                if n_bits < 2048 {
+                    LintResult::error(format!(
+                        "RSA key modulus is {n_bits} bits; TLS BR §6.1.5 \
+                         requires at least 2048"
+                    ))
+                } else if n_bits % 8 != 0 {
+                    LintResult::error(format!(
+                        "RSA key modulus is {n_bits} bits, which is not evenly \
+                         divisible by 8; TLS BR §6.1.5 requires both at least \
+                         2048 bits and a bit length that is a multiple of 8"
+                    ))
                 } else {
-                    LintResult::error("RSA key modulus is less than 2048 bits")
+                    LintResult::Pass
                 }
             },
         )
@@ -664,6 +738,645 @@ impl Lint for BcCaFlagLint {
 }
 
 // ---------------------------------------------------------------------------
+// Lint 7 — cabf.br.tls.cn.matches_san
+// ---------------------------------------------------------------------------
+
+/// A Subscriber certificate's `commonName`, if present, must be one of
+/// the values in its `subjectAltName`, spelled the one way the BR
+/// permits.
+///
+/// TLS BR §7.1.4.3, in full:
+///
+/// > If present, this attribute MUST contain exactly one entry that is
+/// > one of the values contained in the Certificate's `subjectAltName`
+/// > extension. The value of the field MUST be encoded as follows:
+/// >
+/// > - If the value is an IPv4 address, then the value MUST be encoded
+/// >   as an IPv4Address as specified in RFC 3986, Section 3.2.2.
+/// > - If the value is an IPv6 address, then the value MUST be encoded
+/// >   in the text representation specified in RFC 5952, Section 4.
+/// > - If the value is a Fully-Qualified Domain Name or Wildcard Domain
+/// >   Name, then the value MUST be encoded as a character-for-character
+/// >   copy of the `dNSName` entry value from the `subjectAltName`
+/// >   extension. Specifically, all Domain Labels of the
+/// >   Fully-Qualified Domain Name or FQDN portion of the Wildcard
+/// >   Domain Name must be encoded as LDH Labels, and P-Labels MUST NOT
+/// >   be converted to their Unicode representation.
+///
+/// # Why this is one lint and not nine
+///
+/// The requirement has one subject — the CN names something the SAN
+/// also names, in a spelling fixed by the BR — and the interesting
+/// cases are all the ways a spelling can drift from a canonical one
+/// while still naming the same thing. `Example.COM` against
+/// `example.com`, `test-測試.com` against `xn--test--wg5h0h.com`,
+/// `0xC0A80101` and `192.168.001.001` against the four octets of
+/// `192.168.1.1`, `2001:DB8::8A2E:370:7334` and
+/// `2001:0db8:0000:0000:0000:0000:0000:0001` against sixteen octets:
+/// nine findings, one rule. Splitting them into nine lints would give
+/// an operator nine ids to deviate from and would still miss the tenth
+/// spelling nobody thought of.
+///
+/// # The three comparisons
+///
+/// A CN passes if **any** of these holds:
+///
+/// 1. It is byte-identical to some `dNSName` entry in the SAN. This is
+///    "character-for-character copy" read literally, which is what
+///    makes case and Unicode-versus-punycode differences findings: the
+///    BR deliberately did not say "equivalent domain name".
+/// 2. It parses as an IPv4 address under the RFC 3986 §3.2.2
+///    `IPv4address` grammar — four `dec-octet`s, no leading zeros, no
+///    hex, no shorthand — and those four octets equal some four-octet
+///    `iPAddress` entry.
+/// 3. It parses as an IPv6 address, renders back to itself under RFC
+///    5952 §4, and its sixteen octets equal some sixteen-octet
+///    `iPAddress` entry. Rendering back to itself is how §4 is checked
+///    as a whole rather than clause by clause: lowercase hex,
+///    suppressed leading zeros, and `::` used to its maximum capability
+///    at the first longest run are each a way the round-trip can fail.
+///
+/// An `iPAddress` entry is raw octets with no text form of its own, so
+/// comparisons 2 and 3 compare octets for identity and the text for
+/// canonicity. They are separate questions: `192.168.001.001` names
+/// the right address and spells it wrongly.
+///
+/// # Behavior
+///
+/// - Subject carries no `commonName` → `Pass`. The attribute is NOT
+///   RECOMMENDED by the BR but not forbidden, and "if present" is the
+///   rule's own precondition.
+/// - More than one `commonName` → `Error`: "exactly one entry".
+/// - `commonName` present whose value is not a decodable directory
+///   string → `Error`.
+/// - `subjectAltName` absent → `NotApplicable`. The rule compares
+///   against SAN entries, and with no SAN there is nothing to compare
+///   against; `cabf.br.tls.san.required` owns the missing extension, and
+///   reporting it twice under two ids would double-count one defect.
+/// - `subjectAltName` present and not decodable → `Error`.
+/// - Any of the three comparisons succeeds → `Pass`.
+/// - None does → `Error` naming the CN.
+///
+/// # Canonical source
+///
+/// [TLS BR §7.1.4.3 Subscriber Certificate Common Name Attribute](https://github.com/cabforum/servercert/blob/main/docs/BR.md#7143-subscriber-certificate-common-name-attribute).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CnMatchesSanLint;
+
+impl Lint for CnMatchesSanLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.cn.matches_san"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.1.4.3"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Leaf
+    }
+
+    fn title(&self) -> &str {
+        "Subscriber certificate commonName must be a SAN value, spelled canonically"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-tls-br-7.1.4.3")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        // `Name::iter` flattens across RelativeDistinguishedNames. A
+        // multi-valued RDN carrying a commonName is unusual but legal,
+        // and "exactly one entry" counts attributes, not RDNs.
+        let mut common_names = Vec::new();
+        for ava in cert.tbs_certificate().subject().iter() {
+            if ava.oid != OID_COMMON_NAME {
+                continue;
+            }
+            match directory_string_as_str(&ava.value) {
+                Some(cn) => common_names.push(cn),
+                None => {
+                    return LintResult::error(
+                        "subject carries a commonName whose value is not a \
+                         PrintableString, UTF8String or IA5String, so it \
+                         cannot be compared with a subjectAltName entry",
+                    );
+                }
+            }
+        }
+
+        let common_name = match common_names.as_slice() {
+            [] => return LintResult::Pass,
+            [one] => *one,
+            many => {
+                return LintResult::error(format!(
+                    "subject carries {} commonName attributes; TLS BR §7.1.4.3 \
+                     permits exactly one entry",
+                    many.len()
+                ));
+            }
+        };
+
+        let Some(ext) = find_extension(cert, OID_SUBJECT_ALT_NAME) else {
+            return LintResult::NotApplicable;
+        };
+        let san = match SubjectAltName::from_der(ext.extn_value.as_bytes()) {
+            Ok(san) => san,
+            Err(e) => {
+                return LintResult::error(format!(
+                    "subjectAltName extension value is not a decodable \
+                     SubjectAltName, so the commonName cannot be compared \
+                     against it: {}",
+                    truncate_for_detail(&e.to_string())
+                ));
+            }
+        };
+
+        if cn_is_a_san_value(common_name, &san) {
+            LintResult::Pass
+        } else {
+            LintResult::error(format!(
+                "subject commonName \"{}\" is not a character-for-character \
+                 copy of any dNSName in the subjectAltName, and is not the \
+                 RFC 3986 §3.2.2 or RFC 5952 §4 spelling of any iPAddress in \
+                 it; TLS BR §7.1.4.3 requires one of those",
+                truncate_for_detail(common_name)
+            ))
+        }
+    }
+}
+
+/// Whether `cn` satisfies TLS BR §7.1.4.3 against the entries of `san`.
+///
+/// The three comparisons of [`CnMatchesSanLint`], in the order the BR
+/// lists them, short-circuiting on the first success.
+fn cn_is_a_san_value(cn: &str, san: &SubjectAltName) -> bool {
+    for entry in &san.0 {
+        match entry {
+            GeneralName::DnsName(dns) if dns.as_str() == cn => return true,
+            GeneralName::IpAddress(octets) if cn_spells_ip_address(cn, octets.as_bytes()) => {
+                return true
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether `cn` is the BR-mandated text spelling of the address held in
+/// `octets`.
+///
+/// Four octets are compared against the RFC 3986 §3.2.2 `IPv4address`
+/// reading of `cn`; sixteen against the RFC 5952 §4 reading. Any other
+/// length is not an address RFC 5280 §4.2.1.6 permits in an `iPAddress`
+/// ("the octet string MUST contain exactly four octets" / "exactly
+/// sixteen octets") and matches nothing.
+fn cn_spells_ip_address(cn: &str, octets: &[u8]) -> bool {
+    match octets.len() {
+        4 => parse_rfc3986_ipv4(cn).is_some_and(|parsed| parsed == octets),
+        16 => parse_rfc5952_ipv6(cn).is_some_and(|parsed| parsed == octets),
+        _ => false,
+    }
+}
+
+/// Parse `s` under the RFC 3986 §3.2.2 `IPv4address` grammar, returning
+/// the four octets.
+///
+/// > IPv4address = dec-octet "." dec-octet "." dec-octet "." dec-octet
+/// >
+/// > dec-octet   = DIGIT                 ; 0-9
+/// >             / %x31-39 DIGIT         ; 10-99
+/// >             / "1" 2DIGIT            ; 100-199
+/// >             / "2" %x30-34 DIGIT     ; 200-249
+/// >             / "25" %x30-35          ; 250-255
+///
+/// The grammar is stricter than most `inet_aton`-descended parsers and
+/// than some language runtimes, in two ways that matter here: a
+/// multi-digit octet may not begin with `0` (so `001` is not a
+/// `dec-octet`, which is what makes `192.168.001.001` a finding), and
+/// there is no hex, octal or three-part shorthand (which is what makes
+/// `0xC0A80101` one). Writing the grammar out rather than deferring to
+/// `core::net::Ipv4Addr` pins that: the exact leniency of a `FromStr`
+/// impl is not something a lint's verdict should depend on.
+fn parse_rfc3986_ipv4(s: &str) -> Option<[u8; 4]> {
+    let mut octets = [0u8; 4];
+    let mut parts = s.split('.');
+    for slot in &mut octets {
+        *slot = parse_dec_octet(parts.next()?)?;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(octets)
+}
+
+/// Parse one RFC 3986 §3.2.2 `dec-octet`: one to three ASCII digits, no
+/// leading zero unless the whole octet is `0`, value at most 255.
+fn parse_dec_octet(s: &str) -> Option<u8> {
+    if s.is_empty() || s.len() > 3 {
+        return None;
+    }
+    if !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if s.len() > 1 && s.starts_with('0') {
+        return None;
+    }
+    s.parse::<u8>().ok()
+}
+
+/// Parse `s` as an IPv6 address and return its sixteen octets only if
+/// `s` is already the RFC 5952 §4 text representation of them.
+///
+/// Parsing is deliberately lenient — `core::net::Ipv6Addr`'s `FromStr`
+/// accepts uppercase hex, unsuppressed leading zeros, uncompressed
+/// runs of zeros and an embedded dotted-quad — and canonicity is then
+/// decided by re-rendering: `s` is canonical exactly when it equals the
+/// rendering of the address it parsed to. That turns the several
+/// clauses of §4 into one comparison, and it cannot drift from them
+/// the way a clause-by-clause check could.
+///
+/// # The IPv4-mapped spelling
+///
+/// RFC 5952 §4 defines the all-hex form, and [`render_rfc5952`]
+/// produces it. §5 separately recommends the mixed `::ffff:192.0.2.1`
+/// notation for IPv4-mapped addresses, which is the form
+/// `Ipv6Addr::to_string` emits and the form such an address is
+/// invariably written in. The BR cites §4, so the hex form is what it
+/// asks for, but an issuer following §5 has not spelled the address
+/// wrongly; both are accepted.
+fn parse_rfc5952_ipv6(s: &str) -> Option<[u8; 16]> {
+    let addr: core::net::Ipv6Addr = s.parse().ok()?;
+    if s == render_rfc5952(addr.segments()) || s == addr.to_string() {
+        Some(addr.octets())
+    } else {
+        None
+    }
+}
+
+/// Render eight 16-bit groups in the RFC 5952 §4 text representation.
+///
+/// The three rules of §4 that constrain the output:
+///
+/// > 4.1.  Handling Leading Zeros in a 16-Bit Field
+/// >
+/// > Leading zeros MUST be suppressed.
+///
+/// > 4.2.2.  Handling One 16-Bit 0 Field
+/// >
+/// > The symbol "::" MUST NOT be used to shorten just one 16-bit 0
+/// > field.
+/// >
+/// > 4.2.3.  Choice in Placement of "::"
+/// >
+/// > When there is an alternative choice in the placement of a "::",
+/// > the longest run of consecutive 16-bit 0 fields MUST be shortened
+/// > [...] when the length of the consecutive 16-bit 0 fields are
+/// > equal, the first sequence of zero bits MUST be shortened.
+///
+/// > 4.3.  Lowercase
+/// >
+/// > The characters "a", "b", "c", "d", "e", and "f" in an IPv6
+/// > address MUST be represented in lowercase.
+fn render_rfc5952(groups: [u16; 8]) -> String {
+    // The longest run of zero groups, earliest on a tie (§4.2.3), and
+    // only if it is longer than one group (§4.2.2).
+    let mut best_start = 0usize;
+    let mut best_len = 0usize;
+    let mut i = 0usize;
+    while i < groups.len() {
+        if groups[i] != 0 {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < groups.len() && groups[i] == 0 {
+            i += 1;
+        }
+        if i - start > best_len {
+            best_len = i - start;
+            best_start = start;
+        }
+    }
+    if best_len < 2 {
+        best_len = 0;
+    }
+
+    let mut out = String::new();
+    let mut group = 0usize;
+    while group < groups.len() {
+        if best_len > 0 && group == best_start {
+            out.push_str("::");
+            group += best_len;
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with(':') {
+            out.push(':');
+        }
+        // `{:x}` is lowercase (§4.3) and emits no leading zeros (§4.1).
+        let _ = write!(out, "{:x}", groups[group]);
+        group += 1;
+    }
+    out
+}
+
+/// Read an X.501 `DirectoryString` as a `&str`.
+///
+/// The three string types the web PKI actually uses in a subject
+/// attribute. `TeletexString`, `UniversalString` and `BMPString` are
+/// not decoded: a `commonName` in one of them is not a
+/// character-for-character copy of an IA5String `dNSName` under any
+/// reading, so [`CnMatchesSanLint`] reports the undecodable value
+/// rather than guessing at a transcoding.
+fn directory_string_as_str(value: &der::Any) -> Option<&str> {
+    if let Ok(s) = value.decode_as::<der::asn1::PrintableStringRef<'_>>() {
+        return Some(s.as_str());
+    }
+    if let Ok(s) = value.decode_as::<der::asn1::Utf8StringRef<'_>>() {
+        return Some(s.as_str());
+    }
+    if let Ok(s) = value.decode_as::<der::asn1::Ia5StringRef<'_>>() {
+        return Some(s.as_str());
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Lint 8 — cabf.br.tls.aki.root_fields
+// ---------------------------------------------------------------------------
+
+/// A Root CA certificate's `authorityKeyIdentifier`, if present, carries
+/// a `keyIdentifier` equal to its own `subjectKeyIdentifier` and nothing
+/// else.
+///
+/// TLS BR §7.1.2.1.3, the whole table:
+///
+/// > | Field                       | Description |
+/// > | `keyIdentifier`             | MUST be present. MUST be identical to the `subjectKeyIdentifier` field. |
+/// > | `authorityCertIssuer`       | MUST NOT be present |
+/// > | `authorityCertSerialNumber` | MUST NOT be present |
+///
+/// # Why a root is the case a lone certificate can decide
+///
+/// "Identical to the `subjectKeyIdentifier` field" names the issuing
+/// CA's SKI. For a subordinate CA or a subscriber certificate that is
+/// another certificate, so TLS BR §7.1.2.11.1 — the same table for
+/// everything that is not a root — is out of reach at
+/// [`Scope::Certificate`] and this lint says nothing about it.
+///
+/// A Root CA certificate is its own issuer, so the `subjectKeyIdentifier`
+/// the BR is pointing at is in the certificate in front of us, and the
+/// comparison becomes an ordinary single-certificate check. That is why
+/// §7.1.2.1.3 gets a lint and §7.1.2.11.1 does not.
+///
+/// # Applicability
+///
+/// The lint runs on a certificate that is self-issued and asserts
+/// `cA=TRUE`, which is what the BR means by a Root CA Certificate (and
+/// what §7.1.2.1 requires of one: "`issuer` — Encoded value MUST be
+/// byte-for-byte identical to the encoded `subject`"). Position in the
+/// chain is not consulted: a root is a root whether a verifier is
+/// treating it as a trust anchor or walked past it as an intermediate.
+///
+/// # Behavior
+///
+/// - Not self-issued, or does not assert `cA=TRUE` → `NotApplicable`.
+/// - `authorityKeyIdentifier` absent → `Pass`. §7.1.2.1.2 lists the
+///   extension as RECOMMENDED, not MUST; §7.1.2.1.3 constrains it only
+///   if it is there.
+/// - Present and not decodable → `Error`.
+/// - `keyIdentifier` absent → `Error`.
+/// - `authorityCertIssuer` or `authorityCertSerialNumber` present →
+///   `Error` naming which.
+/// - `subjectKeyIdentifier` absent, or present and not decodable → the
+///   required identity cannot hold, so `Error`.
+/// - `keyIdentifier` differs from `subjectKeyIdentifier` → `Error`.
+/// - All of the above satisfied → `Pass`.
+///
+/// Every violation found is reported in one finding rather than only
+/// the first, because the table is one requirement on one field and an
+/// operator fixing it wants the whole list.
+///
+/// # Canonical source
+///
+/// [TLS BR §7.1.2.1.3 Root CA Authority Key Identifier](https://github.com/cabforum/servercert/blob/main/docs/BR.md#71213-root-ca-authority-key-identifier).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct AkiRootFieldsLint;
+
+impl Lint for AkiRootFieldsLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.aki.root_fields"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.1.2.1.3"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::IntermediateCa
+    }
+
+    fn title(&self) -> &str {
+        "Root CA authorityKeyIdentifier must carry only a keyIdentifier equal to its own SKI"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-tls-br-7.1.2.1.3")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        if !is_self_issued(cert) || !asserts_ca(cert) {
+            return LintResult::NotApplicable;
+        }
+
+        let Some(aki_ext) = find_extension(cert, OID_AUTHORITY_KEY_IDENTIFIER) else {
+            return LintResult::Pass;
+        };
+        let aki = match AuthorityKeyIdentifier::from_der(aki_ext.extn_value.as_bytes()) {
+            Ok(aki) => aki,
+            Err(e) => {
+                return LintResult::error(format!(
+                    "authorityKeyIdentifier extension value is not a decodable \
+                     AuthorityKeyIdentifier: {}",
+                    truncate_for_detail(&e.to_string())
+                ));
+            }
+        };
+
+        let mut faults: Vec<&str> = Vec::new();
+        if aki.authority_cert_issuer.is_some() {
+            faults.push("authorityCertIssuer is present, and MUST NOT be");
+        }
+        if aki.authority_cert_serial_number.is_some() {
+            faults.push("authorityCertSerialNumber is present, and MUST NOT be");
+        }
+        match &aki.key_identifier {
+            None => faults.push("keyIdentifier is absent, and MUST be present"),
+            Some(key_identifier) => match subject_key_identifier(cert) {
+                None => faults.push(
+                    "keyIdentifier MUST be identical to the subjectKeyIdentifier \
+                     field, and this certificate has no usable \
+                     subjectKeyIdentifier to be identical to",
+                ),
+                Some(ski) => {
+                    if key_identifier.as_bytes() != ski.as_slice() {
+                        faults.push(
+                            "keyIdentifier is not identical to the \
+                             subjectKeyIdentifier field",
+                        );
+                    }
+                }
+            },
+        }
+
+        if faults.is_empty() {
+            LintResult::Pass
+        } else {
+            LintResult::error(format!(
+                "Root CA certificate violates TLS BR §7.1.2.1.3: {}",
+                faults.join("; ")
+            ))
+        }
+    }
+}
+
+/// The certificate's own `subjectKeyIdentifier` octets.
+///
+/// `None` when the extension is absent or its value is not a decodable
+/// `SubjectKeyIdentifier`; the caller treats both as "there is nothing
+/// here for the AKI to be identical to".
+fn subject_key_identifier(cert: &Certificate) -> Option<Vec<u8>> {
+    let ext = find_extension(cert, OID_SUBJECT_KEY_IDENTIFIER)?;
+    let ski = SubjectKeyIdentifier::from_der(ext.extn_value.as_bytes()).ok()?;
+    Some(ski.0.as_bytes().to_vec())
+}
+
+// ---------------------------------------------------------------------------
+// Lint 9 — cabf.br.tls.san.criticality
+// ---------------------------------------------------------------------------
+
+/// `subjectAltName` is critical exactly when the subject is empty.
+///
+/// TLS BR §7.1.2.7.12:
+///
+/// > If the `subject` field of the certificate is an empty SEQUENCE,
+/// > this extension MUST be marked critical, as specified in RFC 5280,
+/// > Section 4.2.1.6. Otherwise, this extension MUST NOT be marked
+/// > critical.
+///
+/// # Why this is a CA/B Forum lint and not an RFC 5280 one
+///
+/// RFC 5280 §4.2.1.6 states only half of it as a MUST:
+///
+/// > If the subject field contains an empty sequence, then the issuing
+/// > CA MUST include a subjectAltName extension that is marked as
+/// > critical.  When including the subjectAltName extension in a
+/// > certificate that has a non-empty subject distinguished name,
+/// > conforming CAs SHOULD mark the subjectAltName extension as
+/// > non-critical.
+///
+/// The empty-subject half is `rfc5280.cert.san.required_when_subject_empty`
+/// in `pkix-lint`, at `Error`. The other half is a SHOULD in the RFC
+/// and a MUST NOT in the BR, so it belongs here, at `Error`, where the
+/// requirement level the severity claims is the one the cited document
+/// actually states. An RFC 5280 lint reporting `Error` on it would be
+/// asserting a MUST the RFC does not contain.
+///
+/// # Behavior
+///
+/// - `subjectAltName` absent → `NotApplicable`. `cabf.br.tls.san.required`
+///   owns the missing extension.
+/// - Subject empty and `subjectAltName` critical → `Pass`.
+/// - Subject empty and `subjectAltName` non-critical → `Error`.
+/// - Subject non-empty and `subjectAltName` non-critical → `Pass`.
+/// - Subject non-empty and `subjectAltName` critical → `Error`.
+///
+/// The extension's value is never decoded; this rule is entirely about
+/// the critical flag.
+///
+/// # Canonical source
+///
+/// [TLS BR §7.1.2.7.12 Subscriber Certificate Subject Alternative Name](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SanCriticalityLint;
+
+impl Lint for SanCriticalityLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.san.criticality"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.1.2.7.12"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Leaf
+    }
+
+    fn title(&self) -> &str {
+        "subjectAltName must be critical if and only if the subject is empty"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-tls-br-7.1.2.7.12")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_SUBJECT_ALT_NAME) else {
+            return LintResult::NotApplicable;
+        };
+
+        // An empty subject is a SEQUENCE with no RDNs. A SEQUENCE of
+        // empty RDNs is not what the BR means by "an empty SEQUENCE",
+        // but it names nothing either, so it is treated the same way:
+        // a certificate whose only identity is in the SAN.
+        let subject_is_empty = cert
+            .tbs_certificate()
+            .subject()
+            .iter_rdn()
+            .all(|rdn| rdn.is_empty());
+
+        match (subject_is_empty, ext.critical) {
+            (true, true) | (false, false) => LintResult::Pass,
+            (true, false) => LintResult::error(
+                "subject is an empty SEQUENCE but subjectAltName is not marked \
+                 critical; TLS BR §7.1.2.7.12 and RFC 5280 §4.2.1.6 both \
+                 require it to be",
+            ),
+            (false, true) => LintResult::error(
+                "subjectAltName is marked critical although the subject is not \
+                 an empty SEQUENCE; TLS BR §7.1.2.7.12 requires that it MUST \
+                 NOT be",
+            ),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Canonical lint list — consumed by pkix_profiles_cabf::WebPkiProfile's
 // LintProfile impl
 // ---------------------------------------------------------------------------
@@ -685,5 +1398,204 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
         Box::new(SanRequiredLint),
         Box::new(EkuServerAuthLint),
         Box::new(BcCaFlagLint),
+        Box::new(CnMatchesSanLint),
+        Box::new(AkiRootFieldsLint),
+        Box::new(SanCriticalityLint),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for the address-spelling helpers behind
+    //! `cabf.br.tls.cn.matches_san`.
+    //!
+    //! These are pure functions over strings and octets, so they are
+    //! tested here rather than in `tests/cabf_tls_br_tests.rs`, which
+    //! needs a certificate for everything it does. The lints themselves,
+    //! including every entry of the x509-limbo corpus they were written
+    //! for, are tested there.
+    //!
+    //! Oracles, none of them this code:
+    //!
+    //! - RFC 3986 §3.2.2's `dec-octet` production, quoted on
+    //!   [`parse_rfc3986_ipv4`].
+    //! - RFC 5952 §4's three rules, quoted on [`render_rfc5952`].
+    //! - The CN and SAN values x509-limbo's nine `webpki::cn::*`
+    //!   testcases state in their own descriptions, which is where the
+    //!   expected canonical spellings come from.
+
+    use super::*;
+
+    // --- RFC 3986 §3.2.2 ---------------------------------------------
+
+    /// The grammar's five `dec-octet` alternatives, at their boundaries.
+    #[test]
+    fn dec_octet_accepts_the_grammar() {
+        for (text, want) in [
+            ("0", 0u8),
+            ("9", 9),
+            ("10", 10),
+            ("99", 99),
+            ("100", 100),
+            ("199", 199),
+            ("200", 200),
+            ("249", 249),
+            ("250", 250),
+            ("255", 255),
+        ] {
+            assert_eq!(parse_dec_octet(text), Some(want), "{text}");
+        }
+    }
+
+    /// Everything the grammar excludes, including the two forms the
+    /// x509-limbo CN testcases are built from: a leading zero
+    /// (`192.168.001.001`) and hex (`0xC0A80101`).
+    #[test]
+    fn dec_octet_rejects_everything_else() {
+        for text in [
+            "", "00", "01", "001", "0255", "256", "300", "999", "1234", "0x1", "a", "1a", " 1",
+            "1 ", "+1", "-1", "１",
+        ] {
+            assert_eq!(parse_dec_octet(text), None, "{text:?} must not parse");
+        }
+    }
+
+    #[test]
+    fn ipv4_accepts_dotted_decimal() {
+        assert_eq!(parse_rfc3986_ipv4("192.168.1.1"), Some([192, 168, 1, 1]));
+        assert_eq!(parse_rfc3986_ipv4("0.0.0.0"), Some([0, 0, 0, 0]));
+        assert_eq!(
+            parse_rfc3986_ipv4("255.255.255.255"),
+            Some([255, 255, 255, 255])
+        );
+    }
+
+    /// The grammar is four `dec-octet`s and nothing else: no shorthand,
+    /// no hex, no leading zeros, no trailing junk.
+    #[test]
+    fn ipv4_rejects_every_other_spelling_of_the_same_address() {
+        for text in [
+            "192.168.001.001",
+            "0xC0A80101",
+            "0300.0250.01.01",
+            "3232235777",
+            "192.168.257",
+            "192.168.1.1.1",
+            "192.168.1.",
+            ".192.168.1.1",
+            "192.168..1",
+            "192.168.1.1 ",
+        ] {
+            assert_eq!(parse_rfc3986_ipv4(text), None, "{text:?} must not parse");
+        }
+    }
+
+    // --- RFC 5952 §4 -------------------------------------------------
+
+    /// §4.1 suppresses leading zeros, §4.2 compresses the longest run of
+    /// zero groups but never a single one, §4.2.3 breaks a tie toward
+    /// the first run, §4.3 is lowercase.
+    #[test]
+    fn rfc5952_rendering_follows_section_4() {
+        for (groups, want) in [
+            ([0x2001, 0x0db8, 0, 0, 0, 0, 0, 1], "2001:db8::1"),
+            (
+                [0x2001, 0x0db8, 0, 0, 0x8a2e, 0x0370, 0x7334, 0],
+                "2001:db8::8a2e:370:7334:0",
+            ),
+            ([0, 0, 0, 0, 0, 0, 0, 0], "::"),
+            ([0, 0, 0, 0, 0, 0, 0, 1], "::1"),
+            ([1, 0, 0, 0, 0, 0, 0, 0], "1::"),
+            // §4.2.2: a lone zero group is written out, not compressed.
+            ([1, 0, 2, 3, 4, 5, 6, 7], "1:0:2:3:4:5:6:7"),
+            // §4.2.3: equal runs, so the first is the one shortened.
+            ([0x2001, 0x0db8, 0, 0, 1, 0, 0, 1], "2001:db8::1:0:0:1"),
+            // §4.2.3: the longest run wins wherever it is.
+            ([1, 0, 0, 2, 0, 0, 0, 3], "1:0:0:2::3"),
+            // §4.3: hex digits in lowercase.
+            (
+                [0xfe80, 0, 0, 0, 0xabcd, 0xef01, 0x2345, 0x6789],
+                "fe80::abcd:ef01:2345:6789",
+            ),
+        ] {
+            assert_eq!(render_rfc5952(groups), want, "{groups:04x?}");
+        }
+    }
+
+    /// A canonical spelling round-trips; each of the three
+    /// non-canonical spellings x509-limbo tests does not, even though
+    /// all four name the same address.
+    #[test]
+    fn ipv6_accepts_only_the_canonical_spelling() {
+        let canonical = parse_rfc5952_ipv6("2001:db8::1");
+        assert!(canonical.is_some());
+        for text in [
+            "2001:0db8:0000:0000:0000:0000:0000:0001",
+            "2001:DB8::1",
+            "2001:db8:0:0:0:0:0:1",
+            "2001:db8::0001",
+        ] {
+            assert_eq!(
+                parse_rfc5952_ipv6(text),
+                None,
+                "{text:?} names the same address and is not its §4 spelling"
+            );
+        }
+        assert_eq!(parse_rfc5952_ipv6("2001:DB8::8A2E:370:7334"), None);
+        assert_eq!(parse_rfc5952_ipv6("2001:db8:0:0:1:0:0:1"), None);
+        assert!(parse_rfc5952_ipv6("2001:db8::8a2e:370:7334").is_some());
+        assert!(parse_rfc5952_ipv6("2001:db8::1:0:0:1").is_some());
+    }
+
+    /// RFC 5952 §5 recommends the mixed notation for an IPv4-mapped
+    /// address, and §4 defines the all-hex one. The BR cites §4, so an
+    /// issuer following it has not erred, and neither has one following
+    /// §5; both are accepted. See [`parse_rfc5952_ipv6`].
+    #[test]
+    fn ipv6_accepts_both_spellings_of_an_ipv4_mapped_address() {
+        let hex = parse_rfc5952_ipv6("::ffff:c000:201");
+        let mixed = parse_rfc5952_ipv6("::ffff:192.0.2.1");
+        assert!(hex.is_some(), "the §4 all-hex form");
+        assert!(mixed.is_some(), "the §5 mixed form");
+        assert_eq!(hex, mixed, "both must name the same sixteen octets");
+    }
+
+    #[test]
+    fn ipv6_rejects_text_that_is_not_an_address() {
+        for text in ["", "example.com", "192.168.1.1", "2001:db8::1::2", "::g"] {
+            assert_eq!(parse_rfc5952_ipv6(text), None, "{text:?}");
+        }
+    }
+
+    // --- octet-length gate -------------------------------------------
+
+    /// RFC 5280 §4.2.1.6 admits four octets and sixteen in an
+    /// `iPAddress` and nothing else, so a CN is never compared against
+    /// any other length. The eight-octet case is a name-constraint
+    /// `iPAddress` (address plus mask) that has strayed into a SAN.
+    #[test]
+    fn ip_comparison_is_gated_on_the_octet_length() {
+        assert!(cn_spells_ip_address("192.168.1.1", &[192, 168, 1, 1]));
+        assert!(!cn_spells_ip_address("192.168.1.1", &[192, 168, 1]));
+        assert!(!cn_spells_ip_address(
+            "192.168.1.1",
+            &[192, 168, 1, 1, 255, 255, 255, 0]
+        ));
+        assert!(!cn_spells_ip_address("192.168.1.1", &[0u8; 16]));
+        assert!(!cn_spells_ip_address("::", &[0u8; 4]));
+        assert!(cn_spells_ip_address("::", &[0u8; 16]));
+    }
+
+    /// A CN naming the right address and spelling it wrongly, and a CN
+    /// spelling an address canonically that the SAN does not hold, are
+    /// two different failures and both are failures.
+    #[test]
+    fn ip_comparison_separates_identity_from_canonicity() {
+        // Right address, wrong spelling.
+        assert!(!cn_spells_ip_address("192.168.001.001", &[192, 168, 1, 1]));
+        // Canonical spelling, wrong address.
+        assert!(!cn_spells_ip_address("192.168.1.2", &[192, 168, 1, 1]));
+        // Both right.
+        assert!(cn_spells_ip_address("192.168.1.1", &[192, 168, 1, 1]));
+    }
 }

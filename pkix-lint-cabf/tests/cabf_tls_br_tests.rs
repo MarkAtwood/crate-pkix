@@ -746,7 +746,10 @@ fn metadata_sha1_prohibited() {
 fn metadata_rsa_min_key_size() {
     let lint = RsaMinKeySizeLint;
     assert_eq!(lint.id(), "cabf.br.tls.rsa.min_key_size");
-    assert_eq!(lint.title(), "RSA modulus must be at least 2048 bits");
+    assert_eq!(
+        lint.title(),
+        "RSA modulus must be at least 2048 bits and a multiple of 8 bits"
+    );
     assert_eq!(lint.spec_section_id(), Some("cabf-tls-br-6.1.5"));
     assert_eq!(lint.spec_url(), None);
 }
@@ -824,4 +827,472 @@ fn metadata_title_defaults_to_id_when_not_overridden() {
     assert_eq!(l.description(), None);
     assert_eq!(l.spec_section_id(), None);
     assert_eq!(l.spec_url(), None);
+}
+
+// ---------------------------------------------------------------------------
+// PKIX-9kag — the BR profile lints
+//
+// Fixtures: tests/fixtures/br-profile/, built by its gen.py. Sixteen of
+// them are the real certificates from x509-limbo's own testcases (the
+// nine webpki::cn::*, the five webpki::aki::root-with-aki-*,
+// webpki::san::san-critical-with-nonempty-subject and
+// webpki::forbidden-rsa-not-divisible-by-8-in-root); ten are generated
+// positive controls, because a corpus of defects has none.
+//
+// Oracle for every expected verdict: the BR text quoted on the lint
+// under test, plus each limbo testcase's own description, which states
+// the CN and SAN values and the clause it violates. The fixture
+// contents were read back with `openssl x509 -inform DER -noout -text`.
+// ---------------------------------------------------------------------------
+
+use pkix_lint::{Scope, Severity};
+use pkix_lint_cabf::cabf_tls_br::{AkiRootFieldsLint, CnMatchesSanLint, SanCriticalityLint};
+
+macro_rules! load_br_fixture {
+    ($path:literal) => {{
+        Certificate::from_der(include_bytes!(concat!("fixtures/br-profile/", $path)))
+            .expect(concat!("fixture ", $path, " is valid DER"))
+    }};
+}
+
+/// Unwrap an `Error` result's detail, or panic naming what came back.
+#[track_caller]
+fn br_error_detail(result: LintResult) -> String {
+    match result {
+        LintResult::Error(detail) => detail.into_owned(),
+        other => panic!("expected Error, got {other:?}"),
+    }
+}
+
+// --- cabf.br.tls.cn.matches_san -------------------------------------------
+
+/// All nine `webpki::cn::*` certificates, which is the whole reason this
+/// lint exists: one rule, nine spellings that drift from the canonical
+/// one. Each is `FAILURE` in the corpus and each must be an `Error`
+/// here, with the offending CN quoted so an operator can see which
+/// attribute to fix.
+#[test]
+fn cn_matches_san_faults_every_limbo_spelling() {
+    let cases: &[(Certificate, &str)] = &[
+        (load_br_fixture!("cn-case-mismatch.der"), "Example.COM"),
+        (
+            load_br_fixture!("cn-not-in-san.der"),
+            "notinsan.example.com",
+        ),
+        (
+            load_br_fixture!("cn-punycode-not-in-san.der"),
+            "xn--nxasmq6b.com",
+        ),
+        (load_br_fixture!("cn-utf8-vs-punycode.der"), "test-測試.com"),
+        (load_br_fixture!("cn-ipv4-hex.der"), "0xC0A80101"),
+        (
+            load_br_fixture!("cn-ipv4-leading-zeros.der"),
+            "192.168.001.001",
+        ),
+        (
+            load_br_fixture!("cn-ipv6-uppercase.der"),
+            "2001:DB8::8A2E:370:7334",
+        ),
+        (
+            load_br_fixture!("cn-ipv6-uncompressed.der"),
+            "2001:0db8:0000:0000:0000:0000:0000:0001",
+        ),
+        (
+            load_br_fixture!("cn-ipv6-non-rfc5952.der"),
+            "2001:db8:0:0:1:0:0:1",
+        ),
+    ];
+    assert_eq!(cases.len(), 9, "all nine webpki::cn::* entries");
+    for (cert, common_name) in cases {
+        let detail = br_error_detail(CnMatchesSanLint.check_cert(cert, SubjectKind::Leaf, 0));
+        assert!(
+            detail.contains(common_name),
+            "detail must quote the CN {common_name:?}; got {detail}"
+        );
+    }
+}
+
+/// The three ways a CN may satisfy BR 7.1.4.3, which no x509-limbo
+/// testcase covers because the corpus holds only the failures.
+#[test]
+fn cn_matches_san_accepts_each_permitted_spelling() {
+    for (name, cert) in [
+        (
+            "character-for-character dNSName copy",
+            load_br_fixture!("cn-matches-dnsname.der"),
+        ),
+        (
+            "RFC 3986 §3.2.2 IPv4",
+            load_br_fixture!("cn-matches-ipv4.der"),
+        ),
+        ("RFC 5952 §4 IPv6", load_br_fixture!("cn-matches-ipv6.der")),
+    ] {
+        assert_eq!(
+            CnMatchesSanLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass,
+            "{name}"
+        );
+    }
+}
+
+/// "If present" is the rule's own precondition; the BR marks the
+/// attribute NOT RECOMMENDED but does not forbid it.
+#[test]
+fn cn_matches_san_accepts_a_subject_with_no_common_name() {
+    assert_eq!(
+        CnMatchesSanLint.check_cert(&load_br_fixture!("cn-absent.der"), SubjectKind::Leaf, 0),
+        LintResult::Pass
+    );
+}
+
+/// "MUST contain exactly one entry", so two commonName attributes fail
+/// even when one of them would have matched. The fixture's first CN is
+/// `example.com`, which is its SAN.
+#[test]
+fn cn_matches_san_faults_two_common_names() {
+    let detail = br_error_detail(CnMatchesSanLint.check_cert(
+        &load_br_fixture!("cn-two.der"),
+        SubjectKind::Leaf,
+        0,
+    ));
+    assert!(detail.contains("2 commonName"), "got {detail}");
+    assert!(detail.contains("exactly one entry"), "got {detail}");
+}
+
+/// With no subjectAltName there is nothing to compare against, and
+/// `cabf.br.tls.san.required` already owns the missing extension.
+/// Reporting it here too would count one defect twice.
+#[test]
+fn cn_matches_san_defers_to_san_required_when_there_is_no_san() {
+    assert_eq!(
+        CnMatchesSanLint.check_cert(
+            &load_cert!("leaf-p256-365d-no-san.der"),
+            SubjectKind::Leaf,
+            0
+        ),
+        LintResult::NotApplicable
+    );
+    assert!(matches!(
+        SanRequiredLint.check_cert(
+            &load_cert!("leaf-p256-365d-no-san.der"),
+            SubjectKind::Leaf,
+            0
+        ),
+        LintResult::Error(_)
+    ));
+}
+
+/// BR 7.1.4.3 is a Subscriber-certificate rule, so a CA is not asked.
+/// This matters because every x509-limbo root is `CN=x509-limbo-root`
+/// with a `DNS:example.com` SAN: a lint applying to `Any` would report
+/// an Error on essentially every root in the corpus.
+#[test]
+fn cn_matches_san_is_a_subscriber_rule() {
+    assert_eq!(CnMatchesSanLint.applies_to(), SubjectKind::Leaf);
+    let root = load_br_fixture!("rsa-2052-root.der");
+    for kind in [SubjectKind::IntermediateCa, SubjectKind::AnchorIssued] {
+        assert!(
+            !kind.matches(CnMatchesSanLint.applies_to()),
+            "the runner must not ask a {kind:?} this question"
+        );
+    }
+    // And the shape that would have fired: CN=x509-limbo-root, SAN
+    // DNS:example.com.
+    assert!(matches!(
+        CnMatchesSanLint.check_cert(&root, SubjectKind::Leaf, 0),
+        LintResult::Error(_)
+    ));
+}
+
+// --- cabf.br.tls.aki.root_fields ------------------------------------------
+
+/// BR 7.1.2.1.3's field table, violated one field at a time by
+/// x509-limbo's four `webpki::aki::root-with-aki-*` roots, and its
+/// identity requirement violated by the fifth.
+#[test]
+fn aki_root_fields_faults_every_limbo_violation() {
+    let cases: &[(Certificate, &str)] = &[
+        (
+            load_br_fixture!("aki-root-missing-keyidentifier.der"),
+            "keyIdentifier is absent",
+        ),
+        (
+            load_br_fixture!("aki-root-authoritycertissuer.der"),
+            "authorityCertIssuer is present",
+        ),
+        (
+            load_br_fixture!("aki-root-authoritycertserialnumber.der"),
+            "authorityCertSerialNumber is present",
+        ),
+        (
+            load_br_fixture!("aki-root-ski-mismatch.der"),
+            "not identical to the",
+        ),
+    ];
+    for (cert, expected) in cases {
+        let detail =
+            br_error_detail(AkiRootFieldsLint.check_cert(cert, SubjectKind::IntermediateCa, 0));
+        assert!(detail.contains(expected), "want {expected:?}; got {detail}");
+        assert!(detail.contains("7.1.2.1.3"), "got {detail}");
+    }
+
+    // The fifth carries both forbidden fields at once, and the finding
+    // must list both rather than stopping at the first.
+    let detail = br_error_detail(AkiRootFieldsLint.check_cert(
+        &load_br_fixture!("aki-root-all-fields.der"),
+        SubjectKind::IntermediateCa,
+        0,
+    ));
+    assert!(
+        detail.contains("authorityCertIssuer is present"),
+        "got {detail}"
+    );
+    assert!(
+        detail.contains("authorityCertSerialNumber is present"),
+        "got {detail}"
+    );
+}
+
+/// The two conforming shapes: an AKI whose keyIdentifier equals the
+/// certificate's own SKI, and no AKI at all (§7.1.2.1.2 lists the
+/// extension as RECOMMENDED, not MUST). `root-p256.der` is the second.
+#[test]
+fn aki_root_fields_accepts_a_conforming_root() {
+    for (name, cert) in [
+        (
+            "keyIdentifier == SKI",
+            load_br_fixture!("aki-root-good.der"),
+        ),
+        ("no authorityKeyIdentifier", load_cert!("root-p256.der")),
+    ] {
+        assert_eq!(
+            AkiRootFieldsLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
+            LintResult::Pass,
+            "{name}"
+        );
+    }
+}
+
+/// "MUST be identical to the subjectKeyIdentifier field" cannot hold
+/// when there is no such field, so an AKI with no SKI beside it is a
+/// violation of §7.1.2.1.3 and not merely of §7.1.2.1.2.
+#[test]
+fn aki_root_fields_faults_an_aki_with_no_ski_to_match() {
+    let detail = br_error_detail(AkiRootFieldsLint.check_cert(
+        &load_br_fixture!("aki-root-no-ski.der"),
+        SubjectKind::IntermediateCa,
+        0,
+    ));
+    assert!(
+        detail.contains("no usable \nsubjectKeyIdentifier") || detail.contains("no usable"),
+        "got {detail}"
+    );
+}
+
+/// §7.1.2.1.3 is the Root CA table. For anything else the SKI the BR
+/// points at is in the issuer's certificate, which a `Scope::Certificate`
+/// lint does not have, so the lint must stay silent — even on a
+/// certificate carrying the fields §7.1.2.11.1 forbids.
+#[test]
+fn aki_root_fields_says_nothing_about_a_certificate_that_is_not_a_root() {
+    // A CA whose issuer differs from its subject, carrying both
+    // authorityCertIssuer and authorityCertSerialNumber.
+    assert_eq!(
+        AkiRootFieldsLint.check_cert(
+            &load_br_fixture!("aki-subordinate-aci.der"),
+            SubjectKind::IntermediateCa,
+            0
+        ),
+        LintResult::NotApplicable
+    );
+    // And a self-issued certificate that does not assert cA.
+    assert_eq!(
+        AkiRootFieldsLint.check_cert(
+            &load_br_fixture!("san-critical-empty-subject.der"),
+            SubjectKind::IntermediateCa,
+            0
+        ),
+        LintResult::NotApplicable
+    );
+}
+
+// --- cabf.br.tls.san.criticality ------------------------------------------
+
+/// "If the subject field of the certificate is an empty SEQUENCE, this
+/// extension MUST be marked critical [...] Otherwise, this extension
+/// MUST NOT be marked critical." All four combinations.
+#[test]
+fn san_criticality_requires_critical_exactly_when_the_subject_is_empty() {
+    // Empty subject, critical SAN → the required shape.
+    assert_eq!(
+        SanCriticalityLint.check_cert(
+            &load_br_fixture!("san-critical-empty-subject.der"),
+            SubjectKind::Leaf,
+            0
+        ),
+        LintResult::Pass
+    );
+    // Non-empty subject, non-critical SAN → the other required shape.
+    assert_eq!(
+        SanCriticalityLint.check_cert(
+            &load_br_fixture!("cn-matches-dnsname.der"),
+            SubjectKind::Leaf,
+            0
+        ),
+        LintResult::Pass
+    );
+    // Empty subject, non-critical SAN.
+    let detail = br_error_detail(SanCriticalityLint.check_cert(
+        &load_br_fixture!("san-noncritical-empty-subject.der"),
+        SubjectKind::Leaf,
+        0,
+    ));
+    assert!(detail.contains("not marked \ncritical") || detail.contains("not marked"));
+    // Non-empty subject, critical SAN. This is x509-limbo's
+    // webpki::san::san-critical-with-nonempty-subject, whose subject is
+    // CN=something-else.
+    let detail = br_error_detail(SanCriticalityLint.check_cert(
+        &load_br_fixture!("san-critical-nonempty-subject.der"),
+        SubjectKind::Leaf,
+        0,
+    ));
+    assert!(
+        detail.contains("MUST \nNOT be") || detail.contains("MUST"),
+        "got {detail}"
+    );
+    assert!(detail.contains("7.1.2.7.12"), "got {detail}");
+}
+
+/// `cabf.br.tls.san.required` owns the missing extension.
+#[test]
+fn san_criticality_ignores_a_certificate_with_no_san() {
+    assert_eq!(
+        SanCriticalityLint.check_cert(
+            &load_cert!("leaf-p256-365d-no-san.der"),
+            SubjectKind::Leaf,
+            0
+        ),
+        LintResult::NotApplicable
+    );
+}
+
+// --- cabf.br.tls.rsa.min_key_size, widened to BR 6.1.5's second bullet ----
+
+/// x509-limbo's `webpki::forbidden-rsa-not-divisible-by-8-in-root`
+/// conveys an RSA-2052 key: over the 2048-bit floor and not a multiple
+/// of 8. Until PKIX-9kag the lint cleared it, which is what made it the
+/// one entry in the PKIX-x2gx measurement whose owning lint existed and
+/// did not catch the case.
+#[test]
+fn rsa_min_key_size_faults_a_modulus_not_divisible_by_eight() {
+    let detail = br_error_detail(RsaMinKeySizeLint.check_cert(
+        &load_br_fixture!("rsa-2052-root.der"),
+        SubjectKind::IntermediateCa,
+        0,
+    ));
+    assert!(detail.contains("2052 bits"), "got {detail}");
+    assert!(detail.contains("divisible by 8"), "got {detail}");
+}
+
+/// The floor and the divisibility rule are separate findings with
+/// separate details, so an operator can tell which bullet of §6.1.5
+/// they tripped. Oracle: `openssl x509 -noout -text` reports
+/// "Public-Key: (1024 bit)", "(2047 bit)" and "(2048 bit)" for these
+/// three fixtures.
+#[test]
+fn rsa_min_key_size_distinguishes_the_two_bullets_of_6_1_5() {
+    let detail = br_error_detail(RsaMinKeySizeLint.check_cert(
+        &load_cert!("leaf-rsa1024-365d-san-eku.der"),
+        SubjectKind::Leaf,
+        0,
+    ));
+    assert!(detail.contains("1024 bits"), "got {detail}");
+    assert!(detail.contains("at least 2048"), "got {detail}");
+    assert!(!detail.contains("divisible"), "got {detail}");
+
+    // 2047 bits fails the floor, and is also not a multiple of 8; the
+    // floor is reported, because it is the stronger statement.
+    let detail = br_error_detail(RsaMinKeySizeLint.check_cert(
+        &load_cert!("leaf-rsa2047-365d-san-eku.der"),
+        SubjectKind::Leaf,
+        0,
+    ));
+    assert!(detail.contains("2047 bits"), "got {detail}");
+    assert!(detail.contains("at least 2048"), "got {detail}");
+
+    assert_eq!(
+        RsaMinKeySizeLint.check_cert(
+            &load_cert!("leaf-rsa2048-365d-san-eku.der"),
+            SubjectKind::Leaf,
+            0
+        ),
+        LintResult::Pass
+    );
+}
+
+// --- the bundle -----------------------------------------------------------
+
+/// `all_lints` is what `pkix_profiles_cabf::WebPkiProfile` returns, so
+/// the three lints added under PKIX-9kag reach every consumer of the
+/// profile or of nothing at all. Pinned with the ids spelled out
+/// because `pkix-difftest`'s classification report keys on them.
+#[test]
+fn all_lints_holds_the_whole_bundle() {
+    let mut ids: Vec<&str> = pkix_lint_cabf::cabf_tls_br::all_lints()
+        .iter()
+        .map(|l| l.id())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "cabf.br.tls.aki.root_fields",
+            "cabf.br.tls.alg.sha1_prohibited",
+            "cabf.br.tls.bc.ca_flag",
+            "cabf.br.tls.cn.matches_san",
+            "cabf.br.tls.eku.server_auth",
+            "cabf.br.tls.rsa.min_key_size",
+            "cabf.br.tls.san.criticality",
+            "cabf.br.tls.san.required",
+            "cabf.br.tls.validity.max",
+        ]
+    );
+}
+
+/// Metadata for the three new lints: the citation an evidence pack
+/// records, and the position the runner must pass.
+#[test]
+fn the_new_br_lints_declare_their_metadata() {
+    let expected: &[(&dyn Lint, &str, &str, SubjectKind)] = &[
+        (
+            &CnMatchesSanLint,
+            "cabf.br.tls.cn.matches_san",
+            "CA/B Forum TLS BR §7.1.4.3",
+            SubjectKind::Leaf,
+        ),
+        (
+            &AkiRootFieldsLint,
+            "cabf.br.tls.aki.root_fields",
+            "CA/B Forum TLS BR §7.1.2.1.3",
+            SubjectKind::IntermediateCa,
+        ),
+        (
+            &SanCriticalityLint,
+            "cabf.br.tls.san.criticality",
+            "CA/B Forum TLS BR §7.1.2.7.12",
+            SubjectKind::Leaf,
+        ),
+    ];
+    for (lint, id, citation, applies_to) in expected {
+        assert_eq!(lint.id(), *id);
+        assert_eq!(lint.citation(), *citation);
+        assert_eq!(lint.applies_to(), *applies_to, "{id}");
+        assert_eq!(lint.severity(), Severity::Error, "{id}");
+        assert_eq!(lint.scope(), Scope::Certificate, "{id}");
+        assert!(
+            lint.spec_section_id()
+                .is_some_and(|s| s.starts_with("cabf-tls-br-")),
+            "{id} must carry an OSCAL-shaped spec_section_id"
+        );
+    }
 }

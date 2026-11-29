@@ -1556,12 +1556,21 @@ pub fn code_signing_policy(now_unix: u64) -> ValidationPolicy {
 ///
 /// # Constraints checked
 ///
-/// See [`WebPkiProfile`]'s `LintProfile` impl. The bundle covers the six
+/// See [`WebPkiProfile`]'s `LintProfile` impl. The bundle covers the
 /// CA/B Forum TLS BR predicates implemented in
 /// `pkix_lint_cabf::cabf_tls_br`: SC-081 phased validity cap, SHA-1
-/// prohibition, RSA min-key-size (2048 bits), SAN presence,
-/// id-kp-serverAuth EKU presence, and `BasicConstraints.cA=TRUE` on
-/// intermediates.
+/// prohibition, RSA key sizes (at least 2048 bits, bit length a
+/// multiple of 8), SAN presence, SAN criticality, id-kp-serverAuth EKU
+/// presence, `BasicConstraints.cA=TRUE` on intermediates, commonName
+/// matching a SAN value, and the Root CA `authorityKeyIdentifier` field
+/// table.
+///
+/// Note that this alias lints as `SubjectKind::Leaf`, which is right for
+/// a subscriber certificate and wrong for a CA: the two
+/// `IntermediateCa` lints in the bundle stay silent and the leaf-only
+/// ones fire spuriously. For a chain, run
+/// `WebPkiProfile.lint_runner().run_chain(..)` with a position per
+/// certificate.
 ///
 /// Note: this check covers the CA/B Forum TLS BR overlay only.
 /// RFC 5280 + RFC 6125 baseline checks (e.g. subscriber non-CA,

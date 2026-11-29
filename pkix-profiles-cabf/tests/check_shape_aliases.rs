@@ -4,7 +4,7 @@
 //!
 //! Test oracle:
 //! - `check_web_pki_shape` is a thin wrapper over `pkix_lint::check_shape`
-//!   with `WebPkiProfile`, which bundles the six CA/B Forum TLS BR lints
+//!   with `WebPkiProfile`, which bundles the CA/B Forum TLS BR lints
 //!   from `pkix_lint_cabf::cabf_tls_br`. The independent oracle is those
 //!   lints' Error/Pass semantics.
 //! - `check_smime_shape` and `check_code_signing_shape` have empty lint
@@ -37,16 +37,20 @@ macro_rules! load_cert {
 
 #[test]
 fn check_web_pki_shape_ok_on_proper_leaf() {
-    // leaf-p256-365d-san-eku.der: P-256, serverAuth EKU, DNS SAN, CA:FALSE,
-    // 365 days, notBefore=2026-01-01. 365 days is within the pre-SC-081
-    // 398-day cap. Should pass every CA/B Forum TLS BR lint:
+    // leaf-p256-365d-cn-matches-san.der: P-256, serverAuth EKU, one
+    // non-critical dNSName SAN, CA:FALSE, CN equal to that SAN, 365 days,
+    // notBefore=2026-01-01. 365 days is within the pre-SC-081 398-day cap.
+    // Should pass every CA/B Forum TLS BR lint:
     //   validity.max: 365 <= 398 ✓
     //   alg.sha1_prohibited: ECDSA-SHA256, not SHA-1 ✓
     //   rsa.min_key_size: NotApplicable (P-256, not RSA)
     //   san.required: DNS SAN present ✓
+    //   san.criticality: subject non-empty, SAN non-critical ✓
     //   eku.server_auth: id-kp-serverAuth present ✓
     //   bc.ca_flag: NotApplicable (Leaf, lint applies to IntermediateCa)
-    let cert = load_cert!("leaf-p256-365d-san-eku.der");
+    //   cn.matches_san: CN is a character-for-character copy of the SAN ✓
+    //   aki.root_fields: NotApplicable (not a self-issued CA)
+    let cert = load_cert!("leaf-p256-365d-cn-matches-san.der");
     let result = check_web_pki_shape(&cert, NOW_2026_JUN_01);
     if let Err(findings) = &result {
         let actionable: Vec<_> = findings
@@ -55,9 +59,33 @@ fn check_web_pki_shape_ok_on_proper_leaf() {
             .map(|f| format!("{}: {:?}", f.lint_id, f.result))
             .collect();
         panic!(
-            "leaf-p256-365d-san-eku.der must pass CA/B Forum TLS BR shape check; actionable findings: {actionable:?}"
+            "leaf-p256-365d-cn-matches-san.der must pass CA/B Forum TLS BR shape check; actionable findings: {actionable:?}"
         );
     }
+}
+
+/// The fixture this test used to use, and why it stopped.
+///
+/// `leaf-p256-365d-san-eku.der` was written before the bundle had a CN
+/// rule, with a `commonName` naming the fixture
+/// (`CN=PKIX-policy-checks-leaf-p256-365d-san-eku`) beside
+/// `DNS:test.example.com`. That is a BR 7.1.4.3 violation, and
+/// `cabf.br.tls.cn.matches_san` reports it. Pinned rather than quietly
+/// swapped out, because "the happy-path fixture stopped passing" is
+/// exactly the shape of a false alarm from an over-strict new lint, and
+/// the distinction between that and a fixture that was always
+/// non-conforming is worth keeping legible.
+#[test]
+fn the_former_happy_path_fixture_fails_only_the_cn_rule() {
+    let cert = load_cert!("leaf-p256-365d-san-eku.der");
+    let findings = check_web_pki_shape(&cert, NOW_2026_JUN_01)
+        .expect_err("its commonName is not one of its SAN values");
+    let actionable: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.result.is_finding())
+        .map(|f| f.lint_id.as_ref())
+        .collect();
+    assert_eq!(actionable, ["cabf.br.tls.cn.matches_san"]);
 }
 
 #[test]
