@@ -150,7 +150,7 @@ This workspace is **prelaunch**. The driving goal is "RFC 5280 X.509 for Rust, d
 |---|---|
 | `x509-cert` | Cert creation/encoding only; no chain validation |
 | `x509-verify` | Single-signature primitive; no chain walking, no policy |
-| `rustls-webpki` | WebPKI/TLS-server-auth shaped; pulls in ring (C/C++); wrong shape |
+| `rustls-webpki` | TLS-server-auth shaped: no policy trees, no delta or indirect CRLs, no OCSP, no CT, no DANE, no attribute certificates, and no separable §6.1 step over a caller-ordered chain. It *is* `no_std` and its crypto *is* a caller-supplied trait, so neither is a reason. Smaller and faster than this workspace; `pkix-bench` has the figures. |
 | `pki-rs` | Personal project, unmaintained since 2023 |
 | `pkix` (Fortanix) | Encoding helpers only; unrelated to path validation |
 

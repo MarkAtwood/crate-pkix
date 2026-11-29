@@ -1,0 +1,113 @@
+[package]
+name        = "pkix-bench"
+description = "Throughput and binary-size measurements for pkix-path beside rustls-webpki (dev tooling, not for publication)"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+publish     = false
+# Never published and never a dependency of anything that is. It exists to
+# produce numbers, which means it gets to pull in criterion, a second
+# verifier, and that verifier's C/assembly crypto backend — none of which
+# belong anywhere near the libraries being measured.
+
+# Four of the size targets must link exactly one verifier and exactly one
+# set of algorithms, so every dependency here is optional and selected by
+# feature. `cargo build -p pkix-bench --bin <target>` with the matching
+# feature set is the only way to build one; see `scripts/measure-size.sh`.
+[features]
+# Benchmarking needs both verifiers with everything they ship, which is
+# also what `cargo bench -p pkix-bench` should do with no arguments.
+default = ["pkix-full", "webpki-full"]
+
+# pkix-path with every RustCrypto backend it has: RSA, P-256, P-384,
+# P-521, Ed25519. This is what a plain `pkix-path = "0.6"` gets, because
+# `rustcrypto` is its default feature.
+pkix-full = ["_pkix", "pkix-path/rustcrypto"]
+
+# pkix-path carrying only RSA and ECDSA P-256 — the two algorithms a
+# majority of the public web is still verified with, and the fair
+# counterpart to `webpki-min`.
+pkix-min = ["_pkix", "pkix-path/rsa", "pkix-path/p256"]
+
+# rustls-webpki over every algorithm in `webpki::ALL_VERIFICATION_ALGS`.
+webpki-full = ["_webpki"]
+
+# rustls-webpki over RSA PKCS#1 and ECDSA P-256 only, by naming two of
+# its algorithm statics instead of the full slice.
+webpki-min = ["_webpki"]
+
+# Neither verifier. The floor the size comparison subtracts: same binary
+# scaffolding, same profile, no path validation linked at all.
+size-baseline = []
+
+# Markers, not knobs. `required-features` is a conjunction, so a target
+# that works under either `pkix-min` or `pkix-full` needs one name that
+# both of them turn on.
+_pkix   = ["dep:pkix-path", "dep:x509-cert", "dep:der", "dep:spki"]
+_webpki = ["dep:webpki", "dep:pki-types"]
+
+[dependencies]
+# Under measurement. Declared with no default features so `pkix-min` and
+# `pkix-full` can each name exactly the backends they mean; a plain
+# dependency would pull `rustcrypto` in and the two size builds would be
+# identical.
+#
+# Declared as a path dependency rather than `workspace = true`:
+# `default-features = false` is ignored on a workspace dependency whose
+# own entry does not set it, so going through the workspace table would
+# silently give both size builds the full `rustcrypto` backend set and
+# make them identical.
+pkix-path = { path = "../pkix-path", version = "0.6.0", default-features = false, optional = true }
+
+# Certificate parsing, for the same reason pkix-difftest needs it:
+# `pkix_path::validate_path` takes `x509_cert::Certificate`, which the
+# crate does not re-export.
+x509-cert = { workspace = true, optional = true }
+der       = { workspace = true, optional = true }
+
+# `SignatureVerifier`'s parameter types, for the no-op verifier in
+# `nocrypto`. pkix-path takes them from spki rather than re-exporting them.
+spki      = { workspace = true, optional = true }
+
+# The verifier being compared against. `ring` rather than `aws-lc-rs`
+# because ring is already in this workspace's dependency graph (hickory
+# and rustls both pull it), so the comparison is against a backend this
+# tree already builds rather than one added for the occasion.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std", "ring"], optional = true }
+
+# webpki's input types. Its own dependency, named here because the
+# harness constructs `CertificateDer` and `UnixTime` directly.
+pki-types = { package = "rustls-pki-types", version = "1", optional = true }
+
+[dev-dependencies]
+# Statistics rather than a timing loop: the point of this crate is to stop
+# quoting round numbers, and a measurement with no confidence interval is
+# a round number waiting to happen.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+# Cross-checks the chain table in `src/lib.rs` against the `meta.json`
+# files the extraction script wrote.
+serde_json = { workspace = true }
+
+[[bench]]
+name              = "verify"
+harness           = false
+required-features = ["_pkix", "_webpki"]
+
+[[bin]]
+name              = "size-baseline"
+path              = "src/bin/size_baseline.rs"
+required-features = ["size-baseline"]
+
+[[bin]]
+name              = "size-pkix-path"
+path              = "src/bin/size_pkix_path.rs"
+required-features = ["_pkix"]
+
+[[bin]]
+name              = "size-webpki"
+path              = "src/bin/size_webpki.rs"
+required-features = ["_webpki"]

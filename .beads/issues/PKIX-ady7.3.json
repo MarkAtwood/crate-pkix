@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-ady7.3",
+  "title": "Harvest every project's committed PKITS expectations into one table",
+  "description": "Nobody has published a cross-implementation PKITS agreement table. But\nseveral projects have committed their own per-test expectations for the\nNIST suite, and an expectation checked into a test file is that\nproject's published behaviour. Extracting them gives the table without\nrunning anyone else's code.\n\nKnown sources, in descending order of expected yield:\n\n* Go, src/crypto/x509/pkits_test.go plus\n  testdata/nist-pkits/. Runs the policy subset only, and the test file\n  names which tests it runs and which it does not. The omissions are\n  as informative as the assertions.\n* BouncyCastle (bc-java), NistCertPathTest.java and\n  NistCertPathReviewerTest.java. Explicit expected result per test\n  name.\n* AOSP, platform/external/nist-pkits. PKITS imported as generated\n  Java tests; expectations are in the generator or the generated\n  source.\n* Apple, Security and Heimdal. Ships NIST's PKITS.pdf, which is the\n  specification rather than a harness. Probably no expectations to\n  extract; confirm and record that rather than leaving it implied.\n\nAlso already in hand, from pkix-difftest: this workspace's own 247\nverdicts, OpenSSL's and pyca/cryptography's, in\npkix-difftest/baseline-pkits.{json,md}. With the three above that is a\nsix-implementation table.\n\nWhat makes it worth doing rather than interesting: PKITS is the only\ncorpus that systematically exercises policy mapping, policy\nconstraints, inhibitAnyPolicy and name constraints -- the machinery the\nbrowser-shaped verifiers declined. A table showing who attempts those\n247 chains at all, and where the attempts disagree, is a coverage claim\na reader can check, and it is the artifact PKIX-ady7.2 needs for its\nPKITS column.\n\nCaveats to carry into the result, not discover later:\n\n* A committed expectation is what a project asserts about itself. It\n  is evidence of behaviour, not a measurement of it, and a stale test\n  file says what was true when it was written. Say so per source, with\n  the commit the expectations were read at.\n* A test a project does not run is not a test it fails. The table must\n  distinguish \"attempted and disagreed\" from \"declined\", or it becomes\n  the scoreboard PKIX-ady7's framing forbids.\n* PKITS itself is version 1.0.1, posted 2011-04-14 and untouched\n  since. Every row is an opinion about a fifteen-year-old corpus.\n\nSource for the NIST provenance: PKITS was developed by NIST with BAE\nSystems and the NSA.\nhttps://csrc.nist.gov/Projects/PKI-Testing/X-509-Path-Validation-Test-Suite",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T04:53:41.148962946Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T04:53:41.148962946Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ady7.3",
+      "depends_on_id": "PKIX-ady7",
+      "type": "parent-child",
+      "created_at": "2026-11-29T04:53:41.414093298Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ members = [
     "pkix-ac",
     "pkix-identity",
     "pkix-difftest",
+    "pkix-bench",
     "pkix-tlsrpt",
     "pkix-truststore",
     "pkix-truststore-system",
@@ -170,6 +171,21 @@ authors      = ["Mark Atwood <mark@reviewcommit.com>"]
 # disk. `scripts/prune-build-exhaust.sh` handles that half. See PKIX-xami.
 [profile.dev]
 debug = "line-tables-only"
+
+# The profile `pkix-bench`'s size targets are measured under, and the only
+# reason this workspace has a third profile. Everything a program that
+# cares about bytes would actually turn on -- optimise for size, fat LTO,
+# one codegen unit, abort on panic, strip symbols -- so the number is the
+# smallest each verifier can be made rather than an artefact of leaving
+# something on. `scripts/measure-size.sh` also reports plain `release`,
+# because that is what most callers ship.
+[profile.size]
+inherits      = "release"
+opt-level     = "z"
+lto           = "fat"
+codegen-units = 1
+panic         = "abort"
+strip         = true
 
 [workspace.dependencies]
 # Internal crates

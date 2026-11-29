@@ -9,13 +9,32 @@ The Rust ecosystem has good X.509 *parsing* (`x509-cert`, `der`) and good
 *TLS-specific* certificate validation (`rustls-webpki`), but no general-purpose
 RFC 5280 path validator that is:
 
-- **`no_std`** — usable in firmware, TPMs, HSMs, and embedded attestation
+- **Not Web-PKI-shaped** — certificate policies and policy mapping, delta and
+  indirect CRLs, OCSP, Certificate Transparency, DANE and attribute
+  certificates, for code signing, S/MIME and device attestation as well as TLS
+- **Separable** — RFC 5280 §6.1 over a chain the caller has ordered, so path
+  building, revocation and name checking are each a decision the caller makes
+- **`no_std`** — usable in firmware, TPMs, HSMs and embedded attestation
 - **Crypto-agnostic** — swappable backends (RustCrypto, wolfCrypt/FIPS, hardware)
-- **Not Web-PKI-opinionated** — works for code signing, S/MIME, device attestation, not just TLS
-- **Dependency-light** — built entirely on the RustCrypto `formats` crates
+- **Built on the RustCrypto `formats` crates** — takes and returns
+  `x509_cert::Certificate`, so it composes with the rest of that ecosystem
 
-`rustls-webpki` is excellent for its use case but hard-couples to `ring`, enforces
-CA/Browser Forum TLS rules, and is not `no_std`.
+Only the first two bullets and the last distinguish this from `rustls-webpki`,
+and saying so matters more than the list does. webpki is also `no_std` — `default-features =
+false` builds it with no crypto provider at all — and its signature
+verification is also a caller-supplied trait, with `ring` and `aws-lc-rs` as
+optional backends rather than requirements. The difference is scope: webpki
+declined policy trees, delta and indirect CRLs, OCSP, CT, DANE and attribute
+certificates, which is a defensible allocation of effort for a TLS verifier and
+is why "complement" rather than "replacement" is the honest framing.
+
+webpki is also smaller and faster, which `pkix-bench` measures rather than
+estimates: **1.2–2.0× smaller** as a binary and **3.4× faster** end-to-end on
+RSA and P-256 chains, though within 14% on a P-384 chain. About 3× of the speed
+gap is RustCrypto's portable Rust against `ring`'s assembly — the price of the
+pure-Rust posture, and recoverable by supplying your own `SignatureVerifier`.
+The rest is path validation overhead that belongs to this workspace. See
+[`pkix-bench/README.md`](pkix-bench/README.md) for the method and the numbers.
 
 ## Crate map
 
