@@ -11,7 +11,9 @@
 //! wherever one produces them, so the shapes here are the shapes a
 //! caller actually receives.
 
-use pkix_truststore::{from_der, from_pem, from_pem_file_with_cap, Error, IoFailure};
+use pkix_truststore::{
+    from_der, from_der_iter, from_pem, from_pem_file_with_cap, Error, IoFailure,
+};
 use std::error::Error as _;
 use std::io;
 
@@ -36,31 +38,18 @@ fn every_variant() -> Vec<(&'static str, Error)> {
         ("Pem", pem_err),
         ("Der", der_err),
         ("NoCertificates", none),
-        (
-            "MalformedAnchor",
-            Error::MalformedAnchor {
-                index: 2,
-                source: match from_der(&[0x30, 0x01, 0xff]).expect_err("a DerError to borrow") {
-                    Error::Der(e) => e,
-                    other => panic!("expected Error::Der, got {other:?}"),
-                },
-            },
-        ),
-        // Both arms of `AnchorRejected`'s rendering: the indexed form a
-        // bundle loader would produce and the index-less form `from_der`
-        // does. A deployer reading "certificate cannot be a trust
-        // anchor" needs the position when there was one.
-        (
-            "AnchorRejected (indexed)",
-            match &rejected {
-                Error::AnchorRejected { source, .. } => Error::AnchorRejected {
-                    index: Some(2),
-                    source: source.clone(),
-                },
-                other => panic!("expected AnchorRejected, got {other:?}"),
-            },
-        ),
-        ("AnchorRejected (no index)", rejected),
+        // Obtained from the API rather than built with a struct
+        // expression. Both variants are `#[non_exhaustive]`, so a test
+        // cannot construct them -- which is the point: what gets rendered
+        // here is what a caller can actually be handed. The third entry is
+        // the bad one, so the reported position is 2 and the non-zero
+        // index is exercised.
+        ("MalformedAnchor", {
+            let good = std::fs::read("tests/fixtures/cert1.der").expect("fixture missing");
+            let inputs: [&[u8]; 3] = [&good, &good, &[0x30, 0x01, 0xff]];
+            from_der_iter(inputs).expect_err("the third entry is not a certificate")
+        }),
+        ("AnchorRejected", rejected),
     ]
 }
 

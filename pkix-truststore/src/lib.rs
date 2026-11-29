@@ -414,6 +414,15 @@ pub enum Error {
     /// certificate, which is why it fails the whole call rather than
     /// being reported per-entry. A certificate that decodes but cannot be
     /// an anchor is a [`RejectedAnchor`] instead; see [`Self::Der`].
+    ///
+    /// `#[non_exhaustive]` on the variant, not only on the enum: the
+    /// enum-level attribute admits new *variants* in a minor release and
+    /// does nothing for fields inside an existing struct variant. Without
+    /// this, adding diagnostic context later -- the offending
+    /// certificate's serial, its subject, the raw bytes -- would break
+    /// every caller that destructures the variable exhaustively. Match it
+    /// as `{ index, source, .. }`.
+    #[non_exhaustive]
     MalformedAnchor {
         /// 0-based position of the offending entry in the iterator.
         index: usize,
@@ -432,9 +441,22 @@ pub enum Error {
     /// never enters a trust store.
     ///
     /// `index` is `None` when the input held a single certificate.
+    ///
+    /// Carries no position. Only [`from_der`] produces this, and it is
+    /// given one certificate, so there is nothing to index. The bundle
+    /// loaders never produce it at all: a certificate that decodes and
+    /// cannot be an anchor goes into [`LoadedAnchors::rejected`] as a
+    /// [`RejectedAnchor`], which has its own `index`, so that the rest of
+    /// the bundle still loads.
+    ///
+    /// It used to carry an `Option<usize>` that nothing ever set to
+    /// `Some`, together with a `Display` arm for the indexed form that no
+    /// public entry point could reach.
+    ///
+    /// `#[non_exhaustive]` for the same reason as [`Self::MalformedAnchor`]:
+    /// match it as `{ source, .. }`.
+    #[non_exhaustive]
     AnchorRejected {
-        /// 0-based position in the iterator, when there was one.
-        index: Option<usize>,
         /// Why `pkix-path` refused it.
         source: pkix_path::Error,
     },
@@ -453,13 +475,9 @@ impl core::fmt::Display for Error {
             Self::MalformedAnchor { index, source } => {
                 write!(f, "malformed certificate at position {index}: {source}")
             }
-            Self::AnchorRejected { index, source } => match index {
-                Some(i) => write!(
-                    f,
-                    "certificate at position {i} cannot be a trust anchor: {source}"
-                ),
-                None => write!(f, "certificate cannot be a trust anchor: {source}"),
-            },
+            Self::AnchorRejected { source, .. } => {
+                write!(f, "certificate cannot be a trust anchor: {source}")
+            }
         }
     }
 }
@@ -820,10 +838,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// the fail-closed handling of `NameConstraints`.
 pub fn from_der(bytes: &[u8]) -> Result<TrustAnchor> {
     let cert = Certificate::from_der(bytes).map_err(|e| Error::Der(DerError::new(e)))?;
-    TrustAnchor::try_from(cert).map_err(|source| Error::AnchorRejected {
-        index: None,
-        source,
-    })
+    TrustAnchor::try_from(cert).map_err(|source| Error::AnchorRejected { source })
 }
 
 /// Parse an iterator of DER-encoded certificates into trust anchors.

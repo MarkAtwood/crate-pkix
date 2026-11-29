@@ -112,10 +112,7 @@ fn assert_malformed_anchor_absent(anchors: &[TrustAnchor]) {
 fn from_der_rejects_malformed_nc() {
     let der = read_fixture(MALFORMED_NC_DER_PATH);
     match from_der(&der) {
-        Err(Error::AnchorRejected {
-            index: None,
-            source,
-        }) => assert_eq!(
+        Err(Error::AnchorRejected { source, .. }) => assert_eq!(
             source,
             PathError::TrustAnchorRejected {
                 defect: AnchorDefect::MalformedExtension,

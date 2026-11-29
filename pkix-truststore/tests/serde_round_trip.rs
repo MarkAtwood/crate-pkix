@@ -37,7 +37,7 @@ fn error_malformed_anchor_round_trips_preserving_index_and_source() {
     assert_eq!(err, back);
     assert_eq!(format!("{back}"), original_display);
     match back {
-        Error::MalformedAnchor { index, source: _ } => assert_eq!(index, 0),
+        Error::MalformedAnchor { index, .. } => assert_eq!(index, 0),
         other => panic!("expected MalformedAnchor {{ index: 0, .. }}, got {other:?}"),
     }
 }
