@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-raox",
+  "title": "pkix-truststore's one File::open: does a path-taking constructor belong there",
+  "notes": "Found by the PKIX-6h03 OS-surface audit. Allowed in\nscripts/os-surface-baseline.toml under `fs`, pointing here.\n\npkix-truststore/src/lib.rs:180 calls fs::File::open, inside\nread_file_capped. It is the only filesystem call in the crate, and the\nfunction around it is careful: it rejects on metadata for the fast\npath, then uses Read::take(cap + 1) so a file that grows between the\nmetadata call and the read cannot beat the cap, and so /dev/zero\n(0 bytes by metadata, infinite by read) does not stream forever.\n\nThe question is placement, not correctness. Every other entry point in\nthe crate takes bytes. \"We do not want pkix to depend on the OS or on\nthe filesystem\" is the standing constraint, and a path-taking\nconstructor in the trust-store crate is the one place a caller can\naccidentally hand the workspace a filesystem. pkix-truststore-system\nexists for exactly that job and is marked os-bound.\n\nOptions:\n  (a) Leave it. The function is the careful kind and a caller who does\n      not want it does not call it. Record the reasoning and close.\n  (b) Move the path-taking constructor to pkix-truststore-system, so\n      pkix-truststore becomes bytes-only and loses `fs` from its\n      baseline entry. Breaking for anyone using it; check first whether\n      anything in the workspace does.\n  (c) Feature-gate it, so the filesystem path is opt-in at compile\n      time.\n\nSIDE FINDING, unrelated to the audit's subject and cheap:\nread_file_capped's comment says \"io::ErrorKind::FileTooLarge exists\nupstream (stabilised 1.83) but the workspace MSRV is 1.73\". The MSRV is\nnow 1.88, so the workaround -- InvalidData plus an explicit \"exceeds\nN-byte cap\" message -- is no longer necessary. Either use\nFileTooLarge and give callers a kind they can branch on, or delete the\nstale half of the comment.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T17:15:22.555840116Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T17:16:01.230824935Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-raox",
+      "depends_on_id": "PKIX-6h03",
+      "type": "discovered-from",
+      "created_at": "2026-11-29T17:19:11.757998948Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
