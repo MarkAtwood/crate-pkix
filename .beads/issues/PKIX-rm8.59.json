@@ -2,18 +2,20 @@
   "id": "PKIX-rm8.59",
   "title": "check_revocation and check_revocation_against_anchor largely duplicated",
   "description": "In pkix-revocation/src/crl.rs, the CrlChecker's check_revocation (lines 466-690) and check_revocation_against_anchor (lines 718-871) share ~80% identical logic: IDP parsing, indirect-CRL resolution, signer selection, CRL validity check, signature verification, IDP scope check, delta-CRL merge, and revocation-status lookup. The anchor variant differs only in step (2) (anchor identity vs issuer cert) and step (3) (cRLSign check skipped for anchors).\n\nWhat goes wrong: When a bug is fixed or behavior is changed in one method, the parallel change in the other can be missed. The defense-in-depth comment at line 647 acknowledges some of this duplication. The per-method size (~200 lines each) makes the duplication hard to review.\n\nSimilarly in pkix-revocation/src/ocsp.rs, OcspChecker's check_revocation (lines 142-268) and check_revocation_against_anchor (lines 283-391) have ~70% identical logic.\n\nLocations:\n- pkix-revocation/src/crl.rs:466-690 and 718-871\n- pkix-revocation/src/ocsp.rs:142-268 and 283-391\n\nRecommendation: Extract the shared core into a private helper that takes an 'issuer identity' parameter abstracting over Certificate vs TrustAnchor. The two trait methods become thin adapters that extract the identity and delegate.",
+  "notes": "MEASURED before acting, and the measurement splits this bead's\nrecommendation in two. Not yet refactored; see below for why one half\nshould not be.\n\nCRL pair (crl.rs): check_revocation is now lines 598-765, the anchor\nvariant 793-915. 88 vs 81 code lines with comments and blanks stripped,\n80% similar. The divergences are NOT only the two this bead names\n(anchor identity, cRLSign skipped). There is a third, in the\ndirect-CRL-domain scope check:\n\n  cert path    enforce = crl_issuer_cert.is_none()\n                         || (signer_discovered \u0026\u0026 !crl_declares_indirect)\n  anchor path  enforce =    signer_discovered \u0026\u0026 !crl_declares_indirect\n\nThat looks exactly like the drift this bead predicts -- a fix applied to\none method and missed in the other. It is not. Both sides carry a comment\nexplaining the asymmetry, and the anchor one gives the reason: without\ndiscovery \"both sides reduce to the anchor's subject\", so the check is a\ntautology on that path, while on the certificate path the cert's issuer\nDN and the CRL's issuer DN can genuinely disagree. The cert-path comment\nseparately records the history -- discovery mode \"used to be exempt\nwholesale\" and now is not.\n\nSo the hazard this bead was filed against has not materialised in the CRL\npair. Each divergence is deliberate and reasoned in place.\n\nThat changes the recommendation for this half. A shared helper\nparameterised over an \"issuer identity\" would have to encode three\nsecurity-relevant conditionals -- identity source, cRLSign\nenforcement, and scope-check applicability -- and the reasoning for each\nwould move from beside the code it governs into a parameter. Two explicit\nfunctions whose divergences are commented where they occur are more\nreviewable than one function with three behaviour switches, which is the\nopposite of what this bead assumed. RECOMMEND NOT REFACTORING crl.rs, and\ninstead keeping the per-divergence comments as the mechanism that has\nevidently been working.\n\nOCSP pair (ocsp.rs): the opposite case, and this one should be done.\ncheck_revocation is lines 146-272, the anchor variant 287-398. 82 vs 83\ncode lines, 76% similar, and EVERY difference is identity extraction --\n`issuer.tbs_certificate().subject()` versus `\u0026anchor.subject`, and the\nsame for the SPKI, its raw bytes, and the CertID name and key hashes.\nZero logic divergence: no check differs, no condition differs, no error\ndiffers. A helper taking `(subject, spki, spki_raw)` and two thin\nadapters cannot relax anything, because the shared body would be the\ncurrent body verbatim.\n\nLeft for a maintainer to greenlight rather than done unattended, because\nit is revocation code and the judgement above reverses half of what this\nbead asked for. The OCSP half is mechanical and safe; the CRL half I\nwould decline.",
   "status": "open",
   "priority": 2,
   "issue_type": "task",
-  "created_by": "Mark Atwood",
   "created_at": "2026-06-15T16:26:44Z",
-  "updated_at": "2026-06-15T17:25:46Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T01:35:49.697790447Z",
   "dependencies": [
     {
+      "issue_id": "",
       "depends_on_id": "PKIX-rm8",
-      "dep_type": "parent_child",
-      "created_by": "Mark Atwood",
-      "created_at": "2026-06-15T09:26:44Z"
+      "type": "",
+      "created_at": "2026-06-15T09:26:44Z",
+      "created_by": "Mark Atwood"
     }
   ]
 }
