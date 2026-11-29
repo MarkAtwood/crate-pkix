@@ -337,11 +337,13 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         exactly this disagreement and answers it by telling CAs to fix
         the profile rather than by relaxing the check.
 
-        Reported upstream as C2SP/x509-limbo#692, which quotes #538's own
-        note about the ambiguity and the RFC 10007 text that settled it.
-        If limbo flips the expectation this entry goes away; if it keeps a
-        case documenting the pre-10007 reading, this stays and the
-        rationale above is the reason.
+        Reported upstream as C2SP/x509-limbo#692, where the answer was
+        "we should honor this, and not bother with a separate pre-10007
+        case". So this entry is expected to go away on a corpus bump
+        rather than to stand: when the testcase's expectation flips to
+        FAILURE, `pkix-path` agrees and the disagreement disappears.
+        Until then it stays classified here, because the gate records
+        what the pinned corpus says and not what upstream intends.
 
         THE TRADE IS DELIBERATE AND WORTH SEEING. The same change made
         `crl::issuer-missing-crlsign` -- a CA asserting `keyCertSign`
