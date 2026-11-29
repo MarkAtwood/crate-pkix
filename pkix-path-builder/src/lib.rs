@@ -61,6 +61,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use der::referenced::OwnedToRef as _;
 use der::Decode as _;
+use pkix_path::PathCertificate;
 use x509_cert::spki;
 use x509_cert::Certificate;
 
@@ -100,12 +101,21 @@ use x509_cert::Certificate;
 /// Note: `PartialEq`/`Eq` are not derived. `CertPool` is documented as an
 /// unordered bag, so a derived implementation (which compares the internal
 /// `Vec` in insertion order) would be semantically wrong.
-#[derive(Clone, Debug, Default)]
-pub struct CertPool {
-    certs: Vec<Certificate>,
+#[derive(Clone, Debug)]
+pub struct CertPool<C = Certificate> {
+    certs: Vec<C>,
 }
 
-impl CertPool {
+// Written out rather than derived: a derived `Default` would require
+// `C: Default`, and an empty pool needs no element to exist. `Certificate`
+// has no `Default` and should not grow one for this.
+impl<C> Default for CertPool<C> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<C> CertPool<C> {
     /// Create an empty pool.
     #[must_use]
     pub const fn new() -> Self {
@@ -113,7 +123,7 @@ impl CertPool {
     }
 
     /// Add a certificate to the pool.
-    pub fn add(&mut self, cert: Certificate) {
+    pub fn add(&mut self, cert: C) {
         self.certs.push(cert);
     }
 
@@ -132,42 +142,42 @@ impl CertPool {
     /// Iterate over the certificates in the pool.
     ///
     /// Equivalent to `(&pool).into_iter()`.
-    pub fn iter(&self) -> core::slice::Iter<'_, x509_cert::Certificate> {
+    pub fn iter(&self) -> core::slice::Iter<'_, C> {
         self.certs.iter()
     }
 
     /// Return the pool contents as a slice.
-    pub(crate) fn as_slice(&self) -> &[Certificate] {
+    pub(crate) fn as_slice(&self) -> &[C] {
         &self.certs
     }
 }
 
-impl FromIterator<Certificate> for CertPool {
-    fn from_iter<I: IntoIterator<Item = Certificate>>(iter: I) -> Self {
+impl<C> FromIterator<C> for CertPool<C> {
+    fn from_iter<I: IntoIterator<Item = C>>(iter: I) -> Self {
         Self {
             certs: iter.into_iter().collect(),
         }
     }
 }
 
-impl Extend<Certificate> for CertPool {
-    fn extend<I: IntoIterator<Item = Certificate>>(&mut self, iter: I) {
+impl<C> Extend<C> for CertPool<C> {
+    fn extend<I: IntoIterator<Item = C>>(&mut self, iter: I) {
         self.certs.extend(iter);
     }
 }
 
-impl<'a> IntoIterator for &'a CertPool {
-    type Item = &'a x509_cert::Certificate;
-    type IntoIter = core::slice::Iter<'a, x509_cert::Certificate>;
+impl<'a, C> IntoIterator for &'a CertPool<C> {
+    type Item = &'a C;
+    type IntoIter = core::slice::Iter<'a, C>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.certs.iter()
     }
 }
 
-impl IntoIterator for CertPool {
-    type Item = x509_cert::Certificate;
-    type IntoIter = alloc::vec::IntoIter<x509_cert::Certificate>;
+impl<C> IntoIterator for CertPool<C> {
+    type Item = C;
+    type IntoIter = alloc::vec::IntoIter<C>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.certs.into_iter()
@@ -417,9 +427,9 @@ fn cert_ski_key_id(cert: &Certificate) -> Option<Vec<u8>> {
 /// `authorityCertSerialNumber` fields. They are rare in practice and
 /// parsing `GeneralNames` for that signal is more work than the marginal
 /// disambiguation benefit justifies. Documented as a deferred enhancement.
-fn rank_candidates(
+fn rank_candidates<C: PathCertificate>(
     cur: &Certificate,
-    pool: &[Certificate],
+    pool: &[C],
     duplicate: &[bool],
     anchors: &[pkix_path::TrustAnchor],
     prefer_anchor_issued: bool,
@@ -427,7 +437,7 @@ fn rank_candidates(
     let cur_issuer = cur.tbs_certificate().issuer();
     let target_aki_kid = cert_aki_key_id(cur);
     let mut ranked: Vec<(u8, u8, usize)> = Vec::with_capacity(pool.len());
-    for (idx, candidate) in pool.iter().enumerate() {
+    for (idx, candidate) in pool.iter().map(PathCertificate::certificate).enumerate() {
         if duplicate[idx]
             || !pkix_path::names_match(candidate.tbs_certificate().subject(), cur_issuer)
         {
@@ -474,27 +484,31 @@ fn same_spki(a: &Certificate, b: &Certificate) -> bool {
 /// `O(n log n)`; only entries with identical signatures are compared in
 /// full. An attacker-supplied bag of many copies of one certificate thus
 /// costs neither quadratic deduplication nor repeated DFS work.
-fn mark_duplicates(pool: &[Certificate]) -> Vec<bool> {
+fn mark_duplicates<C: PathCertificate>(pool: &[C]) -> Vec<bool> {
     let mut order: Vec<usize> = (0..pool.len()).collect();
     // Stable sort: within a run of equal signatures, indices stay in pool
     // order, so the first occurrence is the one kept.
+    // Read through `PathCertificate` throughout: two elements holding the
+    // same certificate are the same candidate whichever container they
+    // arrived in, and the trait deliberately says nothing about equality.
+    let cert = |i: usize| pool[i].certificate();
     order.sort_by(|&a, &b| {
-        pool[a]
+        cert(a)
             .signature()
             .raw_bytes()
-            .cmp(pool[b].signature().raw_bytes())
+            .cmp(cert(b).signature().raw_bytes())
     });
     let mut duplicate = alloc::vec![false; pool.len()];
     let mut run_start = 0;
     for pos in 0..order.len() {
-        let sig = pool[order[pos]].signature().raw_bytes();
-        if pool[order[run_start]].signature().raw_bytes() != sig {
+        let sig = cert(order[pos]).signature().raw_bytes();
+        if cert(order[run_start]).signature().raw_bytes() != sig {
             run_start = pos;
         }
-        let cur = &pool[order[pos]];
+        let cur = cert(order[pos]);
         duplicate[order[pos]] = order[run_start..pos]
             .iter()
-            .any(|&earlier| !duplicate[earlier] && pool[earlier] == *cur);
+            .any(|&earlier| !duplicate[earlier] && cert(earlier) == cur);
     }
     duplicate
 }
@@ -670,9 +684,9 @@ impl Frame {
 /// this iterator when you need per-candidate diagnostics, want to limit
 /// the number of candidates tried, or are composing the retry loop with
 /// additional per-candidate policy (e.g., per-candidate revocation checks).
-pub struct PathCandidates<'a> {
-    target: Certificate,
-    pool: &'a [Certificate],
+pub struct PathCandidates<'a, C = Certificate> {
+    target: C,
+    pool: &'a [C],
     /// `duplicate[i]` is true when `pool[i]` equals an earlier pool entry.
     duplicate: Vec<bool>,
     anchors: &'a [pkix_path::TrustAnchor],
@@ -698,7 +712,7 @@ pub struct PathCandidates<'a> {
     done: bool,
 }
 
-impl<'a> PathCandidates<'a> {
+impl<'a, C: PathCertificate + Clone> PathCandidates<'a, C> {
     /// Construct a new path-candidate iterator.
     ///
     /// The `pool` and `anchors` references are borrowed for the lifetime
@@ -706,8 +720,8 @@ impl<'a> PathCandidates<'a> {
     /// `max_depth` and `dfs_budget` values are copied in). `verifier`
     /// enables per-link signature pruning.
     fn new(
-        target: &Certificate,
-        pool: &'a [Certificate],
+        target: &C,
+        pool: &'a [C],
         anchors: &'a [pkix_path::TrustAnchor],
         config: &PathBuilderConfig,
         verifier: Option<&'a dyn pkix_path::SignatureVerifier>,
@@ -730,12 +744,17 @@ impl<'a> PathCandidates<'a> {
         }
     }
 
-    fn cert(&self, node: NodeId) -> &Certificate {
+    /// The path element at `node`: the target at 0, then pool entries.
+    fn element(&self, node: NodeId) -> &C {
         if node == 0 {
             &self.target
         } else {
             &self.pool[node - 1]
         }
+    }
+
+    fn cert(&self, node: NodeId) -> &Certificate {
+        self.element(node).certificate()
     }
 
     /// Spend one unit of budget; `false` when the budget is exhausted.
@@ -772,8 +791,16 @@ impl<'a> PathCandidates<'a> {
         let Some(verifier) = self.verifier else {
             return true;
         };
+        // When the element kept its own DER the signed bytes are a
+        // subslice of it, so there is nothing to cache and nothing that
+        // can be rebuilt wrongly. The cache exists for elements that did
+        // not: see `pkix_path::tbs_der_slice` for what re-encoding
+        // assumes.
         if self.tbs[child].is_none() {
-            let der = pkix_path::tbs_certificate_der(self.cert(child)).ok();
+            let der = match self.element(child).signed_tbs() {
+                Some(bytes) => Some(bytes.to_vec()),
+                None => pkix_path::tbs_certificate_der(self.cert(child)).ok(),
+            };
             self.tbs[child] = Some(der);
         }
         let Some(Some(tbs)) = &self.tbs[child] else {
@@ -819,23 +846,23 @@ impl<'a> PathCandidates<'a> {
         if let Some(&ok) = self.link_ok.get(&(child, idx)) {
             return ok;
         }
-        let pool = self.pool;
-        let ok = cert_is_ca(&pool[idx])
-            && self.signed_by(child, pool[idx].tbs_certificate().subject_public_key_info());
+        let issuer = self.pool[idx].certificate();
+        let ok = cert_is_ca(issuer)
+            && self.signed_by(child, issuer.tbs_certificate().subject_public_key_info());
         self.link_ok.insert((child, idx), ok);
         ok
     }
 
-    fn current_chain(&self) -> Vec<Certificate> {
+    fn current_chain(&self) -> Vec<C> {
         self.frames
             .iter()
-            .map(|f| self.cert(f.node).clone())
+            .map(|f| self.element(f.node).clone())
             .collect()
     }
 }
 
-impl Iterator for PathCandidates<'_> {
-    type Item = Result<Vec<Certificate>>;
+impl<C: PathCertificate + Clone> Iterator for PathCandidates<'_, C> {
+    type Item = Result<Vec<C>>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
@@ -905,7 +932,7 @@ impl Iterator for PathCandidates<'_> {
             }
 
             // SPKI cycle guard (cheap; before any signature work).
-            let candidate = &self.pool[idx];
+            let candidate = self.pool[idx].certificate();
             let in_path = self
                 .frames
                 .iter()
@@ -940,11 +967,11 @@ impl Iterator for PathCandidates<'_> {
 ///
 /// See [`PathCandidates`] for usage and semantics.
 #[must_use]
-pub fn build_path_candidates<'a>(
-    target: &Certificate,
-    pool: &'a CertPool,
+pub fn build_path_candidates<'a, C: PathCertificate + Clone>(
+    target: &C,
+    pool: &'a CertPool<C>,
     anchors: &'a [pkix_path::TrustAnchor],
-) -> PathCandidates<'a> {
+) -> PathCandidates<'a, C> {
     PathCandidates::new(
         target,
         pool.as_slice(),
@@ -960,12 +987,12 @@ pub fn build_path_candidates<'a>(
 /// See [`PathCandidates`] for usage and semantics, and
 /// [`PathBuilderConfig`] for the individual knobs.
 #[must_use]
-pub fn build_path_candidates_with_config<'a>(
-    target: &Certificate,
-    pool: &'a CertPool,
+pub fn build_path_candidates_with_config<'a, C: PathCertificate + Clone>(
+    target: &C,
+    pool: &'a CertPool<C>,
     anchors: &'a [pkix_path::TrustAnchor],
     config: &PathBuilderConfig,
-) -> PathCandidates<'a> {
+) -> PathCandidates<'a, C> {
     PathCandidates::new(target, pool.as_slice(), anchors, config, None)
 }
 
@@ -1079,11 +1106,11 @@ pub fn build_path_candidates_with_config<'a>(
 /// first (use [`build_first_valid_path`] for untrusted pools). The search
 /// budget enforces a hard cap on search work to prevent denial-of-service
 /// via oversized or crafted pools.
-pub fn build_path(
-    target: &Certificate,
-    pool: &CertPool,
+pub fn build_path<C: PathCertificate + Clone>(
+    target: &C,
+    pool: &CertPool<C>,
     anchors: &[pkix_path::TrustAnchor],
-) -> Result<Vec<Certificate>> {
+) -> Result<Vec<C>> {
     build_path_with_config(target, pool, anchors, &PathBuilderConfig::new())
 }
 
@@ -1096,12 +1123,12 @@ pub fn build_path(
 /// # Errors
 ///
 /// Same as [`build_path`].
-pub fn build_path_with_config(
-    target: &Certificate,
-    pool: &CertPool,
+pub fn build_path_with_config<C: PathCertificate + Clone>(
+    target: &C,
+    pool: &CertPool<C>,
     anchors: &[pkix_path::TrustAnchor],
     config: &PathBuilderConfig,
-) -> Result<Vec<Certificate>> {
+) -> Result<Vec<C>> {
     let pool_slice = pool.as_slice();
 
     // First pass at the configured max_depth.
@@ -1196,15 +1223,16 @@ pub fn build_path_with_config(
 /// | [`build_path`]               | No        | First DFS topological candidate (one-shot)   |
 /// | [`build_path_candidates`]    | No        | Iterator of topological candidates           |
 /// | [`build_first_valid_path`]   | Yes       | First candidate that passes `validate_path`  |
-pub fn build_first_valid_path<V>(
-    target: &Certificate,
-    pool: &CertPool,
+pub fn build_first_valid_path<V, C>(
+    target: &C,
+    pool: &CertPool<C>,
     anchors: &[pkix_path::TrustAnchor],
     policy: &pkix_path::ValidationPolicy,
     verifier: &V,
-) -> Result<Vec<Certificate>>
+) -> Result<Vec<C>>
 where
     V: pkix_path::SignatureVerifier,
+    C: PathCertificate + Clone,
 {
     build_first_valid_path_with_config(
         target,
@@ -1227,16 +1255,17 @@ where
 /// # Errors
 ///
 /// Same as [`build_first_valid_path`].
-pub fn build_first_valid_path_with_config<V>(
-    target: &Certificate,
-    pool: &CertPool,
+pub fn build_first_valid_path_with_config<V, C>(
+    target: &C,
+    pool: &CertPool<C>,
     anchors: &[pkix_path::TrustAnchor],
     policy: &pkix_path::ValidationPolicy,
     verifier: &V,
     config: &PathBuilderConfig,
-) -> Result<Vec<Certificate>>
+) -> Result<Vec<C>>
 where
     V: pkix_path::SignatureVerifier,
+    C: PathCertificate + Clone,
 {
     let mut iter = PathCandidates::new(target, pool.as_slice(), anchors, config, Some(verifier));
     let mut tried: usize = 0;

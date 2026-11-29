@@ -28,6 +28,7 @@
 use der::asn1::{AnyRef, ObjectIdentifier};
 use der::{Decode, Reader, SliceReader, Tag, TagNumber, Tagged as _};
 use pkix_aia::AiaError;
+use pkix_path::DecodeCertificate;
 use x509_cert::Certificate;
 
 /// `id-signedData` — RFC 5652 §5.1.
@@ -43,11 +44,11 @@ const OID_SIGNED_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.
 ///
 /// A body longer than `max_bytes` is refused before parsing, with
 /// `AiaError::ResponseTooLarge`.
-pub(crate) fn parse_ca_issuers_response(
+pub(crate) fn parse_ca_issuers_response<C: DecodeCertificate>(
     bytes: &[u8],
     max_certs: usize,
     max_bytes: usize,
-) -> Result<Vec<Certificate>, AiaError> {
+) -> Result<Vec<C>, AiaError> {
     // Before any parsing. The DER parser is bounded by its own length
     // encoding, but it still allocates in proportion to claimed lengths
     // and walks the whole structure, so handing it an arbitrarily large
@@ -58,8 +59,14 @@ pub(crate) fn parse_ca_issuers_response(
             actual: bytes.len(),
         });
     }
+    // A bare certificate: the response body is the certificate's own DER,
+    // so an element type that retains it has it here.
     let single_err = match Certificate::from_der(bytes) {
-        Ok(cert) => return Ok(vec![cert]),
+        Ok(_) => {
+            return C::decode_certificate(bytes.to_vec())
+                .map(|c| vec![c])
+                .map_err(|e| AiaError::MalformedCertificate(e.to_string()))
+        }
         Err(e) => e,
     };
     match certs_only_cms(bytes, max_certs) {
@@ -74,7 +81,10 @@ pub(crate) fn parse_ca_issuers_response(
 }
 
 /// `Ok(None)` when `bytes` is not a `SignedData` `ContentInfo`.
-fn certs_only_cms(bytes: &[u8], max_certs: usize) -> der::Result<Option<Vec<Certificate>>> {
+fn certs_only_cms<C: DecodeCertificate>(
+    bytes: &[u8],
+    max_certs: usize,
+) -> der::Result<Option<Vec<C>>> {
     let Ok(content_info) = AnyRef::from_der(bytes) else {
         return Ok(None);
     };
@@ -102,7 +112,7 @@ fn certs_only_cms(bytes: &[u8], max_certs: usize) -> der::Result<Option<Vec<Cert
     AnyRef::decode(&mut sd)?; // digestAlgorithms
     AnyRef::decode(&mut sd)?; // encapContentInfo
 
-    let mut certs = Vec::new();
+    let mut certs: Vec<C> = Vec::new();
     if sd.is_finished() {
         return Ok(Some(certs));
     }
@@ -114,7 +124,17 @@ fn certs_only_cms(bytes: &[u8], max_certs: usize) -> der::Result<Option<Vec<Cert
     let mut entries = SliceReader::new(set.value())?;
     while !entries.is_finished() && certs.len() < max_certs {
         if Tag::peek(&entries)? == Tag::Sequence {
-            certs.push(Certificate::decode(&mut entries)?);
+            // `tlv_bytes` is the certificate's own encoding, which is what
+            // an element type that retains its DER needs; decoding from a
+            // reader would consume the bytes without handing them over.
+            let der = entries.tlv_bytes()?;
+            match C::decode_certificate(der.to_vec()) {
+                Ok(c) => certs.push(c),
+                // Both element types reject exactly what
+                // `Certificate::from_der` rejects, so the bag holds
+                // something that is not a certificate.
+                Err(_) => return Err(Tag::Sequence.value_error().to_error()),
+            }
         } else {
             // extendedCertificate / v1 / v2 attribute certs / other.
             AnyRef::decode(&mut entries)?;
@@ -193,7 +213,7 @@ mod tests {
     #[test]
     fn single_der_certificate() {
         assert_eq!(
-            parse_ca_issuers_response(INT_DER, 4, usize::MAX)
+            parse_ca_issuers_response::<Certificate>(INT_DER, 4, usize::MAX)
                 .unwrap()
                 .len(),
             1
@@ -202,26 +222,28 @@ mod tests {
 
     #[test]
     fn certs_only_cms_yields_embedded_certificate() {
-        let certs = parse_ca_issuers_response(INT_P7C, 4, usize::MAX).unwrap();
+        let certs = parse_ca_issuers_response::<Certificate>(INT_P7C, 4, usize::MAX).unwrap();
         assert_eq!(certs, vec![Certificate::from_der(INT_DER).unwrap()]);
     }
 
     #[test]
     fn cert_cap_applies() {
-        assert!(parse_ca_issuers_response(INT_P7C, 0, usize::MAX)
-            .unwrap()
-            .is_empty());
+        assert!(
+            parse_ca_issuers_response::<Certificate>(INT_P7C, 0, usize::MAX)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn garbage_is_malformed() {
         assert!(matches!(
-            parse_ca_issuers_response(b"\x30\x03\x02\x01\x00", 4, usize::MAX),
+            parse_ca_issuers_response::<Certificate>(b"\x30\x03\x02\x01\x00", 4, usize::MAX),
             Err(AiaError::MalformedCertificate(_))
         ));
         let mut truncated = INT_P7C.to_vec();
         truncated.truncate(truncated.len() - 10);
-        assert!(parse_ca_issuers_response(&truncated, 4, usize::MAX).is_err());
+        assert!(parse_ca_issuers_response::<Certificate>(&truncated, 4, usize::MAX).is_err());
     }
 
     /// An oversize body is refused before the DER parser sees it.
@@ -235,7 +257,7 @@ mod tests {
         // the cap can be refusing it.
         let limit = INT_DER.len() - 1;
         assert_eq!(
-            parse_ca_issuers_response(INT_DER, 4, limit),
+            parse_ca_issuers_response::<Certificate>(INT_DER, 4, limit),
             Err(AiaError::ResponseTooLarge {
                 limit,
                 actual: INT_DER.len(),
@@ -246,7 +268,7 @@ mod tests {
         // Exactly at the limit is allowed: the check is `>`, not `>=`,
         // so a response of exactly the configured size still parses.
         assert_eq!(
-            parse_ca_issuers_response(INT_DER, 4, INT_DER.len())
+            parse_ca_issuers_response::<Certificate>(INT_DER, 4, INT_DER.len())
                 .expect("a body exactly at the cap is within it")
                 .len(),
             1

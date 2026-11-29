@@ -862,7 +862,9 @@ fn a_cert_pool_reports_what_it_holds() {
         pkits_cert("ValidCertificatePathTest1EE"),
     ];
 
-    let empty = CertPool::default();
+    // `CertPool::default()` on its own cannot say what it holds, since
+    // nothing is ever added to this one.
+    let empty: CertPool<Certificate> = CertPool::default();
     assert_eq!(empty.len(), 0);
     assert!(empty.is_empty(), "a pool with nothing in it is empty");
 

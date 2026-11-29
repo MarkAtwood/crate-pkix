@@ -33,8 +33,8 @@
 
 use pkix_dane::{DaneError, DnssecStatus, PresentedCert, TlsaRecord, TlsaResponse, TlsaUsage};
 use pkix_identity::ServerName;
+use pkix_path::{DecodeCertificate, PathCertificate};
 use pkix_path::{TrustAnchor, ValidatedPath};
-use x509_cert::Certificate;
 
 use crate::{Error, Result};
 use pkix_aia::AiaFetcher;
@@ -326,8 +326,8 @@ fn applicability(response: Option<&TlsaResponse>, policy: DaneFailurePolicy) -> 
 /// [`Error::Path`] by the underlying validation, as it is for
 /// [`crate::verify_tls_server`].
 #[allow(clippy::too_many_arguments)]
-pub fn verify_tls_server_dane<V, P, R, A>(
-    chain: &[Certificate],
+pub fn verify_tls_server_dane<V, P, R, A, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     name: &ServerName<'_>,
     profile: &P,
@@ -342,6 +342,7 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     match applicability(dane.response, dane.policy) {
         DaneApplicability::Refuse(e) => return Err(Error::Dane(e)),
@@ -372,7 +373,7 @@ where
     let presented: Vec<PresentedCert<'_>> = dane
         .chain_der
         .iter()
-        .zip(chain.iter())
+        .zip(chain.iter().map(PathCertificate::certificate))
         .map(|(der, parsed)| PresentedCert::new(der, parsed))
         .collect();
     let Some(leaf) = presented.first() else {

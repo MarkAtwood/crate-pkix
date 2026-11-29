@@ -60,7 +60,7 @@ use crate::Error;
 use pkix_dane::smtp::{verify_smtp_name, SmtpNameCheck, SmtpNameError};
 use pkix_dane::smtp_lookup::DeliveryTarget;
 use pkix_dane::{DaneError, PresentedCert, TlsaRecord, TlsaUsage};
-use pkix_path::{SignatureVerifier, ValidatedPath};
+use pkix_path::{DecodeCertificate, PathCertificate, SignatureVerifier, ValidatedPath};
 
 use pkix_aia::AiaFetcher;
 use pkix_profiles::Profile;
@@ -192,14 +192,14 @@ pub enum SmtpDaneFailure {
 /// one — reaching here with an undecodable extension means the chain
 /// validated and this is reading it a second time, so the conservative
 /// answer is the only safe one.
-fn path_constrains_dns_names(chain: &[Certificate]) -> bool {
+fn path_constrains_dns_names<C: PathCertificate>(chain: &[C]) -> bool {
     use der::Decode as _;
     use x509_cert::ext::pkix::name::GeneralName;
 
     const ID_CE_NAME_CONSTRAINTS: der::asn1::ObjectIdentifier =
         der::asn1::ObjectIdentifier::new_unwrap("2.5.29.30");
 
-    chain.iter().any(|cert| {
+    chain.iter().map(PathCertificate::certificate).any(|cert| {
         cert.tbs_certificate()
             .extensions()
             .into_iter()
@@ -316,9 +316,9 @@ fn has_dns_id(cert: &Certificate) -> bool {
     clippy::too_many_arguments,
     reason = "mirrors verify_tls_server_dane's parameter list deliberately"
 )]
-pub fn verify_smtp_server_dane<V, P, R, A>(
+pub fn verify_smtp_server_dane<V, P, R, A, C>(
     target: &DeliveryTarget,
-    chain: &[Certificate],
+    chain: &[C],
     chain_der: &[&[u8]],
     profile: &P,
     now_unix: u64,
@@ -331,6 +331,7 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     if chain.is_empty() {
         return Err(Error::Dane(DaneError::ResolutionFailed(
@@ -352,6 +353,7 @@ where
 
     let presented: Vec<PresentedCert<'_>> = chain
         .iter()
+        .map(PathCertificate::certificate)
         .zip(chain_der.iter())
         .map(|(parsed, der)| PresentedCert::new(der, parsed))
         .collect();
@@ -417,7 +419,7 @@ where
             // `pkix-identity`: both are handed a certificate, and only this
             // function holds the path as well, which is what makes the
             // question answerable. PKIX-skxt.
-            if path_constrains_dns_names(chain) && !has_dns_id(&chain[0]) {
+            if path_constrains_dns_names(chain) && !has_dns_id(chain[0].certificate()) {
                 return Ok(SmtpDaneVerdict::Failed(
                     SmtpDaneFailure::ConstrainedPathWithoutDnsId,
                 ));
@@ -428,7 +430,7 @@ where
             let identities = target
                 .identities()
                 .expect("identities accompany records, and records are present here");
-            match verify_smtp_name(TlsaUsage::DaneTa, &chain[0], &identities) {
+            match verify_smtp_name(TlsaUsage::DaneTa, chain[0].certificate(), &identities) {
                 Ok(SmtpNameCheck::Matched(identity)) => Ok(SmtpDaneVerdict::Authenticated {
                     usage: TlsaUsage::DaneTa,
                     record,
@@ -675,7 +677,7 @@ mod constraint_gap_tests {
 
     #[test]
     fn an_empty_chain_does_not_constrain() {
-        assert!(!path_constrains_dns_names(&[]));
+        assert!(!path_constrains_dns_names::<Certificate>(&[]));
     }
 
     // A SAN that exists but carries no dNSName. RFC 7672 §3.2.3 turns on

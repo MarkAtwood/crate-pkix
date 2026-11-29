@@ -262,6 +262,8 @@ fn e2e_verifier_verify_batch_empty_input_returns_empty() {
         &NoAiaFetcher,
     );
 
-    let results = verifier.verify_batch(&[]);
+    // An empty slice literal cannot say what a path element is, so the
+    // element type is named.
+    let results = verifier.verify_batch::<Certificate>(&[]);
     assert!(results.is_empty());
 }

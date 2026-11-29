@@ -176,8 +176,9 @@ pub use pkix_ac::{
 pub use pkix_aia::{AiaError, AiaFetcher, NoAiaFetcher};
 pub use pkix_identity::{IdentityError, MailboxName, ServerName};
 pub use pkix_path::{
-    DefaultVerifier, Error as PathError, Profile, SignatureVerifier, TrustAnchor, ValidatedPath,
-    ValidationPolicy, VerificationError, VerificationErrorKind,
+    CertificateWithDer, DecodeCertificate, DefaultVerifier, Error as PathError, PathCertificate,
+    Profile, SignatureVerifier, TrustAnchor, ValidatedPath, ValidationPolicy, VerificationError,
+    VerificationErrorKind,
 };
 pub use pkix_path_builder::{CertPool, Error as PathBuildError};
 #[cfg(feature = "crl")]
@@ -717,14 +718,15 @@ pub type Result<T> = core::result::Result<T, Error>;
 ///
 /// Returns `Err(Error)` for any validation failure. See [`Error`] in `pkix_path`
 /// and `pkix_revocation` for the full list of failure conditions.
-pub fn verify_chain_default<R>(
-    chain: &[Certificate],
+pub fn verify_chain_default<R, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     policy: &ValidationPolicy,
     revocation: &R,
 ) -> crate::Result<ValidatedPath>
 where
     R: RevocationChecker,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     verify_chain(
         chain,
@@ -781,8 +783,8 @@ where
 /// `check_revocation_against_anchor`, or include the issuing CA certificate as
 /// the last element of `chain` so it is covered by `check_revocation` as a
 /// normal intermediate.
-pub fn verify_chain<V, R, A>(
-    chain: &[Certificate],
+pub fn verify_chain<V, R, A, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     policy: &ValidationPolicy,
     verifier: &V,
@@ -793,6 +795,7 @@ where
     V: SignatureVerifier,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     Verifier::new(anchors, verifier, revocation, policy, aia).verify_one(chain)
 }
@@ -991,7 +994,10 @@ where
     /// - The last cert in the validated chain (issued directly by the
     ///   trust anchor): checked via
     ///   [`RevocationChecker::check_revocation_against_anchor`].
-    pub fn verify_one(&self, chain: &[Certificate]) -> crate::Result<ValidatedPath> {
+    pub fn verify_one<C>(&self, chain: &[C]) -> crate::Result<ValidatedPath>
+    where
+        C: PathCertificate + DecodeCertificate + Clone,
+    {
         // Fast path: try the caller-supplied positional chain first. This
         // preserves the historical zero-overhead behaviour for callers who
         // supply a complete chain and lets cert-correctness failures
@@ -1021,9 +1027,9 @@ where
     /// Revocation-check every cert in `chain` against the next-up
     /// issuer (cert or anchor). Factored out of [`Self::verify_one`] so
     /// the fast and slow paths share one implementation.
-    fn run_revocation_checks(
+    fn run_revocation_checks<C: PathCertificate>(
         &self,
-        chain: &[Certificate],
+        chain: &[C],
         validated: &ValidatedPath,
     ) -> crate::Result<()> {
         // What to check comes from `sans_io::revocation_targets`, so the sync
@@ -1075,7 +1081,10 @@ where
     /// copies of a cap drifting would be a security regression rather than a
     /// maintenance annoyance. What remains here is the loop that performs the
     /// fetches.
-    fn build_with_aia(&self, supplied_chain: &[Certificate]) -> crate::Result<Vec<Certificate>> {
+    fn build_with_aia<C>(&self, supplied_chain: &[C]) -> crate::Result<Vec<C>>
+    where
+        C: PathCertificate + DecodeCertificate + Clone,
+    {
         self.chain_builder()
             .build_with(supplied_chain, |uris| self.aia.batch_fetch(uris))
     }
@@ -1107,7 +1116,10 @@ where
     /// revocation lookups, etc.) should layer that on top of
     /// `verify_one` or inside their [`SignatureVerifier`] /
     /// [`RevocationChecker`] implementations.
-    pub fn verify_batch(&self, chains: &[&[Certificate]]) -> Vec<crate::Result<ValidatedPath>> {
+    pub fn verify_batch<C>(&self, chains: &[&[C]]) -> Vec<crate::Result<ValidatedPath>>
+    where
+        C: PathCertificate + DecodeCertificate + Clone,
+    {
         chains.iter().map(|chain| self.verify_one(chain)).collect()
     }
 }
@@ -1158,8 +1170,8 @@ where
 ///   not contain an entry matching `name` (or the SAN extension was
 ///   missing/malformed).
 #[allow(clippy::too_many_arguments)]
-pub fn verify_tls_server<V, P, R, A>(
-    chain: &[Certificate],
+pub fn verify_tls_server<V, P, R, A, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     name: &ServerName<'_>,
     profile: &P,
@@ -1173,11 +1185,12 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
     debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-    pkix_identity::verify_dns_name(&chain[0], name)?;
+    pkix_identity::verify_dns_name(chain[0].certificate(), name)?;
     Ok(validated)
 }
 
@@ -1239,8 +1252,8 @@ where
 ///   the supplied `ServerName` (or the SAN extension was
 ///   missing/malformed).
 #[allow(clippy::too_many_arguments)]
-pub fn verify_tls_client_dns<V, P, R, A>(
-    chain: &[Certificate],
+pub fn verify_tls_client_dns<V, P, R, A, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     identity: Option<&ServerName<'_>>,
     profile: &P,
@@ -1254,12 +1267,13 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
     if let Some(name) = identity {
         debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-        pkix_identity::verify_dns_name(&chain[0], name)?;
+        pkix_identity::verify_dns_name(chain[0].certificate(), name)?;
     }
     Ok(validated)
 }
@@ -1312,8 +1326,8 @@ where
 ///   the supplied `MailboxName` (or the SAN extension was
 ///   missing/malformed).
 #[allow(clippy::too_many_arguments)]
-pub fn verify_tls_client_mailbox<V, P, R, A>(
-    chain: &[Certificate],
+pub fn verify_tls_client_mailbox<V, P, R, A, C>(
+    chain: &[C],
     anchors: &[TrustAnchor],
     identity: Option<&MailboxName<'_>>,
     profile: &P,
@@ -1327,12 +1341,13 @@ where
     P: Profile,
     R: RevocationChecker,
     A: AiaFetcher,
+    C: PathCertificate + DecodeCertificate + Clone,
 {
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
     if let Some(mailbox) = identity {
         debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-        pkix_identity::verify_mailbox(&chain[0], mailbox)?;
+        pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
     }
     Ok(validated)
 }
@@ -1412,7 +1427,7 @@ where
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
     debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-    pkix_identity::verify_mailbox(&chain[0], mailbox)?;
+    pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
     Ok(validated)
 }
 
@@ -1446,7 +1461,7 @@ where
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
     debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-    pkix_identity::verify_mailbox(&chain[0], mailbox)?;
+    pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
     Ok(validated)
 }
 
@@ -2291,13 +2306,13 @@ fn signed_by<V: SignatureVerifier>(
 /// issuer and no anchor whose name matches and whose key verifies it is
 /// an orphan. Certs unreachable from the leaf (e.g. unrelated certs in a
 /// CMS bag, or junk added by an earlier fetch) are never asked for URIs.
-fn orphans_on_paths<'p, V: SignatureVerifier>(
+fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
     leaf: &'p Certificate,
-    pool: &'p pkix_path_builder::CertPool,
+    pool: &'p pkix_path_builder::CertPool<C>,
     anchors: &[TrustAnchor],
     verifier: &V,
 ) -> Vec<&'p Certificate> {
-    let certs: Vec<&Certificate> = pool.iter().collect();
+    let certs: Vec<&Certificate> = pool.iter().map(PathCertificate::certificate).collect();
     let mut visited = vec![false; certs.len()];
     let mut queue: Vec<&Certificate> = vec![leaf];
     let mut orphans = Vec::new();

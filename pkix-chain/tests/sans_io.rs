@@ -303,7 +303,9 @@ fn an_empty_chain_is_rejected() {
     let config = AiaConfig::default();
     let b = builder(&anchors, &policy, &config);
 
-    let result = b.build_with(&[], |_| Vec::new());
+    // An empty slice literal cannot say what a path element is, so the
+    // element type is named.
+    let result = b.build_with::<_, Certificate>(&[], |_| Vec::new());
     assert!(
         matches!(result, Err(Error::PathBuild(_))),
         "an empty chain should be a path-build failure, got {result:?}"

@@ -29,6 +29,7 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use pkix_aia::AiaError;
+use pkix_path::{DecodeCertificate, PathCertificate};
 use pkix_path::{SignatureVerifier, TrustAnchor, ValidationPolicy};
 use pkix_path_builder::CertPool;
 use x509_cert::Certificate;
@@ -41,9 +42,9 @@ use pkix_path::ValidatedPath;
 /// Crate-private: the three cases exist to decide whether another AIA
 /// fetch could help, which is the reassembly loop's business and not a
 /// caller's.
-enum PoolVerdict {
+enum PoolVerdict<C> {
     /// A chain that validates against the anchors and policy.
-    Validated(Vec<Certificate>),
+    Validated(Vec<C>),
     /// Topologically complete candidates exist and none validates. The
     /// pool holds a certificate whose subject DN matches the issuer a
     /// child names but whose key did not sign it, so a fetch may still
@@ -64,9 +65,9 @@ enum PoolVerdict {
 
 /// What the reassembly loop should do next.
 #[derive(Debug)]
-pub enum BuildStep {
+pub enum BuildStep<C = Certificate> {
     /// A complete chain was built; stop.
-    Built(Vec<Certificate>),
+    Built(Vec<C>),
     /// Fetch these URIs, then call [`ChainBuilder::absorb`] with the results.
     Fetch(Vec<String>),
     /// Reassembly cannot continue.
@@ -74,8 +75,8 @@ pub enum BuildStep {
 }
 
 /// Mutable progress of one reassembly.
-pub struct ChainBuildState {
-    pool: CertPool,
+pub struct ChainBuildState<C = Certificate> {
+    pool: CertPool<C>,
     /// Every URI visited, so each is fetched at most once across the whole
     /// reassembly rather than once per iteration.
     tried_uris: HashSet<String>,
@@ -89,9 +90,9 @@ pub struct ChainBuildState {
     iteration: usize,
 }
 
-impl ChainBuildState {
+impl<C: Clone> ChainBuildState<C> {
     /// Seeds the state with the caller-supplied chain.
-    pub fn new(supplied_chain: &[Certificate], config: &AiaConfig) -> Self {
+    pub fn new(supplied_chain: &[C], config: &AiaConfig) -> Self {
         Self {
             pool: supplied_chain.iter().cloned().collect(),
             tried_uris: HashSet::new(),
@@ -127,7 +128,11 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
     /// Returns [`BuildStep::Fetch`] when the caller must perform I/O; the caller
     /// then hands the results to [`absorb`](Self::absorb) and calls this
     /// again.
-    pub fn next_step(&self, state: &mut ChainBuildState, leaf: &Certificate) -> BuildStep {
+    pub fn next_step<C: PathCertificate + Clone>(
+        &self,
+        state: &mut ChainBuildState<C>,
+        leaf: &C,
+    ) -> BuildStep<C> {
         // Past the depth cap: give the path builder one last attempt with the
         // fully-augmented pool before declaring depth exceeded. The final
         // iteration fetched certificates that the loop would otherwise never
@@ -164,7 +169,12 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
         // A caIssuers URI this crate declined for its scheme, kept so the
         // failure can name it instead of reporting a bare "no path found".
         let mut excluded_uri: Option<String> = None;
-        for cert in orphans_on_paths(leaf, &state.pool, self.anchors, self.sig_verifier) {
+        for cert in orphans_on_paths(
+            leaf.certificate(),
+            &state.pool,
+            self.anchors,
+            self.sig_verifier,
+        ) {
             if excluded_uri.is_none() {
                 excluded_uri = aia_extract::ca_issuers_unsupported_uris(cert).next();
             }
@@ -262,9 +272,9 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
     /// down path validation in production for a fault that degrades
     /// gracefully; a reachable panic inside certificate verification is a
     /// denial-of-service vector in its own right.
-    pub fn absorb(
+    pub fn absorb<C: PathCertificate + DecodeCertificate>(
         &self,
-        state: &mut ChainBuildState,
+        state: &mut ChainBuildState<C>,
         results: Vec<Result<Vec<u8>, AiaError>>,
         requested: usize,
     ) -> Option<Error> {
@@ -279,7 +289,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
         let mut added_any = false;
         for result in results.into_iter().take(requested) {
             let parsed = result.and_then(|bytes| {
-                aia_response::parse_ca_issuers_response(
+                aia_response::parse_ca_issuers_response::<C>(
                     &bytes,
                     self.config.max_certs_per_response,
                     self.config.max_response_bytes,
@@ -290,8 +300,18 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
                     for cert in certs {
                         // Only CA certificates can be issuers, and one
                         // already pooled adds nothing but search work.
-                        let is_ca = pkix_path::cert_is_ca(&cert).unwrap_or(false);
-                        if is_ca && !state.pool.iter().any(|c| *c == cert) {
+                        //
+                        // Compared as certificates rather than as pool
+                        // elements: two elements holding the same
+                        // certificate are the same candidate whatever
+                        // container they came in, and `PathCertificate`
+                        // deliberately says nothing about equality.
+                        let is_ca = pkix_path::cert_is_ca(cert.certificate()).unwrap_or(false);
+                        let known = state
+                            .pool
+                            .iter()
+                            .any(|c| c.certificate() == cert.certificate());
+                        if is_ca && !known {
                             state.pool.add(cert);
                             added_any = true;
                         }
@@ -321,7 +341,11 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
     }
 
     /// Asks the path builder what it can make of the current pool.
-    fn try_build(&self, leaf: &Certificate, pool: &CertPool) -> crate::Result<PoolVerdict> {
+    fn try_build<C: PathCertificate + Clone>(
+        &self,
+        leaf: &C,
+        pool: &CertPool<C>,
+    ) -> crate::Result<PoolVerdict<C>> {
         match pkix_path_builder::build_first_valid_path(
             leaf,
             pool,
@@ -403,20 +427,21 @@ pub enum RevocationTarget<'a> {
 /// represented in the return type without making every correct call handle an
 /// impossible case.
 #[must_use]
-pub fn revocation_targets<'a>(
-    chain: &'a [Certificate],
+pub fn revocation_targets<'a, C: PathCertificate>(
+    chain: &'a [C],
     anchors: &'a [TrustAnchor],
     validated: &ValidatedPath,
 ) -> Vec<RevocationTarget<'a>> {
     let anchor = &anchors[validated.anchor_index];
     chain
         .iter()
+        .map(PathCertificate::certificate)
         .enumerate()
         .map(|(i, cert)| {
             if i + 1 < chain.len() {
                 RevocationTarget::Issuer {
                     cert,
-                    issuer: &chain[i + 1],
+                    issuer: chain[i + 1].certificate(),
                 }
             } else {
                 RevocationTarget::Anchor { cert, anchor }
@@ -458,13 +483,10 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
     /// Whatever reassembly failed with: [`Error::AiaDepthExceeded`],
     /// [`Error::AiaFetchLimitExceeded`], [`Error::AiaDeadlineExceeded`],
     /// [`Error::Aia`] or [`Error::PathBuild`].
-    pub fn build_with<F>(
-        &self,
-        supplied_chain: &[Certificate],
-        mut fetch: F,
-    ) -> crate::Result<Vec<Certificate>>
+    pub fn build_with<F, C>(&self, supplied_chain: &[C], mut fetch: F) -> crate::Result<Vec<C>>
     where
         F: FnMut(&[&str]) -> Vec<Result<Vec<u8>, AiaError>>,
+        C: PathCertificate + DecodeCertificate + Clone,
     {
         let leaf = supplied_chain
             .first()
