@@ -3551,6 +3551,49 @@ fn the_corpus_root_is_present() {
     );
 }
 
+/// Every vendored store is in [`STORES`], and every entry is a real store.
+///
+/// Without this, adding a store is two steps -- commit the data, remember
+/// to list it here -- and forgetting the second leaves the new corpus
+/// silently unmeasured while every test still passes. That is the failure
+/// mode this whole file exists to prevent, so it should not be reachable
+/// through the file's own table.
+///
+/// A directory counts as a store when it holds a `gen.py`, which is the
+/// same definition the CI drift matrix uses. `tsvcommon.py` and the
+/// `README.md` are not directories and so do not appear.
+///
+/// Deliberately not a skip-when-absent test: unlike the data files, the
+/// generators are committed, so the directory listing is present wherever
+/// the workspace is. In a published crate the corpus root does not exist
+/// at all and `the_corpus_root_is_present` is the test that says so.
+#[test]
+fn every_vendored_store_is_listed_in_this_file() {
+    let root = corpus_root();
+    if !root.is_dir() {
+        eprintln!("skipping: no corpus at {}", root.display());
+        return;
+    }
+
+    let mut on_disk: Vec<String> = std::fs::read_dir(&root)
+        .unwrap_or_else(|e| panic!("{}: {e}", root.display()))
+        .filter_map(|entry| {
+            let path = entry.expect("a readable directory entry").path();
+            let name = path.file_name()?.to_str()?.to_string();
+            path.join("gen.py").is_file().then_some(name)
+        })
+        .collect();
+    on_disk.sort();
+
+    let mut listed: Vec<String> = STORES.iter().map(|(s, _)| (*s).to_string()).collect();
+    listed.sort();
+
+    assert_eq!(
+        on_disk, listed,
+        "the stores on disk and the stores measured here have diverged;          a store with a gen.py and no entry in STORES is vendored data that          nothing checks"
+    );
+}
+
 /// Each store holds the number of certificates it held when vendored.
 ///
 /// Would catch a half-failed refresh committed as if whole, and a store

@@ -90,10 +90,34 @@
 //!   decomposition (e.g. precomposed U+00E9 'é' vs decomposed U+0065 U+0301
 //!   'e'+ combining acute) compare unequal. `UniversalString` AVA values
 //!   are rejected by the `der` crate at parse time (tag 0x1C is not in
-//!   `der::Tag` in 0.7) and never reach the path validator. `TeletexString`
-//!   AVAs use raw DER byte comparison by policy — `pkix-path` deliberately
-//!   does not transcode T.61 to Unicode; see `any_to_str_bytes` rustdoc
-//!   for the rationale.
+//!   `der::Tag`, in 0.8 as in 0.7) and never reach the path validator.
+//!   `NumericString` AVAs go through the same ASCII pipeline: X.680 limits
+//!   the type to digits and space, and LDAP's `numericStringMatch`
+//!   (RFC 4517 §4.2.22) prescribes the same preparation. `TeletexString`
+//!   AVAs go through it only when every octet lies in the ISO 646
+//!   invariant set, where T.61 and ASCII cannot disagree; outside that —
+//!   a non-spacing diacritic at 0xC0–0xCF, or one of the twelve
+//!   nationally-variable positions — they fall back to raw DER byte
+//!   comparison, because `pkix-path` deliberately does not transcode T.61
+//!   to Unicode. See `teletex_is_iso646_invariant` for where the line sits
+//!   and why.
+//! - **`privateKeyUsagePeriod` (2.5.29.16)** — not processed. RFC 3280
+//!   deprecated it and RFC 5280 dropped it from the profile, so a CA
+//!   asserting a key-usage window narrower than the certificate's own
+//!   validity is saying something this crate does not enforce. It is
+//!   common in the wild rather than vestigial: 495 of the 609 ePassport
+//!   CSCA certificates vendored under `third_party/trust-stores/` carry
+//!   it, as do two Russian national roots that declare an eight-year key
+//!   window inside an eighteen-year certificate.
+//!
+//!   It is non-critical in every one of those, which is why none is
+//!   refused — a critical instance would hit the §6.1.4 rule and come
+//!   back as [`AnchorDefect::UnhandledCriticalExtension`], correctly but
+//!   to the surprise of anyone whose root suddenly stopped loading. The
+//!   corpus measuring the extension's presence is the early warning for
+//!   that. A fractional-seconds `GeneralizedTime` inside one is also
+//!   unreachable for the same reason; `tests/fractional_generalizedtime.rs`
+//!   pins both halves.
 //! - **Path building** — converting an unordered bag of certificates into a
 //!   validated chain is handled by `pkix-path-builder`. This crate validates
 //!   a caller-ordered `&[Certificate]` only.
