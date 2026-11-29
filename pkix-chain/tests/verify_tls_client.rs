@@ -13,32 +13,12 @@
 
 use pkix_chain::{
     verify_tls_client_dns, verify_tls_client_mailbox, DefaultVerifier, Error, IdentityError,
-    MailboxName, NoAiaFetcher, NoRevocation, ServerName, TrustAnchor,
+    MailboxName, NoAiaFetcher, NoRevocation, ServerName,
 };
 use pkix_profiles::{BasicTlsClientProfile, Rfc5280Profile};
-use x509_cert::der::Decode as _;
-use x509_cert::Certificate;
 
-/// A timestamp inside every fixture's validity window (2026-06-01 UTC).
-const NOW: u64 = 1_780_272_000;
-
-/// A timestamp before every fixture's validity window (1970-01-01 UTC).
-const BEFORE: u64 = 0;
-
-fn load_fixture(name: &str) -> Certificate {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name);
-    let der = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
-    Certificate::from_der(&der).unwrap_or_else(|e| panic!("parse {name}: {e}"))
-}
-
-fn anchors() -> [TrustAnchor; 1] {
-    [
-        TrustAnchor::from_cert(load_fixture("root.der"))
-            .expect("fixture CA is a usable trust anchor"),
-    ]
-}
+mod common;
+use common::{anchors, load_fixture, BEFORE, NOW};
 
 // ---------------------------------------------------------------------------
 // verify_tls_client_dns — identity Some(_)

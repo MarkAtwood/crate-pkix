@@ -17,30 +17,13 @@
 
 use pkix_chain::{
     verify_smime_recipient, verify_smime_signer, DefaultVerifier, Error, IdentityError,
-    MailboxName, NoAiaFetcher, NoRevocation, TrustAnchor,
+    MailboxName, NoAiaFetcher, NoRevocation,
 };
 use pkix_path::Error as PathError;
 use pkix_profiles::{BasicSmimeProfile, Rfc5280Profile};
-use x509_cert::der::Decode as _;
-use x509_cert::Certificate;
 
-/// A timestamp inside every fixture's validity window (2026-06-01 UTC).
-const NOW: u64 = 1_780_272_000;
-
-fn load_fixture(name: &str) -> Certificate {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name);
-    let der = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
-    Certificate::from_der(&der).unwrap_or_else(|e| panic!("parse {name}: {e}"))
-}
-
-fn anchors() -> [TrustAnchor; 1] {
-    [
-        TrustAnchor::from_cert(load_fixture("root.der"))
-            .expect("fixture CA is a usable trust anchor"),
-    ]
-}
+mod common;
+use common::{anchors, load_fixture, NOW};
 
 /// Expected outcome of running either wrapper on a corpus case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

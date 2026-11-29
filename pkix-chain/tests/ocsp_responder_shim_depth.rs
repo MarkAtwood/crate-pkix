@@ -36,7 +36,8 @@ use pkix_revocation::Error as RevocationError;
 use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
 
-const NOW: u64 = 1_780_272_000;
+mod common;
+use common::NOW;
 
 fn load(name: &str) -> Certificate {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

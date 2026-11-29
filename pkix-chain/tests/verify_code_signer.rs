@@ -9,19 +9,9 @@ use pkix_chain::{
     verify_code_signer, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor,
 };
 use pkix_profiles::{BasicCodeSigningProfile, Rfc5280Profile};
-use x509_cert::der::Decode as _;
-use x509_cert::Certificate;
 
-const NOW: u64 = 1_780_272_000;
-const BEFORE: u64 = 0;
-
-fn load_fixture(name: &str) -> Certificate {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name);
-    let der = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
-    Certificate::from_der(&der).unwrap_or_else(|e| panic!("parse {name}: {e}"))
-}
+mod common;
+use common::{load_fixture, BEFORE, NOW};
 
 // ---------------------------------------------------------------------------
 // Positive path

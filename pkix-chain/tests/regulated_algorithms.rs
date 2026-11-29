@@ -32,18 +32,9 @@ use pkix_chain::{
     verify_chain, Error, NoAiaFetcher, NoRevocation, PathBuildError, PathError, SignatureVerifier,
     TrustAnchor, ValidationPolicy, VerificationError, VerificationErrorKind,
 };
-use x509_cert::der::Decode as _;
-use x509_cert::Certificate;
 
-const NOW: u64 = 1_780_272_000;
-
-fn load_fixture(name: &str) -> Certificate {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name);
-    let der = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
-    Certificate::from_der(&der).unwrap_or_else(|e| panic!("parse {name}: {e}"))
-}
+mod common;
+use common::{load_fixture, NOW};
 
 /// Stands in for a build without a given backend, or a regulator that
 /// forbids it. Reports what such a verifier reports: not that the
