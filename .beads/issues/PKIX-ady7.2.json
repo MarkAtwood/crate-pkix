@@ -34,6 +34,14 @@
       "created_at": "2026-11-29T05:07:44.876337618Z",
       "created_by": "Mark Atwood",
       "metadata": "{}"
+    },
+    {
+      "issue_id": "PKIX-ady7.2",
+      "depends_on_id": "PKIX-ady7.3.5",
+      "type": "blocks",
+      "created_at": "2026-11-29T05:56:53.423420438Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
     }
   ]
 }

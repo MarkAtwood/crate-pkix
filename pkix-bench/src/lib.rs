@@ -159,13 +159,20 @@ pub mod pkix {
 
     use super::Chain;
     use der::Decode as _;
-    use pkix_path::{TrustAnchor, ValidationPolicy};
+    use pkix_path::{CertificateWithDer, TrustAnchor, ValidationPolicy};
     use x509_cert::Certificate;
 
-    /// The chain and anchor as `validate_path` wants them.
+    /// The chain and anchor as `validate_path` wants them, with each
+    /// certificate's own DER retained.
+    ///
+    /// `CertificateWithDer` rather than `Certificate`, because that is what
+    /// a caller who has the bytes should hand over: path validation then
+    /// takes the signed message as a subslice instead of rebuilding it with
+    /// an encoder. Every one of these chains came from DER, as every real
+    /// chain does.
     pub struct Prepared {
         /// Leaf first, then intermediates. The anchor is not in the chain.
-        pub chain: Vec<Certificate>,
+        pub chain: Vec<CertificateWithDer<&'static [u8]>>,
         /// Exactly one anchor, from the fixture's `anchor.der`.
         pub anchors: Vec<TrustAnchor>,
         /// Fixed at the corpus's `validation_time`.
@@ -182,9 +189,9 @@ pub mod pkix {
     #[must_use]
     pub fn prepare(c: &Chain) -> Prepared {
         let mut chain = Vec::with_capacity(c.len() - 1);
-        chain.push(parse(c.leaf));
+        chain.push(hold(c.leaf));
         for der in c.intermediates {
-            chain.push(parse(der));
+            chain.push(hold(der));
         }
         let anchor = TrustAnchor::from_cert(parse(c.anchor))
             .unwrap_or_else(|e| panic!("{}: anchor should meet the CA profile: {e:?}", c.name));
@@ -197,6 +204,26 @@ pub mod pkix {
 
     fn parse(der: &[u8]) -> Certificate {
         Certificate::from_der(der).expect("fixture should be a valid certificate")
+    }
+
+    fn hold(der: &'static [u8]) -> CertificateWithDer<&'static [u8]> {
+        CertificateWithDer::from_der(der).expect("fixture should be a valid certificate")
+    }
+
+    /// The same chain as bare `Certificate` values, for the comparison
+    /// against retaining the DER.
+    ///
+    /// Not what a caller should do, and here only so the cost of not doing
+    /// it can be measured: `validate_path` then has to rebuild each signed
+    /// message with an encoder.
+    #[must_use]
+    pub fn prepare_parsed_only(c: &Chain) -> Vec<Certificate> {
+        let mut chain = Vec::with_capacity(c.len() - 1);
+        chain.push(parse(c.leaf));
+        for der in c.intermediates {
+            chain.push(parse(der));
+        }
+        chain
     }
 
     /// Everything, from DER to verdict.
@@ -220,6 +247,21 @@ pub mod pkix {
     /// does.
     pub fn validate_only<V: pkix_path::SignatureVerifier>(c: &Chain, p: &Prepared, verifier: &V) {
         pkix_path::validate_path(&p.chain, &p.anchors, &p.policy, verifier)
+            .unwrap_or_else(|e| panic!("{} should validate: {e:?}", c.name));
+    }
+
+    /// Validation only, over a chain that did not keep its DER.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the chain does not validate.
+    pub fn validate_only_parsed<V: pkix_path::SignatureVerifier>(
+        c: &Chain,
+        chain: &[Certificate],
+        p: &Prepared,
+        verifier: &V,
+    ) {
+        pkix_path::validate_path(chain, &p.anchors, &p.policy, verifier)
             .unwrap_or_else(|e| panic!("{} should validate: {e:?}", c.name));
     }
 }

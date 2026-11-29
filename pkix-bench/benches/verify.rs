@@ -18,9 +18,10 @@
 //!
 //! Run with `cargo bench -p pkix-bench`.
 
-use criterion::{black_box, criterion_group, criterion_main, BatchSize, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
 use pkix_bench::{nocrypto, pkix, wp, CHAINS};
 use pkix_path::DefaultVerifier;
+use std::hint::black_box;
 use webpki::{anchor_from_trusted_cert, EndEntityCert, KeyUsage, ALL_VERIFICATION_ALGS};
 
 fn end_to_end(c: &mut Criterion) {
@@ -42,11 +43,16 @@ fn pre_parsed(c: &mut Criterion) {
         g.bench_function(format!("pkix-path/{}", chain.name), |b| {
             // `prepare` is outside the timed closure, so the chain and the
             // anchor are parsed once for the whole measurement.
-            b.iter_batched_ref(
-                || pkix::prepare(chain),
-                |p| pkix::validate_only(chain, p, &DefaultVerifier),
-                BatchSize::SmallInput,
-            );
+            //
+            // Plain `iter` rather than `iter_batched_ref`: batching
+            // allocates a whole batch of `Prepared` values before timing
+            // starts, which moves the allocator and the cache under the
+            // measurement and made this group disagree with `tbs-retention`
+            // by a factor of two on the same work. `validate_path` takes
+            // its inputs by shared reference and mutates nothing, so there
+            // is no reason to rebuild them per iteration.
+            let p = pkix::prepare(chain);
+            b.iter(|| pkix::validate_only(chain, &p, &DefaultVerifier));
         });
         g.bench_function(format!("webpki/{}", chain.name), |b| {
             let p = wp::prepare(chain);
@@ -101,11 +107,8 @@ fn no_crypto_pre_parsed(c: &mut Criterion) {
     let mut g = c.benchmark_group("no-crypto-pre-parsed");
     for chain in CHAINS {
         g.bench_function(format!("pkix-path/{}", chain.name), |b| {
-            b.iter_batched_ref(
-                || pkix::prepare(chain),
-                |p| pkix::validate_only(chain, p, &nocrypto::AcceptAny),
-                BatchSize::SmallInput,
-            );
+            let p = pkix::prepare(chain);
+            b.iter(|| pkix::validate_only(chain, &p, &nocrypto::AcceptAny));
         });
         g.bench_function(format!("webpki/{}", chain.name), |b| {
             let p = wp::prepare(chain);
@@ -133,6 +136,34 @@ fn no_crypto_pre_parsed(c: &mut Criterion) {
 /// own because if this is most of `no-crypto` then the gap is the
 /// certificate representation and not the validator, and the two have
 /// completely different remedies.
+/// Retaining each certificate's DER against rebuilding the signed message.
+///
+/// `validate_path` takes the signed bytes as a subslice when the path
+/// element carries them, and re-encodes the TBSCertificate when it does
+/// not. Re-encoding was 59% of path validation when this was measured, so
+/// the gap between these two rows is the single largest thing a caller can
+/// do about path validation cost -- and the re-encode is also the path that
+/// depends on x509-cert's encoder being byte-faithful for every field,
+/// which is an assumption rather than a fact.
+///
+/// Crypto is stubbed out on both rows: with a real verifier the difference
+/// disappears behind the arithmetic, which is exactly why it went unnoticed.
+fn tbs_retention(c: &mut Criterion) {
+    let mut g = c.benchmark_group("tbs-retention");
+    for chain in CHAINS {
+        g.bench_function(format!("retained/{}", chain.name), |b| {
+            let p = pkix::prepare(chain);
+            b.iter(|| pkix::validate_only(chain, &p, &nocrypto::AcceptAny));
+        });
+        g.bench_function(format!("re-encoded/{}", chain.name), |b| {
+            let p = pkix::prepare(chain);
+            let parsed = pkix::prepare_parsed_only(chain);
+            b.iter(|| pkix::validate_only_parsed(chain, &parsed, &p, &nocrypto::AcceptAny));
+        });
+    }
+    g.finish();
+}
+
 fn parse_only(c: &mut Criterion) {
     let mut g = c.benchmark_group("parse-only");
     for chain in CHAINS {
@@ -178,6 +209,7 @@ criterion_group!(
     pre_parsed,
     no_crypto,
     no_crypto_pre_parsed,
+    tbs_retention,
     parse_only,
     eku_cost
 );

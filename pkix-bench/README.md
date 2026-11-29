@@ -65,20 +65,21 @@ and assembly, never generated.
 Five real captured TLS chains from the `online::` suite of the vendored
 x509-limbo corpus, each a corpus `SUCCESS` case carrying its own
 `validation_time`, so no row is timing an early rejection and no row
-depends on when the benchmark ran. Criterion, 100 samples; the figures
-are the point estimate.
+depends on when the benchmark ran. Criterion, 100 samples; each figure is
+the lowest point estimate of two full runs, because the point estimates
+themselves move 5–16% between runs on a machine doing anything else.
 
 | chain | certs | SANs on leaf | verification path | `pkix-path` | `webpki` | ratio |
 |---|---:|---:|---|---:|---:|---:|
-| `rsa2048-d3` | 3 | 3 | RSA-2048, SHA-256 | 119.3 µs | 34.1 µs | 3.50× |
-| `rsa-mixed-d3` | 3 | 65 | RSA-2048 + RSA-4096, SHA-256/384 | 265.6 µs | 80.1 µs | 3.32× |
-| `rsa-d4` | 4 | 163 | RSA-4096 ×2 + RSA-2048 | 503.6 µs | 151.1 µs | 3.33× |
-| `p256-d2` | 2 | 5 | ECDSA P-256, SHA-256 | 149.4 µs | 46.7 µs | 3.20× |
-| `p256-p384-d3` | 3 | 5 | ECDSA P-256 + P-384 | 579.6 µs | 493.0 µs | 1.18× |
+| `rsa2048-d3` | 3 | 3 | RSA-2048, SHA-256 | 127.0 µs | 39.6 µs | 3.21× |
+| `rsa-mixed-d3` | 3 | 65 | RSA-2048 + RSA-4096, SHA-256/384 | 298.5 µs | 82.1 µs | 3.64× |
+| `rsa-d4` | 4 | 163 | RSA-4096 ×2 + RSA-2048 | 459.7 µs | 152.8 µs | 3.01× |
+| `p256-d2` | 2 | 5 | ECDSA P-256, SHA-256 | 140.0 µs | 46.7 µs | 2.99× |
+| `p256-p384-d3` | 3 | 5 | ECDSA P-256 + P-384 | 573.9 µs | 511.4 µs | 1.12× |
 
-**3.3× slower, not 2×** — except on the P-384 chain, where the two are
-within 18% of each other because `ring`'s P-384 is also slow. The ECDSA
-rows are the ones to read carefully: P-256 is a 3.2× gap and P-384 is
+**About 3× slower, not 2×** — except on the P-384 chain, where the two
+are within 12% of each other because `ring`'s P-384 is also slow. The
+ECDSA rows are the ones to read carefully: P-256 is a 3× gap and P-384 is
 almost none, from the same pair of libraries on adjacent curves. A single
 "how much slower" number does not survive contact with that.
 
@@ -87,17 +88,17 @@ almost none, from the same pair of libraries on adjacent curves. A single
 Signature verification is removed from both sides — `pkix-path` takes a
 `SignatureVerifier`, webpki takes `&dyn SignatureVerificationAlgorithm`,
 so both accept one that does nothing — and parsing is hoisted out as far
-as each API allows. What is left is parsing, and path validation:
-name chaining, validity, constraints, key usage and the policy tree.
+as each API allows. What is left is parsing, and path validation: name
+chaining, validity, constraints, key usage and the policy tree.
 
 | chain | path validation | | | certificate parsing | | signature arithmetic | | |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | | `pkix-path` | `webpki` | ratio | `pkix-path` | `webpki` | RustCrypto | `ring` | ratio |
-| `rsa2048-d3` | 7.28 µs | 0.66 µs | 11.1× | 12.7 µs | 0.56 µs | 98.6 µs | 32.8 µs | 3.01× |
-| `rsa-mixed-d3` | 6.93 µs | 0.61 µs | 11.4× | 11.3 µs | 0.60 µs | 247.0 µs | 78.8 µs | 3.13× |
-| `rsa-d4` | 11.73 µs | 1.37 µs | 8.6× | 18.2 µs | 0.66 µs | 472.5 µs | 149.1 µs | 3.17× |
-| `p256-d2` | 3.26 µs | 0.13 µs | 25.3× | 8.1 µs | 0.64 µs | 137.8 µs | 45.9 µs | 3.00× |
-| `p256-p384-d3` | 6.87 µs | 0.62 µs | 11.0× | 11.2 µs | 0.55 µs | 560.7 µs | 491.8 µs | 1.14× |
+| `rsa2048-d3` | 2.85 µs | 0.56 µs | 5.1× | 12.1 µs | 0.56 µs | 112 µs | 38.5 µs | 2.91× |
+| `rsa-mixed-d3` | 2.45 µs | 0.59 µs | 4.2× | 10.7 µs | 0.54 µs | 285 µs | 81.0 µs | 3.52× |
+| `rsa-d4` | 4.39 µs | 1.45 µs | 3.0× | 18.3 µs | 0.60 µs | 437 µs | 151 µs | 2.90× |
+| `p256-d2` | 1.16 µs | 0.13 µs | 9.2× | 7.8 µs | 0.63 µs | 131 µs | 45.9 µs | 2.85× |
+| `p256-p384-d3` | 2.35 µs | 0.62 µs | 3.8× | 10.5 µs | 0.54 µs | 561 µs | 510 µs | 1.10× |
 
 Three separate stories, and they have nothing to do with each other.
 
@@ -106,40 +107,69 @@ Rust against `ring`'s hand-written assembly. It is not a fact about
 either verifier, it is the price of the pure-Rust posture, and a caller
 who wants it back can supply their own `SignatureVerifier` — which is
 what that trait is for. It is also the whole of the end-to-end headline:
-signature arithmetic is 83–97% of every row above.
+signature arithmetic is 88–98% of every row above.
 
-**The parsing gap is 13–28× and is not about path validation at all.**
+**The parsing gap is 12–30× and is not about path validation at all.**
 `x509_cert::Certificate` is a fully owned tree — every string, name and
 extension allocated and copied out of the DER — while webpki holds
 `untrusted::Input` slices over the caller's bytes and decodes lazily.
 Those are different data structures serving different purposes, and
 `pkix-path` takes `x509_cert::Certificate` on purpose, so that the rest
-of the RustCrypto ecosystem composes with it.
+of the RustCrypto ecosystem composes with it. It is also the largest
+remaining item by absolute time, at 8–18 µs against path validation's
+1–4.
 
-**The path validation gap is 8.6× to 25×**, and that part belongs to this
-workspace. Of what remains, callgrind puts 59% in
-`encode_tbs_certificate`: re-serialising the TBSCertificate to recover
-the bytes that were signed, because `x509_cert::Certificate` does not
-retain the bytes it was decoded from. Three certificates, two structural
-passes each through a generic DER encoder. That is not reachable from
-inside `pkix-path` — see `PKIX-ady7.5`.
+**The path validation gap is 3.0× to 9.2×.** The worst ratio is now the
+*smallest* chain: webpki validates a two-certificate path in 127 ns, and
+below a couple of microseconds `pkix-path`'s fixed costs — input guards,
+policy graph setup — are most of what is left.
 
-The rest is name comparison: `names_match` 19%, `check_issuer_linkage`
-11%, `is_self_issued_cert` 4%, which between them normalise every
-distinguished name in the path under RFC 4518 before comparing it. webpki
-compares DN bytes.
+### Keeping the signed bytes instead of rebuilding them
 
-Note what is *not* in that list any more. The first measurement of this
-put the path validation gap at 15× to 28×, growing with chain depth
-— and the growth was not depth. It was the `subjectAltName` extension:
-one decode of the 163 `dNSName` entries on the microsoft.com leaf was 49%
-of `validate_path`, on a chain that read none of them, because it has no
-name constraints. `pkix-path` now decodes the extension only where
-something reads it, which took `rsa-d4` from 35.1 µs to 11.7 µs and
-`rsa-mixed-d3` from 14.7 µs to 6.9 µs. With that gone, four
-certificates cost 1.61× what three do against webpki's 2.07×: depth
-scaling is now the better of the two, and the apparent superlinearity was
-one unusually large certificate all along.
+`validate_path` takes the `TBSCertificate` as a subslice of the
+certificate's own DER when the path element carries it
+(`CertificateWithDer`), and re-encodes the parse when it does not
+(a bare `Certificate`). The `tbs-retention` group runs the same five
+chains both ways, crypto and parsing out of the way:
+
+| chain | re-encoded | retained | saving |
+|---|---:|---:|---:|
+| `rsa2048-d3` | 7.56 µs | 2.88 µs | 62% |
+| `rsa-mixed-d3` | 6.58 µs | 2.56 µs | 61% |
+| `rsa-d4` | 11.99 µs | 4.58 µs | 62% |
+| `p256-d2` | 2.96 µs | 1.18 µs | 60% |
+| `p256-p384-d3` | 6.49 µs | 2.51 µs | 61% |
+
+**61% of path validation, and it is the same 61% on every chain** — which
+is what re-serialising a whole TBSCertificate through a generic encoder
+looks like: proportional to the certificate, independent of its shape.
+
+The speed is the lesser reason. Re-encoding is correct only while the
+encoder is byte-faithful for every field of every certificate the decoder
+accepted, and that has already failed once: x509-cert rewrites a pre-2050
+`GeneralizedTime` as a `UTCTime` when it serializes, which is why
+`tbs_certificate_der` carries a hand-written encoder keeping each time as
+parsed. A `SET OF` the encoder sorts, a `DEFAULT` it omits or an integer
+it minimises differently would each produce a correct-looking certificate
+whose signature does not verify. Taking the bytes removes the whole
+class.
+
+### Measurement, and one way to get it wrong
+
+The `pre-parsed` and `no-crypto-pre-parsed` groups hoist setup out of the
+timed region with plain `b.iter`, deliberately, on both sides. Using
+criterion's `iter_batched_ref` on one side only — which is what these
+groups did at first — allocates a whole batch of inputs before timing
+starts, moves the allocator and the cache under the measurement, and read
+up to 1.8× high on whichever side used it. It also varied run to run, so
+it looked like noise rather than bias. Three repeated runs of the
+`tbs-retention` group agree to within 1.05–1.16×, and
+`no-crypto-pre-parsed` now agrees with `tbs-retention/retained` on
+identical work, which is the check that caught it.
+
+Instruction counts from `valgrind --tool=callgrind` on
+`target/release/profile-validate` are unaffected by any of this, and are
+what the attributions above rest on.
 
 ### What the comparison does and does not control for
 

@@ -29,12 +29,14 @@ certificates, which is a defensible allocation of effort for a TLS verifier and
 is why "complement" rather than "replacement" is the honest framing.
 
 webpki is also smaller and faster, which `pkix-bench` measures rather than
-estimates: **1.2–2.0× smaller** as a binary and **3.4× faster** end-to-end on
-RSA and P-256 chains, though within 14% on a P-384 chain. About 3× of the speed
-gap is RustCrypto's portable Rust against `ring`'s assembly — the price of the
-pure-Rust posture, and recoverable by supplying your own `SignatureVerifier`.
-The rest is path validation overhead that belongs to this workspace. See
-[`pkix-bench/README.md`](pkix-bench/README.md) for the method and the numbers.
+estimates: **1.2–2.0× smaller** as a binary and **about 3× faster** end-to-end
+on RSA and P-256 chains, though within 12% on a P-384 chain. Almost all of the
+speed gap is RustCrypto's portable Rust against `ring`'s assembly — signature
+arithmetic is 88–98% of every chain measured, it is the price of the pure-Rust
+posture, and it is recoverable by supplying your own `SignatureVerifier`. Of
+what remains, more is `x509-cert`'s owned certificate tree than is path
+validation. See [`pkix-bench/README.md`](pkix-bench/README.md) for the method
+and the numbers.
 
 ## Crate map
 

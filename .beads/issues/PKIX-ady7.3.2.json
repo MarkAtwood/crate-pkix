@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-ady7.3.2",
+  "title": "Extract BouncyCastle's PKITS expectations",
+  "description": "Source: bcgit/bc-java, the NIST CertPath test classes --\nNistCertPathTest and NistCertPathReviewerTest under the JCE provider\ntest tree, plus whatever NIST CertPath test data ships beside them.\nRead at a release tag.\n\nThis is the richest source: Java test methods named after PKITS tests\nwith explicit expected outcomes, one method per test. It is also the\none whose naming needs the most work -- expectations live in method\nnames like testValidSignaturesTest1 and in assertions inside them, so\nthe extractor has to read both the method name and what it asserts, not\njust enumerate methods.\n\nTwo classes, and they are not the same thing: the path *validator* and\nthe path *reviewer* are different APIs with different behaviour, and a\ntest present in one and absent from the other is a real distinction the\ntable should keep rather than merge.\n\nKnown rot: a third-party note from the BouncyCastle 1.46 era complained\nthat the path reviewer had \"many things missing or wrong\". That is\nfifteen years old and says nothing about current releases; do not carry\nit into the table as a finding. Record the release actually read.\n\nDone when: a machine-readable expectation set per class, the extractor\ncommitted, the count reconciled against the number of test methods in\neach class, and three hand-verified spot-checks recorded in the notes.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T05:56:43.701860296Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T05:56:43.701860296Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ady7.3.2",
+      "depends_on_id": "PKIX-ady7.3",
+      "type": "parent-child",
+      "created_at": "2026-11-29T05:56:43.854850782Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

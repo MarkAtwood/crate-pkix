@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-ady7.3.4",
+  "title": "Settle whether Apple's PKITS material carries any expectations",
+  "description": "Source: opensource.apple.com, Security (SecurityTests/PKITS.pdf) and\nHeimdal (lib/hx509/data/PKITS.pdf).\n\nExpected answer: no. What Apple shipped looks like NIST's own PKITS\nspecification document, not a harness, and a PDF of someone else's spec\nis not an expectation about anything. Check for a harness beside it --\nSecurityTests has other test material, and hx509 may have a PKITS\nrunner with its own expectations.\n\nThis is a bead so the answer is recorded rather than implied. A table\nthat lists Go, BouncyCastle and AOSP and silently omits Apple invites\nthe reader to wonder; one that says \"Apple ships the specification, not\na test suite, as of \u003ccommit\u003e\" has answered the question.\n\nDone when: the notes say what was found, at which source release, and\neither an expectation set exists or the bead records that none does and\nwhy. No extractor if there is nothing to extract.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T05:56:44.395443629Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T05:56:44.395443629Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ady7.3.4",
+      "depends_on_id": "PKIX-ady7.3",
+      "type": "parent-child",
+      "created_at": "2026-11-29T05:56:44.549925382Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

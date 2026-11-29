@@ -1,0 +1,54 @@
+{
+  "id": "PKIX-ady7.3.5",
+  "title": "Assemble the six-implementation PKITS table",
+  "description": "Join the harvested expectation sets with the measurements this\nworkspace already has, and write the artifact.\n\nAlready in hand, measured rather than harvested, from\npkix-difftest/baseline-pkits.json: this workspace's 247 verdicts,\nOpenSSL's and pyca/cryptography's. Three observed columns beside three\nexpectation columns, and the table must mark which is which -- an\nobservation and a project's claim about itself are not the same kind of\nfact and a reader who conflates them draws the wrong conclusion.\n\nKeyed on canonical PKITS test id, one row per test, 247 rows. Cell\nvocabulary and the declined-by-design rule are in the parent's\nacceptance criteria.\n\nWhat makes it worth publishing, and the thing to lead with: PKITS is\nthe only corpus that systematically exercises certificate policy\nprocessing, policy mapping, inhibitAnyPolicy and name constraints --\nthe machinery the browser-shaped verifiers declined. The table's\nsubject is therefore coverage, not correctness: who attempts these 247\nchains at all, and where the attempts disagree. Written the other way\nround it becomes a scoreboard, which PKIX-ady7 forbids and which would\nalso be dishonest, since declining policy trees is a defensible\nallocation of effort for a TLS verifier.\n\nAlso worth stating plainly where the reader can see it: PKITS is\nversion 1.0.1, posted 2026-04-14 minus fifteen years -- 2011-04-14 --\nand untouched since, and it was built by NIST with BAE Systems and the\nNSA. Every row is an opinion about a fifteen-year-old corpus, and the\ncorpus is a government artifact while every validator tested against it\nis not.\n\nBlocked on the four extraction beads. Blocks PKIX-ady7.2, which needs\nthis as its PKITS column.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T05:56:44.752551598Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T05:56:44.752551598Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ady7.3.5",
+      "depends_on_id": "PKIX-ady7.3",
+      "type": "parent-child",
+      "created_at": "2026-11-29T05:56:44.914800218Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    },
+    {
+      "issue_id": "PKIX-ady7.3.5",
+      "depends_on_id": "PKIX-ady7.3.1",
+      "type": "blocks",
+      "created_at": "2026-11-29T05:56:50.914004368Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    },
+    {
+      "issue_id": "PKIX-ady7.3.5",
+      "depends_on_id": "PKIX-ady7.3.2",
+      "type": "blocks",
+      "created_at": "2026-11-29T05:56:51.533504302Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    },
+    {
+      "issue_id": "PKIX-ady7.3.5",
+      "depends_on_id": "PKIX-ady7.3.3",
+      "type": "blocks",
+      "created_at": "2026-11-29T05:56:52.154544405Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    },
+    {
+      "issue_id": "PKIX-ady7.3.5",
+      "depends_on_id": "PKIX-ady7.3.4",
+      "type": "blocks",
+      "created_at": "2026-11-29T05:56:52.793068023Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
