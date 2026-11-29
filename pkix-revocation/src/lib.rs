@@ -421,8 +421,11 @@ pub enum Error {
     ///
     /// Returned when the certificate used to verify a CRL's signature has
     /// a `KeyUsage` extension present but the `cRLSign` bit (bit 6) is not
-    /// asserted. If the `KeyUsage` extension is absent entirely, this
-    /// error is **not** raised (no extension = no constraint).
+    /// asserted. An *absent* `KeyUsage` extension raises
+    /// [`CrlSignerKeyUsageMissing`][Self::CrlSignerKeyUsageMissing]
+    /// instead, which RFC 10007 introduced and which is a separate
+    /// variant because the remediation differs: set the bit, versus add
+    /// the extension.
     ///
     /// **Disambiguation:** [`pkix_path::Error::CrlSignMissing`] (same
     /// variant name, different crate) fires during *path validation* when
@@ -433,6 +436,42 @@ pub enum Error {
     ///
     /// [`pkix_path::Error::CrlSignMissing`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.CrlSignMissing
     CrlSignMissing,
+
+    /// The CRL issuer certificate is an X.509 v3 certificate carrying no
+    /// `KeyUsage` extension at all (RFC 5280 §6.3.3(f) as amended by
+    /// [RFC 10007][rfc10007] §4).
+    ///
+    /// RFC 5280 §4.2.1.3 has always required a CRL issuer's certificate
+    /// to assert `cRLSign`, but §6.3.3 step (f) only said to check the
+    /// bit "if a key usage extension is present" — so a CRL issuer with
+    /// no `KeyUsage` at all passed a conforming implementation of the
+    /// original algorithm. RFC 10007 closes that: step (f) now reads
+    /// "if the version of the CRL issuer's certificate is version 3
+    /// (v3), then verify that the key usage extension is present and
+    /// verify that the cRLSign bit is set."
+    ///
+    /// **v1 and v2 certificates are exempt**, and the exemption is in
+    /// the document rather than a concession here: those versions have
+    /// no extensions field, so there is nowhere for `KeyUsage` to live.
+    /// A v1 or v2 CRL issuer therefore does not raise this error.
+    ///
+    /// # When you will see this on a CRL that used to verify
+    ///
+    /// RFC 10007 §5 anticipates it: a CA that issued CRL-signer
+    /// certificates without `KeyUsage`, contrary to §4.2.1.3, will have
+    /// its CRLs rejected by an implementation that applies the amended
+    /// algorithm. The RFC's answer is that CAs should fix the profile
+    /// ("It is RECOMMENDED that CAs include the keyUsage extension in
+    /// certificates to be used for CRL verification"), and its fallback
+    /// is a naming change rather than a relaxation of the check.
+    ///
+    /// A caller who must accept such a CRL anyway can supply no issuer
+    /// certificate — [`CrlChecker::new`][crate::CrlChecker::new] runs no
+    /// step (f) at all — and perform its own §6.3.3(f) determination
+    /// using [`crl_signer`][crate::CrlChecker::crl_signer].
+    ///
+    /// [rfc10007]: https://www.rfc-editor.org/rfc/rfc10007#section-4
+    CrlSignerKeyUsageMissing,
 
     /// Path-level CRL signer discovery (RFC 5280 §6.3.3(f)) could not
     /// locate a certificate in the caller-supplied bundle that signed
@@ -656,6 +695,10 @@ impl core::fmt::Display for Error {
             Self::CrlSignMissing => {
                 f.write_str("CRL issuer KeyUsage does not include cRLSign (RFC 5280 §6.3.3(f))")
             }
+            Self::CrlSignerKeyUsageMissing => f.write_str(
+                "CRL issuer is a v3 certificate with no KeyUsage extension \
+                 (RFC 5280 §6.3.3(f) as amended by RFC 10007 §4)",
+            ),
             Self::CrlSignerNotFound => f.write_str(
                 "no certificate in the supplied bundle signed the CRL (path-level discovery)",
             ),
@@ -977,6 +1020,7 @@ mod display_tests {
             Error::IndirectCrlIssuerMissing,
             Error::IndirectCrlIssuerUnexpected,
             Error::CrlSignMissing,
+            Error::CrlSignerKeyUsageMissing,
             Error::CrlSignerNotFound,
             Error::CrlSignerNotTrusted,
             Error::DeltaCrlBaseMismatch,

@@ -33,6 +33,23 @@
 //! webpki-pedantic coverage as those subsystems land (PKIX-emf1 family
 //! and adjacent epics).
 //!
+//! ## One `has-crl` case will disagree deliberately when it is unfiltered
+//!
+//! `crl::issuer-no-keyusage-extension` expects SUCCESS and quotes the
+//! pre-RFC-10007 wording of RFC 5280 §6.3.3(f) in its own description:
+//! "If a key usage extension is present in the CRL issuer's certificate,
+//! verify that the cRLSign bit is set." RFC 10007 §4 (2026) replaced that
+//! sentence — a v3 CRL issuer must now carry the extension, not merely be
+//! consistent with it — and `pkix-revocation` implements the amended step
+//! (PKIX-4ech), returning `CrlSignerKeyUsageMissing`.
+//!
+//! So whoever lifts the `has-crl` filter should expect that one case to
+//! come back as a `pkix-path` FAILURE against a SUCCESS ground truth, and
+//! should classify it as a deliberate divergence rather than read it as a
+//! regression. `crl::issuer-missing-crlsign` (expects FAILURE) and
+//! `crl::issuer-valid-crlsign-and-keycertsign` (expects SUCCESS) should
+//! both agree.
+//!
 //! # `validation_time` handling
 //!
 //! Each testcase optionally carries an RFC 3339 `validation_time`. When

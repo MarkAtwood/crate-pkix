@@ -439,9 +439,9 @@ impl<V: SignatureVerifier> CrlChecker<V> {
         let signer = crate::signer_discovery::discover_crl_signer(bundle, &crl)
             .ok_or(Error::CrlSignerNotFound)?;
 
-        // RFC 5280 §6.3.3(f): the signer cert MUST assert cRLSign in
-        // KeyUsage when the extension is present. Reuse the same fail-open
-        // semantics as check_crl_sign (absent extension = no constraint).
+        // RFC 5280 §6.3.3(f) as amended by RFC 10007 §4: a v3 signer cert
+        // MUST carry KeyUsage and MUST assert cRLSign. No longer fail-open
+        // on an absent extension -- see check_crl_sign.
         check_crl_sign(signer)?;
 
         // Structural anchor-reachability check. See the "Limitations"
@@ -716,7 +716,8 @@ impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
             return Err(Error::CrlIssuerMismatch);
         }
 
-        // (3) RFC 5280 §6.3.3(f): the CRL signer must have cRLSign in KeyUsage when present.
+        // (3) RFC 5280 §6.3.3(f), amended by RFC 10007 §4: a v3 CRL signer must
+        //     carry KeyUsage and assert cRLSign.
         //     For indirect CRLs this check runs on the cRLIssuer cert, NOT the
         //     cert's own issuer (that's the whole point of separation of duty).
         if let Some(signer_cert) = signer_for_crlsign_check {
@@ -1423,17 +1424,63 @@ fn base_crl_number(crl: &CertificateList) -> Option<Result<u64, der::Error>> {
     Some(result)
 }
 
-/// Checks that the CRL issuer certificate has `cRLSign` set in its `KeyUsage`
-/// extension, or that `KeyUsage` is absent entirely (no constraint).
+/// Step (f) of the CRL validation algorithm: the CRL issuer's certificate
+/// must be certified for CRL signing.
 ///
-/// RFC 5280 §6.3.3(f): a CRL issuer that has a `KeyUsage` extension MUST assert
-/// the `cRLSign` bit. If `KeyUsage` is absent, there is no constraint.
+/// RFC 5280 §6.3.3(f), **as amended by [RFC 10007][rfc10007] §4**:
+///
+/// > (f) Obtain and validate the certification path for the issuer of the
+/// > complete CRL. The trust anchor for the certification path MUST be the
+/// > same as the trust anchor used to validate the target certificate. If
+/// > the version of the CRL issuer's certificate is version 3 (v3), then
+/// > verify that the key usage extension is present and verify that the
+/// > cRLSign bit is set.
+///
+/// # What RFC 10007 changed, and why this is not merely stricter
+///
+/// The original step (f) said to check the bit "if a key usage extension
+/// is present in the CRL issuer's certificate". RFC 5280 §4.2.1.3 had
+/// always *required* that extension on a CRL issuer, so the two sections
+/// disagreed: a CA could issue a CRL signer with no `KeyUsage`, in
+/// violation of §4.2.1.3, and a conforming implementation of §6.3.3 would
+/// accept its CRLs anyway. RFC 10007 §3 describes the consequence — an
+/// entity delegated to sign CRLs for one purpose can have its key treated
+/// as authorised for CRL signing generally, which matters most for
+/// indirect CRLs, where the signer is deliberately not the certificate's
+/// own issuer.
+///
+/// So this is not a local decision to be strict. It is the algorithm this
+/// crate implements, in its current form. There is no "RFC 5280 without
+/// RFC 10007" left to conform to.
+///
+/// # The v1/v2 exemption is normative, not a concession
+///
+/// RFC 10007 §4 scopes the presence requirement to v3 certificates and
+/// says why: v1 and v2 "do not have an extensions field where the key
+/// usage extension can be included". A v1 or v2 CRL issuer therefore
+/// passes this check with no `KeyUsage`, and that is the document's
+/// answer rather than ours. Such a certificate is vanishingly rare and
+/// deeply obsolete; the exemption exists so that an implementation does
+/// not reject it for lacking something it cannot carry.
+///
+/// # Divergence from x509-limbo
+///
+/// `crl::issuer-no-keyusage-extension` expects SUCCESS and quotes the
+/// pre-RFC-10007 wording of step (f) in its own description. This
+/// function returns [`Error::CrlSignerKeyUsageMissing`] for that case, so
+/// the disagreement is deliberate and classified in
+/// `pkix-difftest/disagreements.toml`.
 ///
 /// # Errors
 ///
 /// - `Err(CrlParseError)` — the `KeyUsage` extension value is structurally malformed.
-/// - `Err(CrlSignMissing)` — the extension is present but `cRLSign` bit is not set.
+/// - `Err(CrlSignMissing)` — the extension is present but the `cRLSign` bit is not set.
+/// - `Err(CrlSignerKeyUsageMissing)` — the certificate is v3 and has no
+///   `KeyUsage` extension at all.
+///
+/// [rfc10007]: https://www.rfc-editor.org/rfc/rfc10007#section-4
 fn check_crl_sign(cert: &Certificate) -> crate::Result<()> {
+    use x509_cert::certificate::Version;
     use x509_cert::ext::pkix::KeyUsage;
 
     let Some(ku_ext) = cert
@@ -1443,7 +1490,17 @@ fn check_crl_sign(cert: &Certificate) -> crate::Result<()> {
         .iter()
         .find(|e| e.extn_id == OID_KEY_USAGE_CRL)
     else {
-        return Ok(()); // KeyUsage absent (or no extensions) → no constraint
+        // RFC 10007 §4: the presence requirement applies to v3 only,
+        // because v1 and v2 have no extensions field to put KeyUsage in.
+        // Matching on the version rather than on "are there any
+        // extensions" is deliberate: a v3 certificate with an empty or
+        // absent extensions list is still v3, and still required to
+        // carry this one.
+        return if cert.tbs_certificate().version() == Version::V3 {
+            Err(Error::CrlSignerKeyUsageMissing)
+        } else {
+            Ok(())
+        };
     };
     let ku = KeyUsage::from_der(ku_ext.extn_value.as_bytes())
         .map_err(|e| Error::CrlParseError(crate::DerError::new(e)))?;

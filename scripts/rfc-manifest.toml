@@ -51,7 +51,9 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # 8399  Internationalization Updates to RFC 5280, obsoleted by 9549
 # 9598  the internationalized-email otherName; implemented
 # 9618  policy validation, already cited by pkix-path
-acknowledged_updates = ["8398", "8399", "9598", "9618"]
+# 10007 the cRLSign presence check in 6.3.3(f); implemented -- see
+#       [rfc10007] below
+acknowledged_updates = ["8398", "8399", "9598", "9618", "10007"]
 
 [rfc5280.tracked_updates]
 # Read, needs work here, and a bead says what.
@@ -59,7 +61,6 @@ acknowledged_updates = ["8398", "8399", "9598", "9618"]
 9549  = "PKIX-z1o9"   # ASCII and internationalized email name constraints alike
 9608  = "PKIX-gslw"   # noRevAvail, for certificates with no revocation info
 9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
-10007 = "PKIX-4ech"   # cRLSign on the CRL issuer, which 6.3 does not check
 
 [rfc6960]
 disposition = "normative"
@@ -141,6 +142,21 @@ to accept a certificate that carries none.
 # workspace recognises an SRV-ID well enough to count it as an RFC 9525
 # identifier and does no SRVName matching, which is the part RFC 4985
 # actually specifies. It becomes normative the day something matches one.
+# Amends one sentence of RFC 5280 section 6.3.3 step (f), which this
+# workspace implements in pkix-revocation. Normative rather than context
+# because the amended sentence is the code: there is no "RFC 5280
+# without RFC 10007" left to conform to.
+[rfc10007]
+disposition = "normative"
+title = "Clarification to Processing Key Usage Values During Certificate Revocation"
+why = """
+`pkix-revocation`'s `check_crl_sign`, which implements RFC 5280 section
+6.3.3 step (f). RFC 10007 requires a v3 CRL issuer's certificate to
+CARRY the KeyUsage extension rather than merely be consistent with it,
+and exempts v1 and v2 because they have no extensions field. Raised as
+`Error::CrlSignerKeyUsageMissing`. Implemented under PKIX-4ech.
+"""
+
 [rfc4985]
 disposition = "context"
 why = """

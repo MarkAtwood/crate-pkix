@@ -5,8 +5,13 @@ in the `cRLSign` KeyUsage bit.
 
 WHAT THE RULE IS
 ----------------
-RFC 5280 §6.3.3(f): a CRL issuer that has a KeyUsage extension MUST assert
-`cRLSign`. `check_crl_sign` enforces it, and it only ever runs on the
+RFC 5280 §6.3.3(f) as amended by RFC 10007 §4: if a CRL issuer's
+certificate is v3, the KeyUsage extension MUST be present and MUST assert
+`cRLSign`. The original step (f) only checked the bit "if a key usage
+extension is present", which contradicted §4.2.1.3's long-standing
+requirement that the extension be there; RFC 10007 resolves it in favour
+of §4.2.1.3. v1 and v2 certificates are exempt because they have no
+extensions field. `check_crl_sign` enforces it, and it only ever runs on the
 separate cRLIssuer certificate -- the direct case checks the certificate's
 own issuer, which is trusted to sign its own CRL, and the anchor case
 skips it because an anchor is trusted by construction. So the rule is
@@ -99,7 +104,8 @@ def main():
     )
 
     def crl_issuer_cert(serial, crl_sign):
-        return (
+        """A candidate cRLIssuer. `crl_sign=None` omits KeyUsage entirely."""
+        builder = (
             x509.CertificateBuilder()
             .subject_name(crl_issuer_name)
             .issuer_name(ca_name)
@@ -110,9 +116,10 @@ def main():
             .add_extension(
                 x509.BasicConstraints(ca=True, path_length=None), critical=True
             )
-            .add_extension(key_usage(crl_sign), critical=True)
-            .sign(ca_key, hashes.SHA256())
         )
+        if crl_sign is not None:
+            builder = builder.add_extension(key_usage(crl_sign), critical=True)
+        return builder.sign(ca_key, hashes.SHA256())
 
     leaf = (
         x509.CertificateBuilder()
@@ -170,6 +177,16 @@ def main():
     write(
         "crl-issuer-no-crlsign.der",
         crl_issuer_cert(0xB003, False).public_bytes(serialization.Encoding.DER),
+    )
+    # RFC 10007 §4: a v3 CRL issuer with no KeyUsage at all. The original
+    # RFC 5280 §6.3.3(f) accepted this -- it only checked the bit "if a key
+    # usage extension is present" -- while §4.2.1.3 had always required the
+    # extension. RFC 10007 resolves the disagreement in favour of §4.2.1.3.
+    # Same subject DN and public key as the other two, so the same CRL
+    # verifies under it and the missing extension is the only difference.
+    write(
+        "crl-issuer-no-keyusage.der",
+        crl_issuer_cert(0xB005, None).public_bytes(serialization.Encoding.DER),
     )
     write("indirect-crl.der", crl.public_bytes(serialization.Encoding.DER))
 
