@@ -390,6 +390,35 @@ pub enum AnchorDefect {
     /// An extension's DER could not be parsed, so what it requires
     /// cannot be known.
     MalformedExtension,
+    /// An extension holds a `BOOLEAN` that is valid BER and not valid
+    /// DER, so a strict parser cannot read it even though what it says is
+    /// not in doubt.
+    ///
+    /// X.690 §11.1 requires a DER `BOOLEAN` with the value TRUE to have
+    /// every bit of its content octet set, that is `0xFF`. BER permits any
+    /// non-zero octet, and RFC 5280 §4.1 requires certificates to be
+    /// DER-encoded, so `0x01` is a non-conforming encoding of TRUE.
+    ///
+    /// Reported instead of [`MalformedExtension`] because the two call for
+    /// different responses. A malformed extension is unreadable and might
+    /// say anything; this one is readable by every lenient parser in the
+    /// world and says `TRUE`. A caller seeing this knows the certificate
+    /// is salvageable by its issuer re-encoding it, and knows that peers
+    /// using OpenSSL or NSS accept it today -- neither of which
+    /// [`MalformedExtension`] conveys.
+    ///
+    /// The certificate is still refused. Reading a non-DER encoding
+    /// generously would mean deciding that `cA` is TRUE on the strength of
+    /// an encoding the profile forbids. Three real certificates in
+    /// `third_party/trust-stores/` encode `basicConstraints` `cA` this
+    /// way, out of 1,923 that encode the boolean at all: two eIDAS roots
+    /// and Ukraine's ePassport CSCA.
+    ///
+    /// Detected for `basicConstraints`, the only extension in this
+    /// profile carrying a `BOOLEAN` in its own value.
+    ///
+    /// [`MalformedExtension`]: AnchorDefect::MalformedExtension
+    NonDerBoolean,
     /// The same extension OID appears more than once. RFC 5280 §4.2:
     /// "A certificate MUST NOT include more than one instance of a
     /// particular extension."
@@ -687,6 +716,9 @@ impl core::fmt::Display for Error {
                         "an unhandled critical extension is present"
                     }
                     AnchorDefect::MalformedExtension => "an extension could not be parsed",
+                    AnchorDefect::NonDerBoolean => {
+                        "an extension holds a BER-encoded BOOLEAN, which DER forbids"
+                    }
                     AnchorDefect::DuplicateExtension => "the same extension appears more than once",
                     AnchorDefect::Expired => "the anchor has expired",
                     AnchorDefect::NotYetValid => "the anchor is not yet valid",
@@ -1049,6 +1081,12 @@ impl TrustAnchor {
     ///   certificate inside the path; the anchor is held to the same rule.
     /// * [`MalformedExtension`] -- an extension's DER could not be parsed,
     ///   so what it requires cannot be known.
+    /// * [`NonDerBoolean`] -- `basicConstraints` holds a `cA` `BOOLEAN`
+    ///   encoded as valid BER and invalid DER, `0x01` rather than the
+    ///   `0xFF` X.690 §11.1 requires for TRUE. Reported apart from
+    ///   `MalformedExtension` because the certificate is readable by
+    ///   lenient parsers and says `TRUE`; it is refused anyway, since
+    ///   honouring it would mean trusting an encoding the profile forbids.
     /// * [`DuplicateExtension`] -- the same extension OID appears more than
     ///   once, which §4.2 forbids. Reported in preference to the others,
     ///   because every check above finds an extension by OID and reads the
@@ -1088,6 +1126,7 @@ impl TrustAnchor {
     /// [`KeyCertSignMissing`]: AnchorDefect::KeyCertSignMissing
     /// [`UnhandledCriticalExtension`]: AnchorDefect::UnhandledCriticalExtension
     /// [`MalformedExtension`]: AnchorDefect::MalformedExtension
+    /// [`NonDerBoolean`]: AnchorDefect::NonDerBoolean
     /// [`DuplicateExtension`]: AnchorDefect::DuplicateExtension
     /// [`Expired`]: AnchorDefect::Expired
     /// [`NotYetValid`]: AnchorDefect::NotYetValid
@@ -1202,6 +1241,12 @@ fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
         return reject(AnchorDefect::BasicConstraintsNotCritical);
     }
     let Ok(bc) = BasicConstraints::from_der(bc_ext.extn_value.as_bytes()) else {
+        // Separate the one non-conforming encoding that occurs in practice
+        // from genuine malformation: they call for different responses
+        // from a caller. See `AnchorDefect::NonDerBoolean`.
+        if has_non_der_boolean(bc_ext.extn_value.as_bytes()) {
+            return reject(AnchorDefect::NonDerBoolean);
+        }
         return reject(AnchorDefect::MalformedExtension);
     };
     if !bc.ca {
@@ -2274,6 +2319,37 @@ fn check_duplicate_extensions(cert: &Certificate, index: usize) -> Result<()> {
         return Err(Error::MalformedCertificate { index });
     }
     Ok(())
+}
+
+/// Whether `basicConstraints`' leading `cA` `BOOLEAN` is encoded as valid
+/// BER but invalid DER.
+///
+/// `BasicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE,
+/// pathLenConstraint INTEGER (0..MAX) OPTIONAL }`, so the `BOOLEAN` is the
+/// first member when present. Only that position is examined: this is a
+/// diagnostic refinement on a certificate being refused either way, not a
+/// parser, and walking arbitrary DER to find every `BOOLEAN` would be more
+/// machinery than the distinction is worth.
+///
+/// Returns `false` for anything it cannot confidently read, including a
+/// truncated value or a `BOOLEAN` of the wrong length, so the caller falls
+/// through to [`AnchorDefect::MalformedExtension`]. A wrong answer here
+/// would relabel a genuinely malformed extension as a merely
+/// non-canonical one, which is the error that matters.
+fn has_non_der_boolean(value: &[u8]) -> bool {
+    // SEQUENCE header: tag 0x30, then a single-octet short-form length.
+    // Every conforming `BasicConstraints` is a handful of bytes, so a
+    // long-form length is itself a sign of something this need not read.
+    let [0x30, seq_len, rest @ ..] = value else {
+        return false;
+    };
+    if usize::from(*seq_len) != rest.len() {
+        return false;
+    }
+    // BOOLEAN header: tag 0x01, length 1, then the content octet. DER
+    // permits only 0x00 and 0xFF there; BER permits any non-zero value
+    // for TRUE.
+    matches!(rest, [0x01, 0x01, b, ..] if *b != 0x00 && *b != 0xFF)
 }
 
 /// Whether any extension OID appears more than once.

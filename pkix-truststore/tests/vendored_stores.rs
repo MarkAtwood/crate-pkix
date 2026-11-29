@@ -529,11 +529,7 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "85f927bc07ab62ca",
         AnchorDefect::BasicConstraintsMissing,
     ),
-    (
-        "eu-eidas",
-        "005eaf9362f62548",
-        AnchorDefect::MalformedExtension,
-    ),
+    ("eu-eidas", "005eaf9362f62548", AnchorDefect::NonDerBoolean),
     (
         "eu-eidas",
         "007e452fd5cf8389",
@@ -660,11 +656,7 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "6b4bab47330a3d39",
         AnchorDefect::BasicConstraintsMissing,
     ),
-    (
-        "eu-eidas",
-        "6e5693f5541c8acb",
-        AnchorDefect::MalformedExtension,
-    ),
+    ("eu-eidas", "6e5693f5541c8acb", AnchorDefect::NonDerBoolean),
     (
         "eu-eidas",
         "70b4cf67637a00bf",
@@ -1377,11 +1369,7 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
     ("icao-csca", "09adcae2dafa5ba3", AnchorDefect::NotCa),
     ("icao-csca", "5e9780fa27d4a9ee", AnchorDefect::NotCa),
     ("icao-csca", "5f4f7ad181659b45", AnchorDefect::NotCa),
-    (
-        "icao-csca",
-        "6a1f5136b12017c1",
-        AnchorDefect::MalformedExtension,
-    ),
+    ("icao-csca", "6a1f5136b12017c1", AnchorDefect::NonDerBoolean),
     (
         "icao-csca",
         "7f8123fe653dea03",
