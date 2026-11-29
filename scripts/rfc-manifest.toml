@@ -46,16 +46,17 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # Every update to RFC 5280, read and dispositioned. An update in
 # neither list is reported.
 #
-# 8398  the internationalized-email otherName, obsoleted by 9598 below
+# 8398  the internationalized-email otherName, obsoleted by 9598, which
+#       this workspace now implements -- see [rfc9598] below
 # 8399  Internationalization Updates to RFC 5280, obsoleted by 9549
+# 9598  the internationalized-email otherName; implemented
 # 9618  policy validation, already cited by pkix-path
-acknowledged_updates = ["8398", "8399", "9618"]
+acknowledged_updates = ["8398", "8399", "9598", "9618"]
 
 [rfc5280.tracked_updates]
 # Read, needs work here, and a bead says what.
 6818  = "PKIX-k1so"   # explicitText encoding, IDN label conversion, self-signed
 9549  = "PKIX-z1o9"   # ASCII and internationalized email name constraints alike
-9598  = "PKIX-vmur"   # the new otherName form; obsoletes 8398
 9608  = "PKIX-gslw"   # noRevAvail, for certificates with no revocation info
 9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
 10007 = "PKIX-4ech"   # cRLSign on the CRL issuer, which 6.3 does not check
@@ -96,37 +97,79 @@ why = """
 `pkix-ct`'s v2 support, alongside v1.
 """
 
-[rfc6125]
-disposition = "normative"
-title = "Representation and Verification of Domain-Based Application Service Identity"
-why = """
-`pkix-identity` and `pkix-lint`'s rfc6125 module. Obsoleted by RFC 9525, which `pkix-path` already cites for the wildcard rules -- the module and lint id still carry the old number.
-"""
-# Updating RFCs somebody has read. An update not listed is reported.
-[rfc6125.tracked_updates]
-# pkix-path cites 9525 for the wildcard rules while pkix-lint's module
-# and the published id rfc6125.cert.san.dns_or_ip still carry 6125.
-9525 = "PKIX-vmur"
-
+# The specification `pkix-lint`'s service_identity module implements.
+# Obsoletes RFC 6125, whose rules this workspace got wrong in two ways
+# before anybody read this document -- see pkix-lint/divergences.md.
 [rfc9525]
 disposition = "normative"
 title = "Service Identity in TLS"
 why = """
-The successor to RFC 6125, cited by `pkix-path` for section 6.3's wildcard rules.
+`pkix-lint`'s service_identity module and the two published lint ids
+`rfc9525.cert.san.identifier_required` and
+`rfc9525.cert.san.dns_id_baseline`, plus `pkix-path`'s wildcard rules
+and `pkix-identity`'s name matching.
 """
 
-[rfc8398]
+# The specification `pkix-lint`'s email_identity module implements.
+# Obsoletes RFC 8398 and reverses its domain-label encoding rule.
+[rfc9598]
 disposition = "normative"
 title = "Internationalized Email Addresses in X.509 Certificates"
 why = """
-`pkix-lint`'s rfc8398 module and two published lint ids,
-`rfc8398.cert.san.mailbox` and `rfc8398.cert.san.mailbox_equivalence`.
-Obsoleted by RFC 9598, which appears nowhere in the tree -- so the
-module and both published ids name a retired document.
+`pkix-lint`'s email_identity module and the three published lint ids
+`rfc9598.cert.san.mailbox`, `rfc9598.cert.san.mailbox_local_part` and
+`rfc9598.cert.san.mailbox_domain_a_label`. Also updates RFC 5280, which
+is why it appears in that entry's acknowledged list as well.
 """
 
-[rfc8398.tracked_updates]
-9598 = "PKIX-vmur"
+# S/MIME certificate handling, which is what actually governs whether an
+# S/MIME certificate must carry an email address. RFC 8551 is the
+# message specification and says nothing about subjectAltName; reading
+# 8550 under PKIX-vmur is what showed that
+# `rfc9598.cert.san.mailbox` had been an Error for a SHOULD.
+[rfc8550]
+disposition = "normative"
+title = "S/MIME 4.0 Certificate Handling"
+why = """
+The citation for `rfc9598.cert.san.mailbox`. Section 3 makes the email
+address a SHOULD in subjectAltName and puts a MUST on receiving agents
+to accept a certificate that carries none.
+"""
+
+# Cited by `pkix-lint`'s service_identity module for one OID and by the
+# fixture generator for one production. Not normative here: this
+# workspace recognises an SRV-ID well enough to count it as an RFC 9525
+# identifier and does no SRVName matching, which is the part RFC 4985
+# actually specifies. It becomes normative the day something matches one.
+[rfc4985]
+disposition = "context"
+why = """
+`id-on-dnsSRV` (1.3.6.1.5.5.7.8.7) and the IA5String SRVName production,
+used to classify an SRV-ID in `rfc9525.cert.san.identifier_required`
+and to build the leaf-srv-id-only.der fixture.
+"""
+
+[rfc6125]
+disposition = "context"
+why = """
+Obsoleted by RFC 9525, which this workspace now implements. Cited for
+lineage only: `pkix-lint`'s service_identity module records which RFC
+6125 section the rule it retired actually came from, and that the rule
+was a client matching rule rather than an issuance one. Two retired lint
+ids still carry the number in `pkix-lint/src/ids.rs`. Migrated under
+PKIX-vmur.
+"""
+[rfc8398]
+disposition = "context"
+why = """
+Obsoleted by RFC 9598, which this workspace now implements. Cited for
+lineage only: `pkix-lint`'s email_identity module records that RFC 8398
+section 3 required the U-label form that RFC 9598 section 3 prohibits,
+because an issuer who emitted the old form did so deliberately and the
+finding says so. Two retired lint ids still carry the number in
+`pkix-lint/src/ids.rs`, which is a compatibility record rather than a
+citation. Migrated under PKIX-vmur.
+"""
 
 [rfc8551]
 disposition = "normative"
@@ -542,12 +585,6 @@ Adjacent PKIX and CMS specifications, cited where this workspace's types appear 
 """
 
 [rfc5912]
-disposition = "context"
-why = """
-Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.
-"""
-
-[rfc8550]
 disposition = "context"
 why = """
 Adjacent PKIX and CMS specifications, cited where this workspace's types appear in them or theirs in ours, without implementing them.

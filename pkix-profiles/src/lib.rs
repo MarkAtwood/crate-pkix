@@ -222,7 +222,8 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
         LINTS.get_or_init(|| {
             vec![
                 Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-                Box::new(pkix_lint::rfc6125::Rfc6125TlsServerSanLint),
+                Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
+                Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
@@ -430,9 +431,10 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
         LINTS.get_or_init(|| {
             vec![
                 Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-                Box::new(pkix_lint::rfc8398::Rfc8398SmimeSanLint),
+                Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint),
                 Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
-                Box::new(pkix_lint::rfc8398::Rfc8398SmimeMailboxEquivalenceLint),
+                Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),
+                Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8DomainALabelLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
                 Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
             ]

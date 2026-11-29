@@ -76,17 +76,18 @@ fn check_basic_tls_shape_err_on_missing_eku() {
 #[test]
 fn check_basic_tls_shape_err_on_missing_san() {
     // leaf-p256-365d-no-san.der: P-256, serverAuth EKU, NO SAN extension. Must
-    // fire Rfc6125TlsServerSanLint Error (RFC 6125 requires SAN for TLS).
+    // fire Rfc9525IdentifierRequiredLint Error: RFC 9525 §4.1 rule 1 requires
+    // at least one identifier, and with no SAN there is none.
     let cert = load_cert!("leaf-p256-365d-no-san.der");
     let result = check_basic_tls_shape(&cert, NOW_2026_JUN_01);
     assert!(
         result.is_err(),
-        "leaf without SAN must fail basic TLS shape check (RFC 6125)"
+        "leaf without SAN must fail basic TLS shape check (RFC 9525 §4.1)"
     );
     let findings = result.unwrap_err();
     assert!(
-        findings.iter().any(|f| f.lint_id.starts_with("rfc6125.")),
-        "expected an rfc6125.* finding among: {:?}",
+        findings.iter().any(|f| f.lint_id.starts_with("rfc9525.")),
+        "expected an rfc9525.* finding among: {:?}",
         findings.iter().map(|f| &f.lint_id).collect::<Vec<_>>()
     );
 }
@@ -98,7 +99,7 @@ fn check_basic_tls_shape_err_on_missing_san() {
 #[test]
 fn check_basic_smime_shape_ok_on_smime_leaf() {
     // smime-self-signed-365d.der: P-256, emailProtection EKU, 365 days.
-    // Satisfies RFC 8551 + RFC 8398 + RFC 5280 baseline.
+    // Satisfies RFC 8551 + RFC 9598 + RFC 5280 baseline.
     let cert = load_cert!("smime-self-signed-365d.der");
     assert!(
         check_basic_smime_shape(&cert, NOW_2026_JUN_01).is_ok(),
@@ -109,8 +110,10 @@ fn check_basic_smime_shape_ok_on_smime_leaf() {
 #[test]
 fn check_basic_smime_shape_err_on_tls_leaf() {
     // webpki-self-signed-365d.der: has serverAuth EKU, NOT emailProtection.
-    // Must fire Rfc8551EkuEmailProtectionLint Error and/or Rfc8398SmimeSanLint
-    // (the cert's SAN is dNSName, not rfc822Name/SmtpUTF8Mailbox).
+    // Must fire Rfc8551EkuEmailProtectionLint Error. Rfc9598SmimeSanLint also
+    // fires (the cert's SAN is dNSName, not rfc822Name/SmtpUTF8Mailbox) but is
+    // only a Warn since PKIX-vmur: RFC 8550 §3 makes the address a SHOULD, so
+    // the EKU lint is what makes this an Err.
     let cert = load_cert!("webpki-self-signed-365d.der");
     let result = check_basic_smime_shape(&cert, NOW_2026_JUN_01);
     assert!(
@@ -121,8 +124,8 @@ fn check_basic_smime_shape_err_on_tls_leaf() {
     assert!(
         findings
             .iter()
-            .any(|f| { f.lint_id.starts_with("rfc8551.") || f.lint_id.starts_with("rfc8398.") }),
-        "expected an rfc8551.* or rfc8398.* finding among: {:?}",
+            .any(|f| { f.lint_id.starts_with("rfc8551.") || f.lint_id.starts_with("rfc9598.") }),
+        "expected an rfc8551.* or rfc9598.* finding among: {:?}",
         findings.iter().map(|f| &f.lint_id).collect::<Vec<_>>()
     );
 }

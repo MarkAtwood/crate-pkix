@@ -42,10 +42,12 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.nc.dnsname_syntax` | RFC 5280 §4.2.1.10 | Error | Any |
 | `rfc5280.cert.eku.server_auth` | RFC 5280 §4.2.1.12 | Error | Leaf |
 | `rfc5280.cert.aia.non_empty` | RFC 5280 §4.2.2.1 | Error | Any |
-| `rfc6125.cert.san.dns_or_ip` | RFC 6125 §6.4.1 | Error | Leaf |
-| `rfc8398.cert.san.mailbox` | RFC 8398 §3 | Error | Leaf |
-| `rfc8398.cert.san.mailbox_equivalence` | RFC 8398 §3 | Error | Leaf |
 | `rfc8551.cert.eku.email_protection` | RFC 8551 §3.3 | Error | Leaf |
+| `rfc9525.cert.san.identifier_required` | RFC 9525 §4.1 rule 1 | Error | Leaf |
+| `rfc9525.cert.san.dns_id_baseline` | RFC 9525 §4.1 rule 2 | Warn | Leaf |
+| `rfc9598.cert.san.mailbox` | RFC 8550 §3 | Warn | Leaf |
+| `rfc9598.cert.san.mailbox_local_part` | RFC 9598 §3 | Error | Leaf |
+| `rfc9598.cert.san.mailbox_domain_a_label` | RFC 9598 §3 | Error | Leaf |
 
 ## Departures
 
@@ -94,6 +96,49 @@ domain label is empty. x509-limbo's
 `rfc5280::nc::invalid-dnsname-leading-period` is the test case, and its
 own description calls the permissive reading a misreading of RFC 5280.
 
+### Two retired lints enforced rules their cited RFCs do not contain
+
+Found while migrating off RFC 6125 and RFC 8398 under `PKIX-vmur`, and
+recorded here because both ids were published and both reported `Error`
+on conforming certificates.
+
+**`rfc8398.cert.san.mailbox_equivalence`** required an `rfc822Name` and
+a `SmtpUTF8Mailbox` in one certificate to name the same mailbox, and
+documented that requirement as a block quote attributed to RFC 8398 §3.
+That quote appears nowhere in RFC 8398. The rule is also backwards: both
+RFC 8398 §3 and RFC 9598 §3 partition the two name forms by whether the
+Local-part is ASCII, and RFC 9598 §5 states the consequence outright —
+"an SmtpUTF8Mailbox and rfc822Name will never match". A certificate
+carrying both forms carries two different addresses, legitimately, and
+the lint reported `Error` on exactly that. It is replaced by the two
+rules RFC 9598 §3 does state: `mailbox_local_part` and
+`mailbox_domain_a_label`.
+
+**`rfc6125.cert.san.dns_or_ip`** required a `dNSName` or `iPAddress`,
+citing RFC 6125 §6.4.1. The supporting quote is from §6.4.4, and it is a
+rule for a *client deciding what to match*, not for a CA deciding what
+to issue. RFC 9525 §4.1 states the issuance rules and contradicts the
+lint: rule 1 requires at least one identifier, rule 2 makes a DNS-ID a
+SHOULD, and says why — "it is legitimate for a certificate to include
+only an SRV-ID or URI-ID so as to scope its use to a particular
+application type". The lint reported `Error` on the XMPP and SIP shapes
+the document names. It is replaced by `identifier_required` (`Error`,
+rule 1) and `dns_id_baseline` (`Warn`, rule 2).
+
+Both retired ids alias in `pkix-lint/src/ids.rs`. Neither alias
+preserves the old verdict, because neither old verdict was correct.
+
+### `rfc9598.cert.san.mailbox` is a SHOULD, and was an Error
+
+The same pass found this lint reporting `Error` when an S/MIME leaf
+carried no email identity, citing "RFC 8398 §3 (+ RFC 5280 §4.2.1.6)".
+Neither section requires one; they say which form to use when an address
+is present. RFC 8550 §3 governs S/MIME certificate contents and says the
+address "SHOULD be in the subjectAltName extension", then puts a MUST on
+the other side: "Receiving agents MUST recognize and accept certificates
+that contain no email address." The lint is now `Warn` and cites RFC
+8550 §3.
+
 ## Interpretations
 
 ### `rfc5280.cert.serial_number.max_octets` reads "20 octets" as encoded content
@@ -110,16 +155,38 @@ the literal text. `x509-cert` itself straddles the ambiguity — its
 decode. An operator wanting the other reading sets the `max-octets`
 parameter to 21.
 
-### `rfc8398.cert.san.mailbox_equivalence` picks a case rule and an IDN library
+### `rfc9598.cert.san.mailbox_domain_a_label` reports an encoding choice, not Punycode validity
 
-RFC 8398 §3 requires an `rfc822Name` and a `SmtpUTF8Mailbox` naming the
-same mailbox to be consistent, without specifying the comparison. The
-lint compares the domain case-insensitively (RFC 5321 §2.4 makes DNS
-domains case-insensitive) and the local-part case-sensitively (RFC 5321
-§2.4 admits case-sensitive local-parts, so the conservative reading is
-to require an exact match). Domains are normalised to A-label form with
-the `idna` crate, which implements IDNA 2008; RFC 8398 does not pin an
-IDNA revision, and IDNA 2003 differs for a handful of inputs.
+RFC 9598 §3 requires a `SmtpUTF8Mailbox` domain label containing
+non-ASCII characters to be stored in A-label form. The lint reports a
+label carrying a non-ASCII octet, which is a U-label and therefore
+prohibited. It does **not** check that an existing `xn--` label is
+well-formed Punycode decoding to a valid U-label under RFC 5891 §4 —
+that is label syntax, which `rfc5280.cert.san.dnsname_syntax` covers.
+
+The suggested A-label in the finding's detail is computed with the
+`idna` crate, which implements IDNA 2008. RFC 9598 cites RFC 5890 and
+does not pin an IDNA revision; IDNA 2003 differs for a handful of
+inputs, so the suggestion is advisory and the finding stands without it
+when conversion fails.
+
+### `rfc9525.cert.san.identifier_required` does not count application-specific identifiers
+
+RFC 9525 §4.1 rule 1 requires at least one identifier. Rule 6 permits
+"other application-specific identifiers for compatibility with a
+deployed base" and declares them out of scope for the specification,
+naming no OIDs. The lint counts only the four types RFC 9525 §1.5
+defines — DNS-ID, IP-ID, SRV-ID, URI-ID — so a certificate whose only
+identifier is an `otherName` the document does not define gets an
+`Error`.
+
+That is the conservative direction for a MUST, and it is a deliberate
+divergence: such a certificate may satisfy rule 1 as its own protocol
+reads it. The alternative is to treat every unrecognised `otherName` as
+an identifier, which makes the lint unable to report the case it exists
+for — a leaf with a SAN that binds it to nothing a TLS client can match.
+A deployment with such an identifier should record a deviation rather
+than have the lint guess.
 
 ## Scope
 
@@ -163,12 +230,13 @@ enforced here at all, because an `Error` would assert a MUST the RFC
 does not contain. CA/B Forum BR §7.1.2.7.12 states it as a MUST NOT, and
 `pkix_lint_cabf::cabf_tls_br::SanCriticalityLint` enforces that.
 
-### Four lints are use-case specific and will produce false positives if misregistered
+### Five lints are use-case specific and will produce false positives if misregistered
 
-`rfc5280.cert.eku.server_auth`, `rfc6125.cert.san.dns_or_ip`,
-`rfc8398.cert.san.mailbox` and `rfc8551.cert.eku.email_protection` each
-assert a property their spec requires of one kind of end-entity
-certificate and only that kind. Registered against arbitrary leaves they
+`rfc5280.cert.eku.server_auth`,
+`rfc9525.cert.san.identifier_required`,
+`rfc9525.cert.san.dns_id_baseline`, `rfc9598.cert.san.mailbox` and
+`rfc8551.cert.eku.email_protection` each assert a property their spec
+requires of one kind of end-entity certificate and only that kind. Registered against arbitrary leaves they
 report an `Error` on every certificate of another kind — an S/MIME cert
 has no `id-kp-serverAuth` and should not.
 

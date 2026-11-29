@@ -83,17 +83,37 @@ pub static RETIRED_LINT_IDS: &[(&str, &str)] = &[
         "rfc5280.cert.signature_algorithm_match",
         "rfc5280.cert.signature.algorithm_match",
     ),
+    // PKIX-vmur retired two documents, so the four ids below point past
+    // the names they had under them. Each maps straight to its current
+    // id rather than to the intermediate one it was renamed to in
+    // PKIX-9vnx: `canonical_lint_id` resolves one hop, and the test
+    // below refuses a chain.
+    (
+        "rfc6125.cert.san.dns_or_ip",
+        "rfc9525.cert.san.identifier_required",
+    ),
     (
         "rfc6125.cert.san.tls_server_dns_or_ip_required",
-        "rfc6125.cert.san.dns_or_ip",
+        "rfc9525.cert.san.identifier_required",
+    ),
+    // The equivalence rule these two named is in neither RFC 8398 nor
+    // RFC 9598, and RFC 9598 section 5 says the two name forms "will
+    // never match", so there is no successor that means the same thing.
+    // They alias to the nearest real requirement on the same name form
+    // -- a non-ASCII Local-part -- which is the `Error` verdict an
+    // operator's recorded deviation was most likely suppressing.
+    ("rfc8398.cert.san.mailbox", "rfc9598.cert.san.mailbox"),
+    (
+        "rfc8398.cert.san.mailbox_equivalence",
+        "rfc9598.cert.san.mailbox_local_part",
     ),
     (
         "rfc8398.cert.san.smime_mailbox_equivalent",
-        "rfc8398.cert.san.mailbox_equivalence",
+        "rfc9598.cert.san.mailbox_local_part",
     ),
     (
         "rfc8398.cert.san.smime_mailbox_required",
-        "rfc8398.cert.san.mailbox",
+        "rfc9598.cert.san.mailbox",
     ),
     (
         "rfc8551.cert.eku.email_protection_required",

@@ -116,7 +116,7 @@
 //!
 //! - **Framework, not a rule set.** This crate ships the [`Lint`] trait,
 //!   [`LintRunner`], and a small RFC-conformance lint set in the `rfc5280`,
-//!   `rfc6125`, `rfc8398`, and `rfc8551` modules. Industry-forum lint
+//!   `rfc8551`, `rfc9525`, and `rfc9598` modules. Industry-forum lint
 //!   coverage at scale is the job of policy adapter crates
 //!   (`pkix-policy-zlint` for zlint's ~700 rules, `pkix-policy-pkilint` for
 //!   pkilint's S/MIME BR + ETSI coverage). CA/B Forum reference lints live
@@ -365,15 +365,15 @@ pub(crate) mod raw_cert;
 
 pub mod cert;
 pub mod deviation;
+pub mod email_identity;
 pub mod ids;
 #[cfg(feature = "oscal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
 pub mod oscal;
 pub mod report;
 pub mod rfc5280;
-pub mod rfc6125;
-pub mod rfc8398;
 pub mod rfc8551;
+pub mod service_identity;
 
 // ---------------------------------------------------------------------------
 // Severity
@@ -874,9 +874,9 @@ impl Clone for Box<dyn Lint> {
 /// Concretely:
 ///
 /// - [`crate::rfc5280::Rfc5280EkuServerAuthLint`] and
-///   [`crate::rfc6125::Rfc6125TlsServerSanLint`] assert TLS-server-only
+///   [`crate::service_identity::Rfc9525IdentifierRequiredLint`] assert TLS-server-only
 ///   properties. They are bundled by `pkix_profiles::BasicTlsProfile`.
-/// - [`crate::rfc8398::Rfc8398SmimeSanLint`] and
+/// - [`crate::email_identity::Rfc9598SmimeSanLint`] and
 ///   [`crate::rfc8551::Rfc8551EkuEmailProtectionLint`] assert
 ///   S/MIME-only properties. They are bundled by
 ///   `pkix_profiles::BasicSmimeProfile`.
@@ -3300,8 +3300,8 @@ mod tests {
         .expect("fixture is valid DER");
         let runner = LintRunner::new(vec![
             Box::new(crate::rfc5280::Rfc5280EkuServerAuthLint),
-            Box::new(crate::rfc6125::Rfc6125TlsServerSanLint),
-            Box::new(crate::rfc8398::Rfc8398SmimeSanLint),
+            Box::new(crate::service_identity::Rfc9525IdentifierRequiredLint),
+            Box::new(crate::email_identity::Rfc9598SmimeSanLint),
             Box::new(crate::rfc8551::Rfc8551EkuEmailProtectionLint),
         ]);
         let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
@@ -3313,14 +3313,14 @@ mod tests {
         assert!(
             errors_by_id
                 .iter()
-                .any(|id| id.starts_with("rfc8398.") || id.starts_with("rfc8551.")),
+                .any(|id| id.starts_with("rfc9598.") || id.starts_with("rfc8551.")),
             "TLS cert must produce Error findings from the S/MIME lints: \
              found error ids {errors_by_id:?}"
         );
         assert!(
             !errors_by_id
                 .iter()
-                .any(|id| id.starts_with("rfc5280.cert.eku.") || id.starts_with("rfc6125.")),
+                .any(|id| id.starts_with("rfc5280.cert.eku.") || id.starts_with("rfc9525.")),
             "TLS cert must NOT produce Error findings from the TLS lints: \
              found error ids {errors_by_id:?}"
         );
@@ -3336,8 +3336,8 @@ mod tests {
         .expect("fixture is valid DER");
         let runner = LintRunner::new(vec![
             Box::new(crate::rfc5280::Rfc5280EkuServerAuthLint),
-            Box::new(crate::rfc6125::Rfc6125TlsServerSanLint),
-            Box::new(crate::rfc8398::Rfc8398SmimeSanLint),
+            Box::new(crate::service_identity::Rfc9525IdentifierRequiredLint),
+            Box::new(crate::email_identity::Rfc9598SmimeSanLint),
             Box::new(crate::rfc8551::Rfc8551EkuEmailProtectionLint),
         ]);
         let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
@@ -3349,14 +3349,14 @@ mod tests {
         assert!(
             errors_by_id
                 .iter()
-                .any(|id| id.starts_with("rfc5280.cert.eku.") || id.starts_with("rfc6125.")),
+                .any(|id| id.starts_with("rfc5280.cert.eku.") || id.starts_with("rfc9525.")),
             "S/MIME cert must produce Error findings from the TLS lints: \
              found error ids {errors_by_id:?}"
         );
         assert!(
             !errors_by_id
                 .iter()
-                .any(|id| id.starts_with("rfc8398.") || id.starts_with("rfc8551.")),
+                .any(|id| id.starts_with("rfc9598.") || id.starts_with("rfc8551.")),
             "S/MIME cert must NOT produce Error findings from the S/MIME lints: \
              found error ids {errors_by_id:?}"
         );
