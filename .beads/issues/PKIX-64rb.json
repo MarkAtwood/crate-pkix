@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-64rb",
+  "title": "Decide, crate-wide, whether a malformed extension is every reading lint's Error or one syntax lint's",
+  "notes": "Every pkix-lint lint that decodes an extension in order to check its\ncontents reports a decode failure as Error, with a detail naming the\nfailure. Rfc5280BasicConstraintsCaLeafLint has done it since it was\nwritten (\"cannot confirm cA=FALSE\"); pkix-lint-cabf's BcCaFlagLint does\nit too; the eight lints added under PKIX-9kag follow suit for\nconsistency rather than on their own merits.\n\nTHE CASE FOR THE CONVENTION. The lint set a consumer registers is their\nchoice. NotApplicable would let a consumer who registered\nrfc5280.cert.san.dnsname_syntax and nothing else pass a certificate\nwhose subjectAltName no parser accepts -- a silent miss, and the worst\noutcome available.\n\nTHE CASE AGAINST, measured. One malformed extension yields one finding\nper lint that reads it, and the counts then stop meaning what the ids\nsay. Over x509-limbo's 8,832 end-entity certificates carrying a SAN:\n\n  506  SAN holds a GeneralName tag x509-cert has no variant for\n   48  SAN holds a dNSName failing the preferred name syntax\n\nSo 506 of the 565 findings rfc5280.cert.san.dnsname_syntax records on\nthat corpus are \"could not evaluate\", not \"bad dNSName\". Nearly all are\nthe BetterTLS name-constraints suite, which plants GeneralName context\ntags 13 and 15 deliberately. nameConstraints, authorityKeyIdentifier,\nkeyUsage and authorityInfoAccess show no such pile-up in limbo (2, 202,\n31 and 1 findings respectively, essentially all genuine), so SAN is\nwhere the convention actually costs something today.\n\nTHE ALTERNATIVE. One lint per extension owning the decode --\nrfc5280.cert.san.syntax, and its siblings returning NotApplicable when\nthe extension does not decode. Each count then means its id, and a\nmalformed SAN is one finding instead of three. It also closes the\nsilent-miss hole, because the syntax lint is the thing that fires.\n\nWHY NOT NOW. It is a change to a convention the crate already applies\nin two pre-existing lints with pinned tests and documented behavior. It\nshould be decided once for the whole crate and applied to all of them,\nnot smuggled in for the newest lints while rfc5280.cert.bc.* keeps the\nold behavior. Doing half of it is worse than either whole.\n\nIF TAKEN, the work is: add a syntax lint per extension pkix-lint reads\n(subjectAltName first, it is the one with the measurement behind it);\nchange every content lint's decode-failure arm to NotApplicable,\nRfc5280BasicConstraintsCaLeafLint and BcCaFlagLint included; update\ntheir pinned tests and doc comments; re-measure lint-coverage.json,\nbecause the per-entry owning lint in classify-disagreements.py may move\nfor any entry whose certificate has a malformed extension.\n\nThe convention and these numbers are written up in pkix-lint's\nrfc5280 module docs under \"A malformed extension is an Error, from\nevery lint that reads it\", which cites this bead.\nCorrection to the numbers in the note above, re-measured with the\nfinal PKIX-9kag code (an earlier count predated rejecting a bare '*'\ndNSName label, and counted end-entity certificates only rather than\nevery chain position the lint actually runs at).\n\nrfc5280.cert.san.dnsname_syntax records 567 findings over x509-limbo's\n39,975 certificates. Attribution by an independent hand-rolled DER\nwalker:\n\n  506  subjectAltName holds a GeneralName tag x509-cert has no variant for\n   50  subjectAltName holds a dNSName failing the preferred name syntax\n   11  the walker could not say which\n\nThe walker is a scan, not a parser -- which is what makes it\nindependent of the code under test, and also why eleven are\nunattributed. The conclusion does not turn on them: the large majority\nof this lint's findings on this corpus are 'could not evaluate'.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-29T15:51:12.772202075Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-29T16:05:23.338091374Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-64rb",
+      "depends_on_id": "PKIX-9kag",
+      "type": "discovered-from",
+      "created_at": "2026-11-29T15:51:34.918886572Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
