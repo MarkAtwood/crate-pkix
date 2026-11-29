@@ -11,6 +11,49 @@
 //!
 //! [rfc5280]: https://www.rfc-editor.org/rfc/rfc5280
 //!
+//! # A malformed extension is an `Error`, from every lint that reads it
+//!
+//! A lint whose rule is about an extension's *contents* still has to
+//! decode the extension first, and the decode can fail. Every lint here
+//! reports that as an `Error` whose detail names the decode failure,
+//! rather than as `NotApplicable`. [`Rfc5280BasicConstraintsCaLeafLint`]
+//! has done this since it was written ("cannot confirm cA=FALSE"), and
+//! the lints added under PKIX-9kag follow it.
+//!
+//! The reason is that the lint set a consumer registers is their choice.
+//! `NotApplicable` would mean that a consumer who registered
+//! `rfc5280.cert.san.dnsname_syntax` and nothing else saw a certificate
+//! with an undecodable `subjectAltName` pass silently — the worst
+//! outcome available, since an extension a parser rejects is certainly
+//! not conforming.
+//!
+//! The price is that one malformed extension produces one finding per
+//! lint that reads it, and it is not a small price on a corpus built to
+//! exercise parsers. `rfc5280.cert.san.dnsname_syntax` records 567
+//! findings over x509-limbo's 39,975 certificates. Attributing each to
+//! a cause with an independent DER walker (PKIX-9kag):
+//!
+//! | | findings |
+//! |---|---:|
+//! | `subjectAltName` holds a `GeneralName` tag `x509-cert` has no variant for | 506 |
+//! | `subjectAltName` holds a `dNSName` that fails the preferred name syntax | 50 |
+//! | the walker could not say which | 11 |
+//!
+//! So the large majority of what this lint reports on that corpus is
+//! "could not evaluate", not "bad dNSName" — almost all of it the
+//! BetterTLS name-constraints suite, which plants `GeneralName` context
+//! tags 13 and 15 on purpose. The walker is a hand-rolled scan rather
+//! than a parser, which is what makes it independent of the code under
+//! test and also why eleven findings are unattributed; the conclusion
+//! does not turn on them.
+//!
+//! The alternative design is one `rfc5280.cert.san.syntax` lint owning
+//! the decode and `NotApplicable` from the rest, which would make each
+//! count mean what its id says. It is deliberately not done here: it
+//! changes a convention this crate already applies elsewhere, and such
+//! a change should be made for the whole crate at once rather than for
+//! the newest lints only. PKIX-64rb holds that question.
+//!
 //! # Provenance
 //!
 //! Added in PKIX-9vnx.6.4 as the demonstration vehicle for the
@@ -29,6 +72,7 @@ use der::{asn1::ObjectIdentifier, Decode as _};
 use x509_cert::Certificate;
 
 use crate::{
+    cert::{asserts_ca, find_extension, is_self_issued},
     truncate_for_detail, Lint, LintParameter, LintResult, ParameterError, Scope, Severity,
     SubjectKind,
 };
@@ -48,6 +92,22 @@ const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5
 
 /// id-kp-serverAuth — RFC 5280 §4.2.1.12 (TLS WWW server authentication).
 const ID_KP_SERVER_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
+
+/// `AuthorityKeyIdentifier` extension OID — RFC 5280 §4.2.1.1.
+const OID_AUTHORITY_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.35");
+
+/// `SubjectKeyIdentifier` extension OID — RFC 5280 §4.2.1.2.
+const OID_SUBJECT_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.14");
+
+/// `KeyUsage` extension OID — RFC 5280 §4.2.1.3.
+const OID_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.15");
+
+/// `NameConstraints` extension OID — RFC 5280 §4.2.1.10.
+const OID_NAME_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.30");
+
+/// `AuthorityInfoAccess` extension OID — RFC 5280 §4.2.2.1.
+const OID_AUTHORITY_INFO_ACCESS: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.1.1");
 
 // ---------------------------------------------------------------------------
 // rfc5280.cert.serial_number.max_octets
@@ -713,6 +773,977 @@ impl Lint for Rfc5280SignatureAlgorithmMatchLint {
                  RFC 5280 §4.1.1.2 requires both to be identical",
                 outer.oid, inner.oid
             ))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers for the §4.2.1 / §4.2.2 extension lints
+//
+// The spec-neutral certificate predicates these lints also need
+// (`find_extension`, `is_self_issued`, `asserts_ca`) live in
+// [`crate::cert`], because `pkix-lint-cabf`'s lints need the same three
+// and a second copy of `is_self_issued` in particular would be free to
+// drift from this one.
+// ---------------------------------------------------------------------------
+
+/// Check a DNS name against the "preferred name syntax" of RFC 1034
+/// §3.5 as modified by RFC 1123 §2.1, which RFC 5280 §4.2.1.6 requires
+/// of a `dNSName`:
+///
+/// > The name MUST be in the "preferred name syntax", as specified by
+/// > Section 3.5 of \[RFC1034\] and as modified by Section 2.1 of
+/// > \[RFC1123\].
+///
+/// Returns the reason for the first violation found, or `Ok(())`.
+///
+/// The syntax, after RFC 1123 §2.1 drops RFC 1034's requirement that a
+/// label begin with a letter: a name is a non-empty sequence of
+/// period-separated labels; each label is 1 to 63 octets of ASCII
+/// letters, digits and hyphens; no label begins or ends with a hyphen;
+/// and the whole name is at most 253 octets. RFC 5280 §4.2.1.6 adds one
+/// explicit prohibition of its own, that `" "` must not be used, which
+/// the empty-label rule would otherwise miss because a space is not a
+/// period.
+///
+/// # The wildcard deviation
+///
+/// With `allow_wildcard`, a first label of exactly `*` is accepted. The
+/// preferred name syntax does not permit `*`, and RFC 5280 does not
+/// bless wildcard certificates anywhere; RFC 6125 §6.4.3 and the CA/B
+/// Forum Baseline Requirements do, and the public web PKI issues them
+/// in volume. A lint that read §4.2.1.6 literally here would report an
+/// `Error` on a large fraction of every real corpus, which is not a
+/// finding — it is noise that trains an operator to ignore the lint.
+///
+/// The deviation is deliberately narrow: `*` is accepted only as the
+/// entire first label of a name that has further labels under it.
+/// `*.example.com` passes; `*foo.example.com`, `foo.*.example.com`,
+/// `www.*` and a bare `*` do not. Partial-label and non-leading
+/// wildcards are forbidden by RFC 6125 §6.4.3 as well, and a bare `*`
+/// is a wildcard with nothing beneath it:
+///
+/// > The client SHOULD NOT attempt to match a presented identifier in
+/// > which the wildcard character comprises a label other than the
+/// > left-most label.
+///
+/// so accepting it would have the lint bless a name that matches
+/// everything.
+///
+/// `allow_wildcard` is `false` for a `nameConstraints` base, where no
+/// spec permits a wildcard and the corresponding `GeneralSubtree`
+/// already means "this name and everything under it".
+fn check_preferred_name_syntax(name: &str, allow_wildcard: bool) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("the name is the empty string".to_owned());
+    }
+    if name == " " {
+        return Err(
+            "the name is a single space, which RFC 5280 §4.2.1.6 rules out by name".to_owned(),
+        );
+    }
+    if name.len() > 253 {
+        return Err(format!(
+            "the name is {} octets long; a domain name is at most 253",
+            name.len()
+        ));
+    }
+
+    // A wildcard needs a name under it, so `*` alone is not one.
+    let label_count = name.split('.').count();
+    for (i, label) in name.split('.').enumerate() {
+        let position = i + 1;
+        if allow_wildcard && i == 0 && label == "*" && label_count > 1 {
+            continue;
+        }
+        if label.is_empty() {
+            return Err(format!(
+                "label {position} is empty; the preferred name syntax has no \
+                 empty labels, so a leading period, a trailing period and a \
+                 doubled period are all ruled out"
+            ));
+        }
+        if label.len() > 63 {
+            return Err(format!(
+                "label {position} is {} octets long; a label is at most 63",
+                label.len()
+            ));
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            return Err(format!(
+                "label {position} (\"{}\") begins or ends with a hyphen",
+                truncate_for_detail(label)
+            ));
+        }
+        if let Some(bad) = label
+            .chars()
+            .find(|c| !c.is_ascii_alphanumeric() && *c != '-')
+        {
+            return Err(format!(
+                "label {position} (\"{}\") contains {bad:?}; the preferred \
+                 name syntax allows only ASCII letters, digits and hyphens",
+                truncate_for_detail(label)
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Decode the `nameConstraints` extension of `cert`, if it has one.
+///
+/// `Some(Err(detail))` is a `nameConstraints` extension whose value is
+/// not a decodable `NameConstraints`; `None` is no extension at all.
+fn decode_name_constraints(
+    cert: &Certificate,
+) -> Option<Result<x509_cert::ext::pkix::NameConstraints, String>> {
+    let ext = find_extension(cert, OID_NAME_CONSTRAINTS)?;
+    Some(
+        x509_cert::ext::pkix::NameConstraints::from_der(ext.extn_value.as_bytes()).map_err(|e| {
+            let text = e.to_string();
+            format!(
+                "nameConstraints extension value is not a decodable \
+                 NameConstraints, so its contents cannot be checked: {}",
+                truncate_for_detail(&text)
+            )
+        }),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.aki.required
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.1: every certificate a conforming CA issues carries
+/// an `authorityKeyIdentifier` with a `keyIdentifier`, unless it is
+/// self-issued.
+///
+/// > The keyIdentifier field of the authorityKeyIdentifier extension
+/// > MUST be included in all certificates generated by conforming CAs
+/// > to facilitate certification path construction.  There is one
+/// > exception; where a CA distributes its public key in the form of a
+/// > "self-signed" certificate, the authority key identifier MAY be
+/// > omitted.
+///
+/// The rule is about the `keyIdentifier` *field*, not about the
+/// extension, so an `authorityKeyIdentifier` carrying only
+/// `authorityCertIssuer` and `authorityCertSerialNumber` fails this
+/// lint as surely as an absent extension does.
+///
+/// # Behavior
+///
+/// - Issuer and subject are the same name → `NotApplicable`. This is
+///   the RFC's own exception, applied on the weaker self-*issued* test
+///   rather than self-*signed*: see [`is_self_issued`] for why a
+///   certificate-scope lint cannot check the signature, and why
+///   erring toward `NotApplicable` is the right direction for a lint
+///   whose finding would otherwise be unfalsifiable.
+/// - `authorityKeyIdentifier` absent → `Error`.
+/// - Present, decodable, `keyIdentifier` absent → `Error`.
+/// - Present, not decodable → `Error`.
+/// - Present with a `keyIdentifier` → `Pass`.
+///
+/// # What this lint does not check
+///
+/// Whether the `keyIdentifier` *matches* anything. RFC 5280 §4.2.1.2
+/// requires it to equal the issuer's `subjectKeyIdentifier`, which
+/// needs the issuer's certificate and so is out of reach at
+/// [`Scope::Certificate`]. The one case a single certificate settles is
+/// a self-issued CA, where the issuer is the certificate itself; CA/B
+/// Forum BR §7.1.2.1.3 states that case as its own requirement and
+/// `pkix_lint_cabf::cabf_tls_br::AkiRootFieldsLint` checks it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280AkiRequiredLint;
+
+impl Lint for Rfc5280AkiRequiredLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.aki.required"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.1"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "Certificates that are not self-issued must carry an authorityKeyIdentifier keyIdentifier"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.1")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.1")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        if is_self_issued(cert) {
+            return LintResult::NotApplicable;
+        }
+
+        let Some(ext) = find_extension(cert, OID_AUTHORITY_KEY_IDENTIFIER) else {
+            return LintResult::error(
+                "certificate has no authorityKeyIdentifier extension; RFC 5280 \
+                 §4.2.1.1 requires the keyIdentifier field in every certificate \
+                 a conforming CA issues, and this certificate is not self-issued",
+            );
+        };
+
+        match x509_cert::ext::pkix::AuthorityKeyIdentifier::from_der(ext.extn_value.as_bytes()) {
+            Ok(aki) => {
+                if aki.key_identifier.is_some() {
+                    LintResult::Pass
+                } else {
+                    LintResult::error(
+                        "authorityKeyIdentifier is present but carries no \
+                         keyIdentifier field; RFC 5280 §4.2.1.1 requires that \
+                         field specifically, not merely the extension",
+                    )
+                }
+            }
+            Err(e) => {
+                let text = e.to_string();
+                LintResult::error(format!(
+                    "authorityKeyIdentifier extension value is not a decodable \
+                     AuthorityKeyIdentifier, so the presence of a keyIdentifier \
+                     cannot be confirmed: {}",
+                    truncate_for_detail(&text)
+                ))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.ski.required
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.2: every CA certificate carries a
+/// `subjectKeyIdentifier`.
+///
+/// > To facilitate certification path construction, this extension MUST
+/// > appear in all conforming CA certificates, that is, all certificates
+/// > including the basic constraints extension (Section 4.2.1.9) where
+/// > the value of cA is TRUE.
+///
+/// The RFC states the applicability test in the same sentence as the
+/// requirement, and this lint uses exactly that test — `cA=TRUE` in a
+/// present `basicConstraints` — rather than the chain position the
+/// runner passes. A certificate asserting `cA=TRUE` owes a
+/// `subjectKeyIdentifier` whether or not anybody is currently treating
+/// it as a CA, and a certificate that does not assert it owes nothing
+/// here even if it arrived in an intermediate's slot.
+///
+/// # Behavior
+///
+/// - `basicConstraints` absent, or present with `cA=FALSE`, or present
+///   and malformed → `NotApplicable`.
+/// - `cA=TRUE` and `subjectKeyIdentifier` absent → `Error`.
+/// - `cA=TRUE` and `subjectKeyIdentifier` present → `Pass`.
+///
+/// The extension's *value* is not decoded. The requirement is that the
+/// extension appear; a `subjectKeyIdentifier` whose value is not a
+/// decodable `KeyIdentifier` is a different defect, and reporting it
+/// under this id would make "SKI required" mean two things.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280SkiRequiredLint;
+
+impl Lint for Rfc5280SkiRequiredLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.ski.required"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::IntermediateCa
+    }
+
+    fn title(&self) -> &str {
+        "CA certificates must carry a subjectKeyIdentifier"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        if !asserts_ca(cert) {
+            return LintResult::NotApplicable;
+        }
+        if find_extension(cert, OID_SUBJECT_KEY_IDENTIFIER).is_some() {
+            LintResult::Pass
+        } else {
+            LintResult::error(
+                "certificate asserts BasicConstraints.cA=TRUE but has no \
+                 subjectKeyIdentifier extension; RFC 5280 §4.2.1.2 requires it \
+                 in all conforming CA certificates",
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.nc.ca_only
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.10: `nameConstraints` belongs only in a CA
+/// certificate.
+///
+/// > The name constraints extension, which MUST be used only in a CA
+/// > certificate, indicates a name space within which all subject names
+/// > in subsequent certificates in a certification path MUST be located.
+///
+/// The criticality of the extension makes no difference: the rule is
+/// about where the extension may appear, not about how it is flagged.
+/// A relying party that honours a non-critical `nameConstraints` on an
+/// end-entity certificate would be constraining a name space with no
+/// subsequent certificates in it; one that ignores it is carrying a
+/// field the issuer had no business writing. Both are the issuer's
+/// defect, and both are reported.
+///
+/// # Behavior
+///
+/// - `nameConstraints` absent → `Pass`.
+/// - `nameConstraints` present on a `SubjectKind::Leaf` → `Error`.
+///
+/// This lint is leaf-only, so the runner never asks it about a CA.
+/// Its sibling `rfc5280.cert.nc.non_empty` checks the extension's shape
+/// wherever it appears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280NameConstraintsCaOnlyLint;
+
+impl Lint for Rfc5280NameConstraintsCaOnlyLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.nc.ca_only"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.10"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Leaf
+    }
+
+    fn title(&self) -> &str {
+        "nameConstraints must not appear in an end-entity certificate"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.10")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        match find_extension(cert, OID_NAME_CONSTRAINTS) {
+            None => LintResult::Pass,
+            Some(ext) => LintResult::error(format!(
+                "end-entity certificate carries a {}nameConstraints extension; \
+                 RFC 5280 §4.2.1.10 permits it only in a CA certificate",
+                if ext.critical { "critical " } else { "" }
+            )),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.nc.non_empty
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.10: a `nameConstraints` extension must constrain
+/// something.
+///
+/// > Conforming CAs MUST NOT issue certificates where name constraints
+/// > is an empty sequence.  That is, either the permittedSubtrees field
+/// > or the excludedSubtrees MUST be present.
+///
+/// The ASN.1 says it a second way: `GeneralSubtrees ::= SEQUENCE SIZE
+/// (1..MAX) OF GeneralSubtree`, so a subtree list that is present but
+/// holds nothing violates its own size constraint. Both spellings of
+/// "constrains nothing" are reported — a `NameConstraints` with neither
+/// field, and one whose present fields are all empty — because a
+/// relying party cannot tell them apart in effect, and an issuer that
+/// emitted either believed it was imposing a constraint it did not
+/// impose.
+///
+/// # Behavior
+///
+/// - `nameConstraints` absent → `NotApplicable`.
+/// - Present and not decodable → `Error`.
+/// - Both `permittedSubtrees` and `excludedSubtrees` absent → `Error`.
+/// - Every present subtree list empty → `Error`.
+/// - At least one present subtree list non-empty → `Pass`.
+///
+/// # Why the decoder does not catch the empty list for us
+///
+/// `x509_cert` represents `GeneralSubtrees` as `Vec<GeneralSubtree>`,
+/// and a DER `SEQUENCE OF` with zero elements decodes into an empty
+/// `Vec` without complaint — the `SIZE (1..MAX)` constraint is not
+/// expressed in the Rust type. That is why this lint checks emptiness
+/// explicitly rather than treating a decode failure as the whole test.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280NameConstraintsNonEmptyLint;
+
+impl Lint for Rfc5280NameConstraintsNonEmptyLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.nc.non_empty"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.10"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "nameConstraints must carry at least one non-empty subtree list"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.10")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let nc = match decode_name_constraints(cert) {
+            None => return LintResult::NotApplicable,
+            Some(Err(detail)) => return LintResult::error(detail),
+            Some(Ok(nc)) => nc,
+        };
+
+        let permitted = nc.permitted_subtrees.as_deref().unwrap_or(&[]);
+        let excluded = nc.excluded_subtrees.as_deref().unwrap_or(&[]);
+        if !permitted.is_empty() || !excluded.is_empty() {
+            return LintResult::Pass;
+        }
+
+        let detail = match (
+            nc.permitted_subtrees.is_some(),
+            nc.excluded_subtrees.is_some(),
+        ) {
+            (false, false) => {
+                "nameConstraints is an empty SEQUENCE: neither permittedSubtrees \
+                 nor excludedSubtrees is present, so the extension constrains \
+                 nothing"
+            }
+            (true, false) => {
+                "nameConstraints carries an empty permittedSubtrees and no \
+                 excludedSubtrees; GeneralSubtrees is SEQUENCE SIZE (1..MAX), \
+                 so the extension constrains nothing"
+            }
+            (false, true) => {
+                "nameConstraints carries an empty excludedSubtrees and no \
+                 permittedSubtrees; GeneralSubtrees is SEQUENCE SIZE (1..MAX), \
+                 so the extension constrains nothing"
+            }
+            (true, true) => {
+                "nameConstraints carries both permittedSubtrees and \
+                 excludedSubtrees and both are empty SEQUENCEs; GeneralSubtrees \
+                 is SEQUENCE SIZE (1..MAX), so the extension constrains nothing"
+            }
+        };
+        LintResult::error(detail)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.nc.dnsname_syntax
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.10: a `dNSName` name-constraint base is a domain
+/// name, in the preferred name syntax — a leading period is not one.
+///
+/// The constraint's base is a `GeneralName`, so §4.2.1.6's rule for the
+/// `dNSName` form governs its content:
+///
+/// > When the subjectAltName extension contains a domain name system
+/// > label, the domain name MUST be stored in the dNSName (an
+/// > IA5String).  The name MUST be in the "preferred name syntax", as
+/// > specified by Section 3.5 of \[RFC1034\] and as modified by Section
+/// > 2.1 of \[RFC1123\].
+///
+/// # Why a leading period is the interesting case
+///
+/// §4.2.1.10 grants a leading period to exactly one name form, and it
+/// is not this one:
+///
+/// > For URIs, the constraint applies to the host part of the name.
+/// > [...] Examples would be "host.example.com" and ".example.com".
+/// > When the constraint begins with a period, it MAY be expanded with
+/// > one or more labels.
+///
+/// For `dNSName` the section instead describes the subtree relation
+/// without any leading-period spelling, because a `GeneralSubtree`
+/// already means "this name and everything under it": the constraint
+/// `example.com` covers `host.example.com`. `.example.com` is therefore
+/// not a stricter constraint, it is a syntactically invalid name that
+/// happens to be widely tolerated — OpenSSL accepts it, so issuers
+/// emit it, so other implementations accept it. A verifier that tries
+/// to honour it has to guess whether the period means "subdomains
+/// only"; one that applies the subtree rule literally gets a constraint
+/// that matches nothing, because no domain label is empty.
+///
+/// # Behavior
+///
+/// - `nameConstraints` absent → `NotApplicable`.
+/// - Present and not decodable → `Error`.
+/// - Every `dNSName` base in `permittedSubtrees` and `excludedSubtrees`
+///   in the preferred name syntax → `Pass`.
+/// - Any `dNSName` base not in it → `Error` naming the base and the
+///   reason.
+///
+/// Non-`dNSName` bases are not examined: `iPAddress`, `directoryName`,
+/// `rfc822Name` and the rest each have their own content rules, and a
+/// lint named for `dNSName` syntax should not quietly also be the
+/// `rfc822Name` lint.
+///
+/// A wildcard is not accepted here, unlike in
+/// [`Rfc5280SanDnsNameSyntaxLint`]: no specification permits one in a
+/// name-constraint base, and a `GeneralSubtree` already covers
+/// everything below its base, so `*.example.com` is an invalid name
+/// rather than a broader constraint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280NameConstraintsDnsNameSyntaxLint;
+
+impl Lint for Rfc5280NameConstraintsDnsNameSyntaxLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.nc.dnsname_syntax"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.10"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "dNSName name-constraint bases must be in the preferred name syntax"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.10")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.10")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let nc = match decode_name_constraints(cert) {
+            None => return LintResult::NotApplicable,
+            Some(Err(detail)) => return LintResult::error(detail),
+            Some(Ok(nc)) => nc,
+        };
+
+        for (field, subtrees) in [
+            ("permittedSubtrees", nc.permitted_subtrees.as_deref()),
+            ("excludedSubtrees", nc.excluded_subtrees.as_deref()),
+        ] {
+            for subtree in subtrees.unwrap_or(&[]) {
+                let x509_cert::ext::pkix::name::GeneralName::DnsName(dns) = &subtree.base else {
+                    continue;
+                };
+                if let Err(reason) = check_preferred_name_syntax(dns.as_str(), false) {
+                    return LintResult::error(format!(
+                        "nameConstraints {field} contains the dNSName base \
+                         \"{}\", which is not in the preferred name syntax \
+                         RFC 5280 §4.2.1.6 requires: {reason}",
+                        truncate_for_detail(dns.as_str())
+                    ));
+                }
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.san.dnsname_syntax
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.6: a `dNSName` in `subjectAltName` is a domain name
+/// in the preferred name syntax.
+///
+/// > When the subjectAltName extension contains a domain name system
+/// > label, the domain name MUST be stored in the dNSName (an
+/// > IA5String).  The name MUST be in the "preferred name syntax", as
+/// > specified by Section 3.5 of \[RFC1034\] and as modified by Section
+/// > 2.1 of \[RFC1123\].  [...] In addition, while the string " " is a
+/// > legal domain name, subjectAltName extensions with a dNSName of " "
+/// > MUST NOT be used.
+///
+/// The commonest real violation is an underscore: `foo_bar.example.com`
+/// is a name many internal DNS servers will happily resolve and no
+/// conforming CA may put in a `dNSName`, because `_` is not one of the
+/// letters, digits and hyphens the preferred name syntax allows.
+///
+/// # Behavior
+///
+/// - `subjectAltName` absent → `NotApplicable`.
+/// - Present and not decodable → `Error`.
+/// - Every `dNSName` entry in the preferred name syntax, allowing a
+///   leading `*` label → `Pass`.
+/// - Any other `dNSName` entry → `Error` naming the entry and the
+///   reason.
+///
+/// # The wildcard deviation
+///
+/// A first label of exactly `*`, in a name that has further labels
+/// under it, passes. The preferred name syntax does not permit `*` and
+/// RFC 5280 blesses wildcard certificates nowhere; RFC 6125 §6.4.3 and
+/// the CA/B Forum Baseline Requirements do, and the public web PKI
+/// issues them in volume, so a lint reading §4.2.1.6 literally here
+/// would report an `Error` on a large fraction of every real corpus.
+/// That is not a finding, it is noise that teaches an operator to
+/// ignore the lint.
+///
+/// The exception is drawn narrowly: `*.example.com` passes, while
+/// `*foo.example.com`, `foo.*.example.com`, `www.*` and a bare `*` do
+/// not. RFC 6125 §6.4.3 forbids partial-label and non-leading wildcards
+/// too, and a bare `*` is a wildcard with nothing beneath it.
+///
+/// Non-`dNSName` entries are not examined.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280SanDnsNameSyntaxLint;
+
+impl Lint for Rfc5280SanDnsNameSyntaxLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.san.dnsname_syntax"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.6"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "dNSName SAN entries must be in the preferred name syntax"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.6")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.6")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_SUBJECT_ALT_NAME) else {
+            return LintResult::NotApplicable;
+        };
+
+        let san = match x509_cert::ext::pkix::SubjectAltName::from_der(ext.extn_value.as_bytes()) {
+            Ok(san) => san,
+            Err(e) => {
+                let text = e.to_string();
+                return LintResult::error(format!(
+                    "subjectAltName extension value is not a decodable \
+                     SubjectAltName, so its dNSName entries cannot be checked: {}",
+                    truncate_for_detail(&text)
+                ));
+            }
+        };
+
+        for entry in &san.0 {
+            let x509_cert::ext::pkix::name::GeneralName::DnsName(dns) = entry else {
+                continue;
+            };
+            if let Err(reason) = check_preferred_name_syntax(dns.as_str(), true) {
+                return LintResult::error(format!(
+                    "subjectAltName contains the dNSName \"{}\", which is not \
+                     in the preferred name syntax RFC 5280 §4.2.1.6 requires: \
+                     {reason}",
+                    truncate_for_detail(dns.as_str())
+                ));
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.keyusage.keycertsign_requires_ca
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.9: a certificate that does not assert `cA` must not
+/// assert `keyCertSign`.
+///
+/// > The cA boolean indicates whether the certified public key may be
+/// > used to verify certificate signatures.  If the cA boolean is not
+/// > asserted, then the keyCertSign bit in the key usage extension MUST
+/// > NOT be asserted.
+///
+/// # Why this is not `applies_to() == Leaf`
+///
+/// The RFC phrases the rule over `cA`, not over chain position, and the
+/// two come apart in exactly the cases worth catching. A certificate
+/// handed to a verifier in an intermediate's slot while asserting
+/// `cA=FALSE` and `keyCertSign` is a more alarming object than a leaf
+/// doing the same thing, and a lint keyed on position would stay silent
+/// about it. So this lint applies everywhere and derives its own
+/// applicability from the certificate.
+///
+/// The complement is [`Rfc5280BasicConstraintsCaLeafLint`], which asks
+/// the position question — may *this* certificate assert `cA` at all —
+/// and so is correctly leaf-only. Together they cover the two ways
+/// `basicConstraints` and `keyUsage` can disagree about whether
+/// something is a CA.
+///
+/// # Behavior
+///
+/// - `keyUsage` absent → `NotApplicable`. Section 4.2.1.9's rule is
+///   conditional on a `keyCertSign` bit existing to be asserted.
+/// - `keyUsage` present and not decodable → `Error`.
+/// - `keyCertSign` not asserted → `Pass`, whatever `basicConstraints`
+///   says. A CA that does not claim to sign certificates with this key
+///   is unusual, not non-conforming.
+/// - `keyCertSign` asserted and `cA=TRUE` → `Pass`.
+/// - `keyCertSign` asserted and `basicConstraints` absent, `cA=FALSE`,
+///   or malformed → `Error`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280KeyCertSignRequiresCaLint;
+
+impl Lint for Rfc5280KeyCertSignRequiresCaLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.keyusage.keycertsign_requires_ca"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.9"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "keyCertSign must not be asserted unless BasicConstraints.cA is TRUE"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.9")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.9")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_KEY_USAGE) else {
+            return LintResult::NotApplicable;
+        };
+
+        let key_usage = match x509_cert::ext::pkix::KeyUsage::from_der(ext.extn_value.as_bytes()) {
+            Ok(ku) => ku,
+            Err(e) => {
+                let text = e.to_string();
+                return LintResult::error(format!(
+                    "keyUsage extension value is not a decodable KeyUsage, so the \
+                     keyCertSign bit cannot be read: {}",
+                    truncate_for_detail(&text)
+                ));
+            }
+        };
+
+        if !key_usage.key_cert_sign() {
+            return LintResult::Pass;
+        }
+        if asserts_ca(cert) {
+            return LintResult::Pass;
+        }
+
+        let because = if find_extension(cert, OID_BASIC_CONSTRAINTS).is_some() {
+            "basicConstraints does not assert cA=TRUE"
+        } else {
+            "there is no basicConstraints extension, which RFC 5280 §4.2.1.9 \
+             gives the same meaning as cA=FALSE"
+        };
+        LintResult::error(format!(
+            "keyUsage asserts keyCertSign but {because}; RFC 5280 §4.2.1.9 \
+             forbids keyCertSign unless the cA boolean is asserted"
+        ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rfc5280.cert.aia.syntax
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.2.1: an `authorityInfoAccess` extension holds at least
+/// one `AccessDescription`.
+///
+/// > AuthorityInfoAccessSyntax  ::=
+/// >         SEQUENCE SIZE (1..MAX) OF AccessDescription
+/// >
+/// > AccessDescription  ::=  SEQUENCE {
+/// >         accessMethod          OBJECT IDENTIFIER,
+/// >         accessLocation        GeneralName  }
+///
+/// # Behavior
+///
+/// - `authorityInfoAccess` absent → `NotApplicable`. The extension is
+///   optional; §4.2.2.1 constrains its contents, not its presence.
+/// - Present and the value is not a decodable
+///   `AuthorityInfoAccessSyntax` → `Error`.
+/// - Present and decodable but empty → `Error`, per the `SIZE (1..MAX)`
+///   constraint, which `x509_cert`'s `Vec<AccessDescription>`
+///   representation does not enforce.
+/// - One or more `AccessDescription`s → `Pass`.
+///
+/// # What a malformed AIA costs
+///
+/// Nothing, during RFC 5280 §6.1 path validation, which never reads the
+/// extension — which is why this is a lint and not a verifier change.
+/// It costs something to everything built on top: a client fetching the
+/// issuer certificate for path building, or an OCSP responder URL for
+/// revocation, reads this extension and finds garbage where the issuer
+/// promised an address. The failure then surfaces as a fetch that never
+/// happens rather than as a certificate that was rejected, which is the
+/// harder kind to diagnose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280AiaSyntaxLint;
+
+impl Lint for Rfc5280AiaSyntaxLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.aia.syntax"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.2.1"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "authorityInfoAccess must decode and hold at least one AccessDescription"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.2.1")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.2.1")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_AUTHORITY_INFO_ACCESS) else {
+            return LintResult::NotApplicable;
+        };
+
+        match x509_cert::ext::pkix::AuthorityInfoAccessSyntax::from_der(ext.extn_value.as_bytes()) {
+            Ok(aia) => {
+                if aia.0.is_empty() {
+                    LintResult::error(
+                        "authorityInfoAccess is an empty SEQUENCE; RFC 5280 \
+                         §4.2.2.1 declares AuthorityInfoAccessSyntax as \
+                         SEQUENCE SIZE (1..MAX) OF AccessDescription",
+                    )
+                } else {
+                    LintResult::Pass
+                }
+            }
+            Err(e) => {
+                let text = e.to_string();
+                LintResult::error(format!(
+                    "authorityInfoAccess extension value is not a decodable \
+                     AuthorityInfoAccessSyntax: {}",
+                    truncate_for_detail(&text)
+                ))
+            }
         }
     }
 }
@@ -1570,5 +2601,981 @@ mod tests {
             lint.spec_url(),
             Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.1.1.2")
         );
+    }
+
+    // -----------------------------------------------------------------
+    // PKIX-9kag: the §4.2.1 / §4.2.2 extension lints
+    //
+    // Oracle for every certificate shape below: the extension DER is
+    // written out byte by byte from the ASN.1 in the cited RFC section,
+    // or built with x509-cert's own encoder for that extension type, and
+    // the three base fixtures' contents are read from
+    // `openssl x509 -inform DER -noout -text`:
+    //
+    //   leaf-p256-365d-san-eku.der  issuer != subject, cA=FALSE,
+    //                               SAN dNSName test.example.com, EKU
+    //                               serverAuth. No AKI, no SKI, no KU.
+    //   int-p256.der                issuer != subject, cA=TRUE critical,
+    //                               KU keyCertSign+cRLSign, SKI. No AKI.
+    //   root-p256.der               issuer == subject, cA=TRUE critical,
+    //                               KU keyCertSign+cRLSign, SKI. No AKI.
+    //
+    // No test uses the code under test as its own oracle: the expected
+    // verdict for each shape comes from the quoted normative text, and
+    // the shapes themselves from `raw_cert`, which edits the DER rather
+    // than going through any lint.
+    // -----------------------------------------------------------------
+
+    use der::Encode as _;
+    use x509_cert::ext::Extension;
+
+    /// Return `cert` with `oid`'s extension replaced by `value` (or
+    /// added if absent), marked `critical`.
+    fn with_ext(
+        cert: &Certificate,
+        oid: ObjectIdentifier,
+        critical: bool,
+        value: &[u8],
+    ) -> Certificate {
+        crate::raw_cert::edit_cert(cert, |c| {
+            let ext = Extension {
+                extn_id: oid,
+                critical,
+                extn_value: der::asn1::OctetString::new(value).expect("wrap extension value"),
+            };
+            let exts = c.tbs_certificate.extensions.get_or_insert_with(Vec::new);
+            exts.retain(|e| e.extn_id != oid);
+            exts.push(ext);
+        })
+    }
+
+    /// Return `cert` with `oid`'s extension removed.
+    fn without_ext(cert: &Certificate, oid: ObjectIdentifier) -> Certificate {
+        crate::raw_cert::edit_cert(cert, |c| {
+            if let Some(exts) = c.tbs_certificate.extensions.as_mut() {
+                exts.retain(|e| e.extn_id != oid);
+            }
+        })
+    }
+
+    /// DER for an `AuthorityKeyIdentifier` with the given fields.
+    fn aki_der(
+        key_identifier: Option<&[u8]>,
+        authority_cert_issuer: bool,
+        authority_cert_serial_number: bool,
+    ) -> Vec<u8> {
+        use x509_cert::ext::pkix::{name::GeneralName, AuthorityKeyIdentifier};
+        AuthorityKeyIdentifier {
+            key_identifier: key_identifier
+                .map(|k| der::asn1::OctetString::new(k).expect("wrap keyIdentifier")),
+            authority_cert_issuer: authority_cert_issuer.then(|| {
+                vec![GeneralName::DnsName(
+                    der::asn1::Ia5String::new("issuer.example.com").expect("ia5"),
+                )]
+            }),
+            authority_cert_serial_number: authority_cert_serial_number.then(|| {
+                x509_cert::serial_number::SerialNumber::new(&[0x04, 0xd2]).expect("serial")
+            }),
+        }
+        .to_der()
+        .expect("encode AuthorityKeyIdentifier")
+    }
+
+    /// DER for a `NameConstraints` whose subtree lists hold the given
+    /// `GeneralName` bases. `None` means the field is absent;
+    /// `Some(&[])` means it is present and empty.
+    fn nc_der(
+        permitted: Option<&[x509_cert::ext::pkix::name::GeneralName]>,
+        excluded: Option<&[x509_cert::ext::pkix::name::GeneralName]>,
+    ) -> Vec<u8> {
+        use x509_cert::ext::pkix::{constraints::name::GeneralSubtree, NameConstraints};
+        let wrap = |names: Option<&[x509_cert::ext::pkix::name::GeneralName]>| {
+            names.map(|ns| {
+                ns.iter()
+                    .map(|base| GeneralSubtree {
+                        base: base.clone(),
+                        minimum: 0,
+                        maximum: None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        NameConstraints {
+            permitted_subtrees: wrap(permitted),
+            excluded_subtrees: wrap(excluded),
+        }
+        .to_der()
+        .expect("encode NameConstraints")
+    }
+
+    /// A `dNSName` `GeneralName`.
+    fn dns(name: &str) -> x509_cert::ext::pkix::name::GeneralName {
+        x509_cert::ext::pkix::name::GeneralName::DnsName(
+            der::asn1::Ia5String::new(name).expect("dNSName is IA5"),
+        )
+    }
+
+    /// DER for a `SubjectAltName` holding the given `GeneralName`s.
+    fn san_der(names: &[x509_cert::ext::pkix::name::GeneralName]) -> Vec<u8> {
+        x509_cert::ext::pkix::SubjectAltName(names.to_vec())
+            .to_der()
+            .expect("encode SubjectAltName")
+    }
+
+    /// DER for a `KeyUsage` asserting exactly `flags`.
+    ///
+    /// Built by folding the slice rather than taking a `FlagSet`
+    /// directly: `FlagSet` belongs to the `flagset` crate, which
+    /// `pkix-lint` does not depend on by name, and the fold lets the
+    /// type be inferred from `KeyUsage`'s field.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `flags` is empty. A `KeyUsage` asserting nothing is not
+    /// a shape any test here wants, and RFC 5280 §4.2.1.3 rules it out
+    /// ("When the keyUsage extension appears in a certificate, at least
+    /// one of the bits MUST be set to 1").
+    fn ku_der(flags: &[x509_cert::ext::pkix::KeyUsages]) -> Vec<u8> {
+        let (first, rest) = flags
+            .split_first()
+            .expect("a KeyUsage should assert at least one bit");
+        let mut set = (*first).into();
+        for flag in rest {
+            set |= *flag;
+        }
+        x509_cert::ext::pkix::KeyUsage(set)
+            .to_der()
+            .expect("encode KeyUsage")
+    }
+
+    /// Unwrap an `Error` result's detail, or panic naming what came back.
+    #[track_caller]
+    fn error_detail(result: LintResult) -> String {
+        match result {
+            LintResult::Error(detail) => detail.into_owned(),
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
+    // --- crate::cert predicates ---------------------------------------
+
+    /// Oracle: `openssl x509 -noout -subject -issuer` on each fixture.
+    /// root-p256 prints the same DN for both; int-p256 does not.
+    #[test]
+    fn self_issued_is_decided_by_the_two_name_fields() {
+        assert!(is_self_issued(&load_cert("root-p256.der")));
+        assert!(!is_self_issued(&load_cert("int-p256.der")));
+        assert!(!is_self_issued(&load_cert("leaf-p256-365d-san-eku.der")));
+    }
+
+    /// Oracle: the `X509v3 Basic Constraints` line of each fixture's
+    /// `openssl x509 -text`. A malformed extension is not an assertion
+    /// of cA, so it answers `false` like an absent one.
+    #[test]
+    fn asserts_ca_follows_basic_constraints() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        assert!(asserts_ca(&load_cert("root-p256.der")));
+        assert!(asserts_ca(&load_cert("int-p256.der")));
+        assert!(!asserts_ca(&leaf));
+        assert!(!asserts_ca(&without_ext(&leaf, OID_BASIC_CONSTRAINTS)));
+        assert!(!asserts_ca(&with_ext(
+            &leaf,
+            OID_BASIC_CONSTRAINTS,
+            true,
+            b"not DER"
+        )));
+    }
+
+    // --- rfc5280.cert.aki.required ------------------------------------
+
+    /// RFC 5280 §4.2.1.1's own exception: "where a CA distributes its
+    /// public key in the form of a 'self-signed' certificate, the
+    /// authority key identifier MAY be omitted". root-p256 carries no
+    /// AKI and must not be faulted for it.
+    #[test]
+    fn aki_required_exempts_a_self_issued_certificate() {
+        let root = load_cert("root-p256.der");
+        assert!(find_extension(&root, OID_AUTHORITY_KEY_IDENTIFIER).is_none());
+        assert_eq!(
+            Rfc5280AkiRequiredLint.check_cert(&root, SubjectKind::IntermediateCa, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// int-p256 is issued by root-p256 and carries no AKI, which
+    /// §4.2.1.1 requires of "all certificates generated by conforming
+    /// CAs".
+    #[test]
+    fn aki_required_faults_an_issued_certificate_with_no_aki() {
+        let detail = error_detail(Rfc5280AkiRequiredLint.check_cert(
+            &load_cert("int-p256.der"),
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(
+            detail.contains("no authorityKeyIdentifier extension"),
+            "got {detail}"
+        );
+    }
+
+    #[test]
+    fn aki_required_accepts_an_aki_carrying_a_key_identifier() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_AUTHORITY_KEY_IDENTIFIER,
+            false,
+            &aki_der(Some(&[0xaa; 20]), false, false),
+        );
+        assert_eq!(
+            Rfc5280AkiRequiredLint.check_cert(&cert, SubjectKind::IntermediateCa, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// The rule is about the `keyIdentifier` field, not the extension.
+    /// An AKI naming the issuer by name and serial satisfies the ASN.1
+    /// and not §4.2.1.1.
+    #[test]
+    fn aki_required_faults_an_aki_without_a_key_identifier() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_AUTHORITY_KEY_IDENTIFIER,
+            false,
+            &aki_der(None, true, true),
+        );
+        let detail =
+            error_detail(Rfc5280AkiRequiredLint.check_cert(&cert, SubjectKind::IntermediateCa, 0));
+        assert!(detail.contains("carries no \nkeyIdentifier") || detail.contains("keyIdentifier"));
+        assert!(detail.contains("not merely the extension"), "got {detail}");
+    }
+
+    #[test]
+    fn aki_required_faults_an_undecodable_aki() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_AUTHORITY_KEY_IDENTIFIER,
+            false,
+            b"not an AuthorityKeyIdentifier",
+        );
+        let detail =
+            error_detail(Rfc5280AkiRequiredLint.check_cert(&cert, SubjectKind::IntermediateCa, 0));
+        assert!(detail.contains("not a decodable"), "got {detail}");
+    }
+
+    // --- rfc5280.cert.ski.required ------------------------------------
+
+    /// §4.2.1.2 states its own applicability: "all certificates
+    /// including the basic constraints extension [...] where the value
+    /// of cA is TRUE". int-p256 is one and carries an SKI.
+    #[test]
+    fn ski_required_accepts_a_ca_carrying_an_ski() {
+        assert_eq!(
+            Rfc5280SkiRequiredLint.check_cert(
+                &load_cert("int-p256.der"),
+                SubjectKind::IntermediateCa,
+                0
+            ),
+            LintResult::Pass
+        );
+    }
+
+    #[test]
+    fn ski_required_faults_a_ca_with_no_ski() {
+        let cert = without_ext(&load_cert("int-p256.der"), OID_SUBJECT_KEY_IDENTIFIER);
+        let detail =
+            error_detail(Rfc5280SkiRequiredLint.check_cert(&cert, SubjectKind::IntermediateCa, 0));
+        assert!(
+            detail.contains("no \nsubjectKeyIdentifier") || detail.contains("subjectKeyIdentifier")
+        );
+        assert!(detail.contains("cA=TRUE"), "got {detail}");
+    }
+
+    /// The gate is `cA=TRUE`, not the position the runner passes. A
+    /// certificate asserting cA=FALSE owes no SKI even when the runner
+    /// hands it over in an intermediate's slot.
+    #[test]
+    fn ski_required_ignores_a_non_ca_whatever_its_position() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        assert!(find_extension(&leaf, OID_SUBJECT_KEY_IDENTIFIER).is_none());
+        for kind in [SubjectKind::IntermediateCa, SubjectKind::AnchorIssued] {
+            assert_eq!(
+                Rfc5280SkiRequiredLint.check_cert(&leaf, kind, 0),
+                LintResult::NotApplicable,
+                "at {kind:?}"
+            );
+        }
+    }
+
+    // --- rfc5280.cert.nc.ca_only --------------------------------------
+
+    #[test]
+    fn nc_ca_only_accepts_a_leaf_without_name_constraints() {
+        assert_eq!(
+            Rfc5280NameConstraintsCaOnlyLint.check_cert(
+                &load_cert("leaf-p256-365d-san-eku.der"),
+                SubjectKind::Leaf,
+                0
+            ),
+            LintResult::Pass
+        );
+    }
+
+    /// "The name constraints extension, which MUST be used only in a CA
+    /// certificate" — criticality is not part of the rule, so both
+    /// spellings are faulted, and the detail says which one it saw.
+    #[test]
+    fn nc_ca_only_faults_a_leaf_at_either_criticality() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        let value = nc_der(Some(&[dns("example.com")]), None);
+
+        let critical = with_ext(&leaf, OID_NAME_CONSTRAINTS, true, &value);
+        let detail = error_detail(Rfc5280NameConstraintsCaOnlyLint.check_cert(
+            &critical,
+            SubjectKind::Leaf,
+            0,
+        ));
+        assert!(detail.contains("critical nameConstraints"), "got {detail}");
+
+        let noncritical = with_ext(&leaf, OID_NAME_CONSTRAINTS, false, &value);
+        let detail = error_detail(Rfc5280NameConstraintsCaOnlyLint.check_cert(
+            &noncritical,
+            SubjectKind::Leaf,
+            0,
+        ));
+        assert!(
+            detail.contains("a nameConstraints extension"),
+            "got {detail}"
+        );
+        assert!(!detail.contains("critical nameConstraints"), "got {detail}");
+    }
+
+    // --- rfc5280.cert.nc.non_empty ------------------------------------
+
+    #[test]
+    fn nc_non_empty_ignores_a_certificate_without_name_constraints() {
+        assert_eq!(
+            Rfc5280NameConstraintsNonEmptyLint.check_cert(
+                &load_cert("int-p256.der"),
+                SubjectKind::IntermediateCa,
+                0
+            ),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// "Conforming CAs MUST NOT issue certificates where name
+    /// constraints is an empty sequence." The DER is `30 00` — written
+    /// out from §4.2.1.10's ASN.1, and the same bytes x509-limbo's
+    /// `webpki::nc::intermediate-permitted-excluded-subtrees-both-null`
+    /// carries.
+    #[test]
+    fn nc_non_empty_faults_an_empty_sequence() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &[0x30, 0x00],
+        );
+        let detail = error_detail(Rfc5280NameConstraintsNonEmptyLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("empty SEQUENCE"), "got {detail}");
+        assert!(detail.contains("constrains \nnothing") || detail.contains("constrains"));
+    }
+
+    /// `GeneralSubtrees ::= SEQUENCE SIZE (1..MAX)`, so two present but
+    /// empty subtree lists constrain nothing either. The DER is
+    /// `30 04 A0 00 A1 00` — the bytes x509-limbo's
+    /// `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences`
+    /// carries, and the shape x509-cert decodes into two empty `Vec`s
+    /// rather than rejecting.
+    #[test]
+    fn nc_non_empty_faults_two_present_but_empty_subtree_lists() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &[0x30, 0x04, 0xa0, 0x00, 0xa1, 0x00],
+        );
+        let detail = error_detail(Rfc5280NameConstraintsNonEmptyLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("both are empty SEQUENCEs"), "got {detail}");
+    }
+
+    /// One empty list and one absent: still nothing constrained, and the
+    /// detail must say which field it found.
+    #[test]
+    fn nc_non_empty_faults_one_empty_list_with_the_other_absent() {
+        let int = load_cert("int-p256.der");
+
+        let cert = with_ext(&int, OID_NAME_CONSTRAINTS, true, &nc_der(Some(&[]), None));
+        let detail = error_detail(Rfc5280NameConstraintsNonEmptyLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("empty permittedSubtrees"), "got {detail}");
+
+        let cert = with_ext(&int, OID_NAME_CONSTRAINTS, true, &nc_der(None, Some(&[])));
+        let detail = error_detail(Rfc5280NameConstraintsNonEmptyLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("empty excludedSubtrees"), "got {detail}");
+    }
+
+    #[test]
+    fn nc_non_empty_accepts_one_non_empty_list() {
+        let int = load_cert("int-p256.der");
+        for value in [
+            nc_der(Some(&[dns("example.com")]), None),
+            nc_der(None, Some(&[dns("bad.example.com")])),
+            nc_der(Some(&[]), Some(&[dns("bad.example.com")])),
+        ] {
+            let cert = with_ext(&int, OID_NAME_CONSTRAINTS, true, &value);
+            assert_eq!(
+                Rfc5280NameConstraintsNonEmptyLint.check_cert(
+                    &cert,
+                    SubjectKind::IntermediateCa,
+                    0
+                ),
+                LintResult::Pass
+            );
+        }
+    }
+
+    #[test]
+    fn nc_non_empty_faults_an_undecodable_extension() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            b"not a NameConstraints",
+        );
+        let detail = error_detail(Rfc5280NameConstraintsNonEmptyLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("not a decodable"), "got {detail}");
+    }
+
+    // --- rfc5280.cert.nc.dnsname_syntax -------------------------------
+
+    #[test]
+    fn nc_dnsname_syntax_accepts_a_well_formed_base() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(Some(&[dns("example.com"), dns("sub.example.com")]), None),
+        );
+        assert_eq!(
+            Rfc5280NameConstraintsDnsNameSyntaxLint.check_cert(
+                &cert,
+                SubjectKind::IntermediateCa,
+                0
+            ),
+            LintResult::Pass
+        );
+    }
+
+    /// §4.2.1.10 grants the leading period to the
+    /// `uniformResourceIdentifier` form only. For a `dNSName` it leaves
+    /// an empty first label, which no domain name has. This is
+    /// x509-limbo's `rfc5280::nc::invalid-dnsname-leading-period`.
+    #[test]
+    fn nc_dnsname_syntax_faults_a_leading_period() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(Some(&[dns(".example.com")]), None),
+        );
+        let detail = error_detail(Rfc5280NameConstraintsDnsNameSyntaxLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("permittedSubtrees"), "got {detail}");
+        assert!(detail.contains(".example.com"), "got {detail}");
+        assert!(detail.contains("label 1 is empty"), "got {detail}");
+    }
+
+    /// Excluded subtrees are examined too, and the detail names the
+    /// field so an operator knows where to look.
+    #[test]
+    fn nc_dnsname_syntax_examines_excluded_subtrees() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(
+                Some(&[dns("example.com")]),
+                Some(&[dns("foo_bar.example.com")]),
+            ),
+        );
+        let detail = error_detail(Rfc5280NameConstraintsDnsNameSyntaxLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains("excludedSubtrees"), "got {detail}");
+        assert!(detail.contains('_'), "got {detail}");
+    }
+
+    /// No spec permits a wildcard in a name-constraint base, and a
+    /// `GeneralSubtree` already covers everything below its base, so
+    /// `*.example.com` is just an invalid name here. Contrast
+    /// `rfc5280.cert.san.dnsname_syntax`, which accepts it.
+    #[test]
+    fn nc_dnsname_syntax_does_not_accept_a_wildcard_base() {
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(Some(&[dns("*.example.com")]), None),
+        );
+        let detail = error_detail(Rfc5280NameConstraintsDnsNameSyntaxLint.check_cert(
+            &cert,
+            SubjectKind::IntermediateCa,
+            0,
+        ));
+        assert!(detail.contains('*'), "got {detail}");
+    }
+
+    /// A lint named for `dNSName` syntax must not quietly become the
+    /// `iPAddress` or `directoryName` lint.
+    #[test]
+    fn nc_dnsname_syntax_ignores_other_name_forms() {
+        use x509_cert::ext::pkix::name::GeneralName;
+        let ip = GeneralName::IpAddress(
+            der::asn1::OctetString::new([192, 0, 2, 0, 255, 255, 255, 0].as_slice())
+                .expect("wrap iPAddress"),
+        );
+        let cert = with_ext(
+            &load_cert("int-p256.der"),
+            OID_NAME_CONSTRAINTS,
+            true,
+            &nc_der(Some(&[ip]), None),
+        );
+        assert_eq!(
+            Rfc5280NameConstraintsDnsNameSyntaxLint.check_cert(
+                &cert,
+                SubjectKind::IntermediateCa,
+                0
+            ),
+            LintResult::Pass
+        );
+    }
+
+    // --- rfc5280.cert.san.dnsname_syntax ------------------------------
+
+    /// leaf-p256-365d-san-eku.der's SAN is `DNS:test.example.com`.
+    #[test]
+    fn san_dnsname_syntax_accepts_the_base_fixture() {
+        assert_eq!(
+            Rfc5280SanDnsNameSyntaxLint.check_cert(
+                &load_cert("leaf-p256-365d-san-eku.der"),
+                SubjectKind::Leaf,
+                0
+            ),
+            LintResult::Pass
+        );
+    }
+
+    #[test]
+    fn san_dnsname_syntax_ignores_a_certificate_with_no_san() {
+        assert_eq!(
+            Rfc5280SanDnsNameSyntaxLint.check_cert(
+                &load_cert("leaf-p256-365d-no-san.der"),
+                SubjectKind::Leaf,
+                0
+            ),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// The preferred name syntax allows letters, digits and hyphens.
+    /// This is x509-limbo's `rfc5280::san::underscore-dns`.
+    #[test]
+    fn san_dnsname_syntax_faults_an_underscore() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_SUBJECT_ALT_NAME,
+            false,
+            &san_der(&[dns("foo_bar.example.com")]),
+        );
+        let detail =
+            error_detail(Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("foo_bar.example.com"), "got {detail}");
+        assert!(
+            detail.contains("letters, digits and hyphens"),
+            "got {detail}"
+        );
+    }
+
+    /// The documented wildcard deviation, and how narrowly it is drawn:
+    /// `*` is accepted as the whole first label and nowhere else.
+    #[test]
+    fn san_dnsname_syntax_accepts_only_a_leading_whole_label_wildcard() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+
+        for ok in ["*.example.com", "*.sub.example.com"] {
+            let cert = with_ext(&leaf, OID_SUBJECT_ALT_NAME, false, &san_der(&[dns(ok)]));
+            assert_eq!(
+                Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0),
+                LintResult::Pass,
+                "{ok} should pass"
+            );
+        }
+        for bad in ["*foo.example.com", "foo.*.example.com", "www.*", "*"] {
+            let cert = with_ext(&leaf, OID_SUBJECT_ALT_NAME, false, &san_der(&[dns(bad)]));
+            let detail =
+                error_detail(Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+            assert!(detail.contains("preferred name syntax"), "{bad}: {detail}");
+        }
+    }
+
+    /// The syntax rules, each with the shape that breaks it. The " "
+    /// case is §4.2.1.6's own explicit prohibition, which the
+    /// empty-label rule would miss because a space is not a period.
+    #[test]
+    fn san_dnsname_syntax_faults_each_malformed_shape() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        let long_label = "a".repeat(64);
+        let long_name = (0..40).map(|_| "abcdef").collect::<Vec<_>>().join(".");
+        let cases: &[(&str, &str)] = &[
+            ("", "the empty string"),
+            (" ", "a single space"),
+            (".example.com", "label 1 is empty"),
+            ("example.com.", "is empty"),
+            ("foo..example.com", "is empty"),
+            ("-foo.example.com", "begins or ends with a hyphen"),
+            ("foo-.example.com", "begins or ends with a hyphen"),
+            (&long_label, "at most 63"),
+            (&long_name, "at most 253"),
+        ];
+        for (name, expected) in cases {
+            let cert = with_ext(&leaf, OID_SUBJECT_ALT_NAME, false, &san_der(&[dns(name)]));
+            let detail =
+                error_detail(Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+            assert!(
+                detail.contains(expected),
+                "{name:?} should report {expected:?}; got {detail}"
+            );
+        }
+        assert_eq!(long_name.len(), 40 * 7 - 1);
+    }
+
+    /// Digit-only labels are legal after RFC 1123 §2.1 relaxed RFC
+    /// 1034's "must start with a letter", which matters because an IPv4
+    /// address in a dNSName is common and is not a syntax defect.
+    #[test]
+    fn san_dnsname_syntax_accepts_digit_labels() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_SUBJECT_ALT_NAME,
+            false,
+            &san_der(&[dns("127.0.0.1"), dns("3com.example.com")]),
+        );
+        assert_eq!(
+            Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+    }
+
+    #[test]
+    fn san_dnsname_syntax_faults_an_undecodable_san() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_SUBJECT_ALT_NAME,
+            false,
+            b"not a SubjectAltName",
+        );
+        let detail =
+            error_detail(Rfc5280SanDnsNameSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("not a decodable"), "got {detail}");
+        assert!(detail.contains("cannot be \nchecked") || detail.contains("cannot be"));
+    }
+
+    // --- rfc5280.cert.keyusage.keycertsign_requires_ca ----------------
+
+    /// §4.2.1.9's rule is conditional on a keyUsage extension existing.
+    #[test]
+    fn keycertsign_ignores_a_certificate_with_no_key_usage() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        assert!(find_extension(&leaf, OID_KEY_USAGE).is_none());
+        assert_eq!(
+            Rfc5280KeyCertSignRequiresCaLint.check_cert(&leaf, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// root-p256 and int-p256 both assert cA=TRUE and keyCertSign,
+    /// which is what a CA is supposed to look like.
+    #[test]
+    fn keycertsign_accepts_a_ca_asserting_both() {
+        for name in ["root-p256.der", "int-p256.der"] {
+            assert_eq!(
+                Rfc5280KeyCertSignRequiresCaLint.check_cert(
+                    &load_cert(name),
+                    SubjectKind::IntermediateCa,
+                    0
+                ),
+                LintResult::Pass,
+                "{name}"
+            );
+        }
+    }
+
+    /// x509-limbo's `rfc5280::leaf-ku-keycertsign`: cA=FALSE with
+    /// keyCertSign asserted.
+    #[test]
+    fn keycertsign_faults_ca_false_with_keycertsign() {
+        use x509_cert::ext::pkix::KeyUsages;
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_KEY_USAGE,
+            true,
+            &ku_der(&[KeyUsages::DigitalSignature, KeyUsages::KeyCertSign]),
+        );
+        let detail =
+            error_detail(Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("does not assert cA=TRUE"), "got {detail}");
+    }
+
+    /// §4.2.1.9 gives an absent basicConstraints the same meaning as
+    /// cA=FALSE, and the detail says so rather than leaving an operator
+    /// to wonder which extension is missing.
+    #[test]
+    fn keycertsign_faults_keycertsign_with_no_basic_constraints() {
+        use x509_cert::ext::pkix::KeyUsages;
+        let cert = with_ext(
+            &without_ext(
+                &load_cert("leaf-p256-365d-san-eku.der"),
+                OID_BASIC_CONSTRAINTS,
+            ),
+            OID_KEY_USAGE,
+            true,
+            &ku_der(&[KeyUsages::KeyCertSign]),
+        );
+        let detail =
+            error_detail(Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("no basicConstraints"), "got {detail}");
+    }
+
+    /// A CA that declines to assert keyCertSign is unusual, not
+    /// non-conforming: the rule only forbids the bit, it never requires
+    /// it.
+    #[test]
+    fn keycertsign_accepts_any_certificate_not_asserting_the_bit() {
+        use x509_cert::ext::pkix::KeyUsages;
+        let value = ku_der(&[KeyUsages::DigitalSignature]);
+        for (name, kind) in [
+            ("leaf-p256-365d-san-eku.der", SubjectKind::Leaf),
+            ("int-p256.der", SubjectKind::IntermediateCa),
+        ] {
+            let cert = with_ext(&load_cert(name), OID_KEY_USAGE, true, &value);
+            assert_eq!(
+                Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, kind, 0),
+                LintResult::Pass,
+                "{name}"
+            );
+        }
+    }
+
+    /// The rule is over `cA`, not over chain position, so a cA=FALSE
+    /// certificate asserting keyCertSign is faulted wherever the runner
+    /// found it. A leaf-only lint would stay silent on the alarming
+    /// case.
+    #[test]
+    fn keycertsign_is_faulted_at_every_position() {
+        use x509_cert::ext::pkix::KeyUsages;
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_KEY_USAGE,
+            true,
+            &ku_der(&[KeyUsages::KeyCertSign]),
+        );
+        for kind in [
+            SubjectKind::Leaf,
+            SubjectKind::IntermediateCa,
+            SubjectKind::AnchorIssued,
+            SubjectKind::Any,
+        ] {
+            assert!(
+                matches!(
+                    Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, kind, 0),
+                    LintResult::Error(_)
+                ),
+                "at {kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn keycertsign_faults_an_undecodable_key_usage() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_KEY_USAGE,
+            true,
+            b"not a KeyUsage",
+        );
+        let detail =
+            error_detail(Rfc5280KeyCertSignRequiresCaLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("not a decodable"), "got {detail}");
+    }
+
+    // --- rfc5280.cert.aia.syntax --------------------------------------
+
+    /// §4.2.2.1 constrains the extension's contents, not its presence.
+    #[test]
+    fn aia_syntax_ignores_a_certificate_with_no_aia() {
+        let leaf = load_cert("leaf-p256-365d-san-eku.der");
+        assert!(find_extension(&leaf, OID_AUTHORITY_INFO_ACCESS).is_none());
+        assert_eq!(
+            Rfc5280AiaSyntaxLint.check_cert(&leaf, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// x509-limbo's `webpki::malformed-aia` carries the nine ASCII bytes
+    /// of the word "malformed" as the extension value, which is not DER
+    /// at all.
+    #[test]
+    fn aia_syntax_faults_an_undecodable_extension() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            b"malformed",
+        );
+        let detail = error_detail(Rfc5280AiaSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("not a decodable"), "got {detail}");
+    }
+
+    /// `SEQUENCE SIZE (1..MAX)`, which x509-cert's
+    /// `Vec<AccessDescription>` does not enforce, so the lint must.
+    #[test]
+    fn aia_syntax_faults_an_empty_sequence() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            &[0x30, 0x00],
+        );
+        let detail = error_detail(Rfc5280AiaSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("empty SEQUENCE"), "got {detail}");
+        assert!(detail.contains("SIZE (1..MAX)"), "got {detail}");
+    }
+
+    #[test]
+    fn aia_syntax_accepts_one_access_description() {
+        use x509_cert::ext::pkix::{
+            name::GeneralName, AccessDescription, AuthorityInfoAccessSyntax,
+        };
+        let value = AuthorityInfoAccessSyntax(vec![AccessDescription {
+            // id-ad-ocsp, RFC 5280 §4.2.2.1.
+            access_method: ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.48.1"),
+            access_location: GeneralName::UniformResourceIdentifier(
+                der::asn1::Ia5String::new("http://ocsp.example.com").expect("ia5"),
+            ),
+        }])
+        .to_der()
+        .expect("encode AuthorityInfoAccessSyntax");
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_AUTHORITY_INFO_ACCESS,
+            false,
+            &value,
+        );
+        assert_eq!(
+            Rfc5280AiaSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+    }
+
+    // --- metadata -----------------------------------------------------
+
+    /// Every lint added under PKIX-9kag carries its citation, its
+    /// severity and the position it applies to. Pinned because the
+    /// classification report in pkix-difftest keys on the ids and the
+    /// scope stance in pkix-path cites the applicability.
+    #[test]
+    fn the_new_lints_declare_their_metadata() {
+        let expected: &[(&dyn Lint, &str, &str, SubjectKind)] = &[
+            (
+                &Rfc5280AkiRequiredLint,
+                "rfc5280.cert.aki.required",
+                "RFC 5280 §4.2.1.1",
+                SubjectKind::Any,
+            ),
+            (
+                &Rfc5280SkiRequiredLint,
+                "rfc5280.cert.ski.required",
+                "RFC 5280 §4.2.1.2",
+                SubjectKind::IntermediateCa,
+            ),
+            (
+                &Rfc5280NameConstraintsCaOnlyLint,
+                "rfc5280.cert.nc.ca_only",
+                "RFC 5280 §4.2.1.10",
+                SubjectKind::Leaf,
+            ),
+            (
+                &Rfc5280NameConstraintsNonEmptyLint,
+                "rfc5280.cert.nc.non_empty",
+                "RFC 5280 §4.2.1.10",
+                SubjectKind::Any,
+            ),
+            (
+                &Rfc5280NameConstraintsDnsNameSyntaxLint,
+                "rfc5280.cert.nc.dnsname_syntax",
+                "RFC 5280 §4.2.1.10",
+                SubjectKind::Any,
+            ),
+            (
+                &Rfc5280SanDnsNameSyntaxLint,
+                "rfc5280.cert.san.dnsname_syntax",
+                "RFC 5280 §4.2.1.6",
+                SubjectKind::Any,
+            ),
+            (
+                &Rfc5280KeyCertSignRequiresCaLint,
+                "rfc5280.cert.keyusage.keycertsign_requires_ca",
+                "RFC 5280 §4.2.1.9",
+                SubjectKind::Any,
+            ),
+            (
+                &Rfc5280AiaSyntaxLint,
+                "rfc5280.cert.aia.syntax",
+                "RFC 5280 §4.2.2.1",
+                SubjectKind::Any,
+            ),
+        ];
+        for (lint, id, citation, applies_to) in expected {
+            assert_eq!(lint.id(), *id);
+            assert_eq!(lint.citation(), *citation);
+            assert_eq!(lint.applies_to(), *applies_to, "{id}");
+            assert_eq!(lint.severity(), Severity::Error, "{id}");
+            assert_eq!(lint.scope(), Scope::Certificate, "{id}");
+            assert!(
+                lint.spec_section_id()
+                    .is_some_and(|s| s.starts_with("rfc5280-")),
+                "{id} must carry an OSCAL-shaped spec_section_id"
+            );
+            assert!(
+                lint.spec_url()
+                    .is_some_and(|u| u.starts_with("https://www.rfc-editor.org/rfc/rfc5280#")),
+                "{id} must carry a spec_url"
+            );
+        }
     }
 }

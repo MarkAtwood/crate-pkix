@@ -55,15 +55,41 @@ layer. This is intentional:
 
 ## Built-in lints (`pkix-lint::rfc5280`)
 
+Thirteen RFC 5280 lints, each citing the section it enforces. `Scope` is
+the chain position the lint asks about; see `SubjectKind` and
+`LintRunner::run_chain`, which takes one per certificate.
+
 | ID | Rule | Scope |
 |----|------|-------|
-| `rfc5280.cert.serial_number.max_octets` | Certificate `serialNumber` length cap (RFC 5280 §4.1.2.2) | Any |
+| `rfc5280.cert.serial_number.max_octets` | `serialNumber` length cap (§4.1.2.2) | Any |
+| `rfc5280.cert.signature_algorithm_match` | Outer `signatureAlgorithm` equals `tbsCertificate.signature` (§4.1.1.2) | Any |
+| `rfc5280.cert.aki.required` | `authorityKeyIdentifier` `keyIdentifier` present unless self-issued (§4.2.1.1) | Any |
+| `rfc5280.cert.ski.required` | `subjectKeyIdentifier` present on a `cA=TRUE` certificate (§4.2.1.2) | `IntermediateCa` |
+| `rfc5280.cert.keyusage.keycertsign_requires_ca` | `keyCertSign` only with `cA=TRUE` (§4.2.1.9) | Any |
+| `rfc5280.cert.bc.ca_false_for_leaf` | End-entity must not assert `cA=TRUE` (§4.2.1.9) | Leaf |
+| `rfc5280.cert.san.required_when_subject_empty` | Critical `subjectAltName` when the subject is empty (§4.2.1.6) | Any |
+| `rfc5280.cert.san.dnsname_syntax` | `dNSName` SAN entries in the preferred name syntax (§4.2.1.6) | Any |
+| `rfc5280.cert.eku.server_auth_required` | `id-kp-serverAuth` on a TLS server leaf (§4.2.1.12) | Leaf |
+| `rfc5280.cert.nc.ca_only` | `nameConstraints` only in a CA certificate (§4.2.1.10) | Leaf |
+| `rfc5280.cert.nc.non_empty` | `nameConstraints` constrains something (§4.2.1.10) | Any |
+| `rfc5280.cert.nc.dnsname_syntax` | `dNSName` constraint bases in the preferred name syntax (§4.2.1.10) | Any |
+| `rfc5280.cert.aia.syntax` | `authorityInfoAccess` decodes and is non-empty (§4.2.2.1) | Any |
+
+Two notes the module documentation expands on. `rfc5280.cert.eku.server_auth_required`
+is use-case specific to TLS server certificates and must be registered through a
+profile that bundles it with other TLS-server lints, not against arbitrary leaves.
+And every lint that decodes an extension in order to check its contents reports a
+decode failure as an `Error`, so one malformed extension draws a finding from each
+lint that reads it — deliberate, and measured, under "A malformed extension is an
+`Error`, from every lint that reads it".
 
 CA/B Forum TLS BR lints (`cabf.br.tls.*`) — SC-081 phased validity caps,
-SHA-1 prohibition, RSA min-key-size, SAN/EKU presence, `BasicConstraints`
-cA-flag — are in [`pkix-lint-cabf::cabf_tls_br`], marked "reference / not
-authoritative": project policy (see workspace `AGENTS.md`) is that vendor and
-industry-forum policy interpretations stay out of the main crate.
+SHA-1 prohibition, RSA key sizes, SAN presence and criticality, EKU presence,
+`BasicConstraints` cA-flag, `commonName`/SAN consistency, and the Root CA
+`authorityKeyIdentifier` field table — are in [`pkix-lint-cabf::cabf_tls_br`],
+marked "reference / not authoritative": project policy (see workspace
+`AGENTS.md`) is that vendor and industry-forum policy interpretations stay out
+of the main crate.
 
 [`pkix-lint-cabf`]: https://docs.rs/pkix-lint-cabf
 [`pkix-lint-cabf::cabf_tls_br`]: https://docs.rs/pkix-lint-cabf/latest/pkix_lint_cabf/cabf_tls_br/

@@ -296,7 +296,11 @@ where
 /// (typical ~64-128), or `der::Error` message (typical ~50). Truncated
 /// values are still useful for operator debugging — the leading bytes
 /// usually identify the offender uniquely.
-pub(crate) const DETAIL_MAX_BYTES: usize = 256;
+///
+/// Public because the cap is part of the contract
+/// [`truncate_for_detail`] offers to out-of-crate [`Lint`]
+/// implementations, not merely an internal constant.
+pub const DETAIL_MAX_BYTES: usize = 256;
 
 /// Truncate an attacker-controlled string for inclusion in a
 /// [`LintResult`] detail message. Values longer than [`DETAIL_MAX_BYTES`]
@@ -307,7 +311,30 @@ pub(crate) const DETAIL_MAX_BYTES: usize = 256;
 /// Use for every cert-derived string flowing into a `format!` /
 /// `LintResult::error` / `LintResult::warn` call. See PKIX-7f92.52 for
 /// the threat model rationale.
-pub(crate) fn truncate_for_detail(s: &str) -> Cow<'_, str> {
+///
+/// This is public because the rule applies to every `Lint`
+/// implementation, not only the ones in this crate: a lint in
+/// `pkix-lint-cabf`, or in a downstream crate, interpolates the same
+/// attacker-controlled strings into the same `Finding` emit paths and
+/// needs the same cap. Copying the function per crate would let the
+/// copies drift.
+///
+/// # Examples
+///
+/// ```
+/// use pkix_lint::{truncate_for_detail, LintResult, DETAIL_MAX_BYTES};
+///
+/// let common_name = "Example.COM";
+/// let _ = LintResult::error(format!(
+///     "subject CN \"{}\" is not a dNSName in the SAN",
+///     truncate_for_detail(common_name)
+/// ));
+///
+/// let huge = "a".repeat(DETAIL_MAX_BYTES * 4);
+/// assert!(truncate_for_detail(&huge).ends_with("bytes total)"));
+/// ```
+#[must_use]
+pub fn truncate_for_detail(s: &str) -> Cow<'_, str> {
     if s.len() <= DETAIL_MAX_BYTES {
         return Cow::Borrowed(s);
     }
@@ -336,6 +363,7 @@ pub(crate) fn truncate_for_detail(s: &str) -> Cow<'_, str> {
 #[path = "../tests/support/raw_cert.rs"]
 pub(crate) mod raw_cert;
 
+pub mod cert;
 pub mod deviation;
 #[cfg(feature = "oscal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
