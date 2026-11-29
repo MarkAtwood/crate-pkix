@@ -45,8 +45,9 @@ currently ships lints only for TLS BR.
 | `cabf.br.tls.crl.extensions.criticality` | TLS BR §7.2.2 | Error | *(CRL)* |
 | `cabf.br.tls.crl.entry.reason_code` | TLS BR §7.2.2 | Error | *(CRL)* |
 | `cabf.br.tls.crl.validity.next_update` | TLS BR §7.2 | Error | *(CRL)* |
+| `cabf.br.tls.crl.scope.indirect` | TLS BR §7.2 | Error | *(CRL)* |
 
-Thirteen lints: nine certificate lints and, since `PKIX-74lu`, four
+Fourteen lints: nine certificate lints and, since `PKIX-74lu`, five
 `Scope::Crl` lints for the §7.2 CRL profile. `all_lints()` holds both
 sets, so one `LintRunner` serves `run_cert` and `run_crl` with each
 reaching only its own scope.
@@ -65,6 +66,29 @@ return `NotApplicable` when it does not decode (PKIX-64rb).
 list is `all_lints()` plus one non-CA/B-Forum id.
 
 ## Intentional divergences
+
+### There is no CA/B Forum lint for the `signatureAlgorithm` match
+
+BR §7.2's CRL Fields table requires the encoded `signatureAlgorithm` to
+be "byte-for-byte identical to the `tbsCertList.signature`". No
+`cabf.br.tls.crl.*` lint checks it, because
+`rfc5280.crl.signature.algorithm_match` already does.
+
+RFC 5280 §5.1.1.2 states the same rule in weaker words — the outer field
+"MUST contain the same algorithm identifier as the signature field in the
+sequence TBSCertList" — which on a literal reading admits two encodings
+of one algorithm, such as absent versus explicit NULL parameters. The
+forum's phrasing closes that.
+
+The RFC lint compares the decoded `AlgorithmIdentifier` structurally, so
+the `parameters` field compares as the ASN.1 value it is and the two
+encodings are not equal. The stricter rule is therefore already enforced,
+and a second lint would fire on the same certificate for the same reason
+with a different id — which costs an operator two deviations for one
+defect. There is a test for the distinguishing case
+(`the_same_oid_with_different_parameter_encodings_is_refused`) so that
+this claim is checked rather than asserted.
+
 
 ### The duplicate-serial rule is not in the BRs, so no lint asserts it
 

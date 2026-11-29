@@ -33,6 +33,7 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.extensions.syntax` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.extensions.criticality` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.crl.extensions.criticality` | RFC 5280 §5.2, §5.3 | Error | *(CRL)* |
+| `rfc5280.crl.signature.algorithm_match` | RFC 5280 §5.1.1.2 | Error | *(CRL)* |
 | `rfc5280.cert.aki.required` | RFC 5280 §4.2.1.1 | Error | Any |
 | `rfc5280.cert.ski.required` | RFC 5280 §4.2.1.2 | Error | `IntermediateCa` |
 | `rfc5280.cert.ku.keycertsign_ca_only` | RFC 5280 §4.2.1.9 | Error | Any |

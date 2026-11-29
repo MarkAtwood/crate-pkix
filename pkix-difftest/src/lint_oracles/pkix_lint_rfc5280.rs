@@ -168,8 +168,9 @@ mod tests {
                 "rfc5280.cert.bc.leaf_not_ca",
                 "rfc5280.cert.eku.server_auth",
                 "rfc5280.cert.extensions.criticality",
-                // rfc5280.crl.extensions.criticality is deliberately not
-                // here. This oracle lints the certificates of a chain, and
+                // rfc5280.crl.extensions.criticality and
+                // rfc5280.crl.signature.algorithm_match are deliberately
+                // not here. This oracle lints the certificates of a chain, and
                 // a Scope::Crl lint is unreachable from run_cert -- adding
                 // it would record nothing and suggest coverage the corpus
                 // does not have. x509-limbo ships CRLs but the harness has

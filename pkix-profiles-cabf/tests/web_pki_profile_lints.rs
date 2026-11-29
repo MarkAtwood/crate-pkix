@@ -49,6 +49,7 @@ const EXPECTED_IDS: &[&str] = &[
     // skips these and a CRL run skips the rest.
     "cabf.br.tls.crl.entry.reason_code",
     "cabf.br.tls.crl.extensions.criticality",
+    "cabf.br.tls.crl.scope.indirect",
     "cabf.br.tls.crl.validity.next_update",
     "cabf.br.tls.crl.version.v2",
     "cabf.br.tls.eku.server_auth",

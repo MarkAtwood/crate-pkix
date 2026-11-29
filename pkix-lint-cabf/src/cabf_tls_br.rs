@@ -1412,6 +1412,7 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
         Box::new(CabfCrlExtensionCriticalityLint),
         Box::new(CabfCrlReasonCodeLint),
         Box::new(CabfCrlNextUpdateLint),
+        Box::new(CabfCrlIndirectProhibitedLint),
     ]
 }
 
@@ -1751,6 +1752,125 @@ impl Lint for CabfCrlReasonCodeLint {
                     }
                     _ => {}
                 }
+            }
+        }
+
+        LintResult::Pass
+    }
+}
+
+/// `certificateIssuer` CRL entry extension — RFC 5280 §5.3.3.
+const OID_CERTIFICATE_ISSUER_CRL: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.29");
+
+/// CA/B Forum TLS BR §7.2: a CA does not issue indirect CRLs.
+///
+/// > CAs MUST NOT issue indirect CRLs (i.e., the issuer of the CRL is not
+/// > the issuer of all Certificates that are included in the scope of the
+/// > CRL).
+///
+/// This is a forum rule and not an RFC 5280 one. RFC 5280 supports
+/// indirect CRLs deliberately — §5.2.5's `issuingDistributionPoint`
+/// carries an `indirectCRL` boolean for the purpose and §5.3.3 defines
+/// the `certificateIssuer` entry extension to attribute entries — and
+/// `pkix-revocation` implements them. The forum forbids them in the web
+/// PKI, so this lint is the only place that says so.
+///
+/// # Two signals, and the second is the one worth having
+///
+/// A CRL declares itself indirect by setting `indirectCRL` in its
+/// `issuingDistributionPoint`. Reading that flag is the obvious check and
+/// also the less useful one: a CA violating the prohibition is not
+/// especially likely to have helpfully declared it.
+///
+/// The substantive signal is a `certificateIssuer` CRL entry extension.
+/// RFC 5280 §5.3.3 defines it as identifying "the certificate issuer
+/// associated with an entry in an indirect CRL", so an entry carrying one
+/// is attributing a revocation to an issuer other than the CRL's own —
+/// which is what "indirect" means, declared or not. A CRL carrying one
+/// without setting `indirectCRL` is both indirect and lying about it, and
+/// that is the shape this lint exists to catch.
+///
+/// # Behavior
+///
+/// - `issuingDistributionPoint` asserts `indirectCRL` → `Error`.
+/// - Any entry carries a `certificateIssuer` extension → `Error`, naming
+///   the entry's serial.
+/// - Neither → `Pass`. A CRL with no `issuingDistributionPoint` at all is
+///   a full and complete CRL in BR §7.2's terms and cannot be indirect.
+/// - An `issuingDistributionPoint` that does not decode → `Pass`;
+///   `rfc5280.cert.extensions.syntax` is the lint that reports a
+///   malformed extension (PKIX-64rb), and this one has nothing to say
+///   about contents it cannot read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CabfCrlIndirectProhibitedLint;
+
+impl Lint for CabfCrlIndirectProhibitedLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.crl.scope.indirect"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CAs must not issue indirect CRLs"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-br-tls-7.2")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        let tbs = &crl.tbs_cert_list;
+
+        let declares_indirect = tbs
+            .crl_extensions
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .find(|e| e.extn_id == OID_ISSUING_DISTRIBUTION_POINT)
+            .and_then(|e| {
+                x509_cert::ext::pkix::crl::IssuingDistributionPoint::from_der(
+                    e.extn_value.as_bytes(),
+                )
+                .ok()
+            })
+            .is_some_and(|idp| idp.indirect_crl);
+
+        if declares_indirect {
+            return LintResult::error(
+                "the issuingDistributionPoint asserts indirectCRL; CA/B Forum TLS BR \
+                 §7.2 says CAs MUST NOT issue indirect CRLs",
+            );
+        }
+
+        for entry in tbs.revoked_certificates.as_deref().unwrap_or(&[]) {
+            if entry
+                .crl_entry_extensions
+                .as_deref()
+                .unwrap_or(&[])
+                .iter()
+                .any(|e| e.extn_id == OID_CERTIFICATE_ISSUER_CRL)
+            {
+                return LintResult::error(format!(
+                    "the entry for serial {} carries a certificateIssuer extension, \
+                     which RFC 5280 §5.3.3 defines only for an indirect CRL; CA/B \
+                     Forum TLS BR §7.2 says CAs MUST NOT issue indirect CRLs",
+                    entry.serial_number
+                ));
             }
         }
 

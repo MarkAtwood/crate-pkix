@@ -2455,6 +2455,99 @@ impl Lint for Rfc5280ExtensionSyntaxLint {
 }
 
 // ---------------------------------------------------------------------------
+// rfc5280.crl.signature.algorithm_match
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §5.1.1.2: a CRL's outer `signatureAlgorithm` and its
+/// `tbsCertList.signature` are the same algorithm identifier.
+///
+/// > This field MUST contain the same algorithm identifier as the
+/// > signature field in the sequence TBSCertList.
+///
+/// The CRL counterpart of
+/// [`rfc5280.cert.signature.algorithm_match`][Rfc5280SignatureAlgorithmMatchLint],
+/// which is §4.1.1.2's identical rule for a certificate, and it compares
+/// the same way: structural equality on the decoded
+/// `AlgorithmIdentifier`, so the OID and the `parameters` field must both
+/// agree.
+///
+/// # Why a mismatch matters rather than merely being untidy
+///
+/// A verifier that reads the algorithm from one field and the signature
+/// from the other can be made to check a signature under an algorithm the
+/// signer did not use. The two fields exist because the inner one is
+/// covered by the signature and the outer one is not, so the outer is the
+/// one an attacker can edit — and the rule is what makes editing it
+/// detectable rather than effective.
+///
+/// # This also satisfies the CA/B Forum's tighter wording
+///
+/// TLS BR §7.2's CRL Fields table requires the encoded `signatureAlgorithm`
+/// to be "byte-for-byte identical to the `tbsCertList.signature`", which
+/// is stricter than §5.1.1.2's "same algorithm identifier" — the RFC's
+/// phrasing admits two encodings of one algorithm, such as absent versus
+/// explicit NULL parameters. Structural equality on the decoded value
+/// rejects that too, because the `parameters` field compares as the ASN.1
+/// value it is. So there is no separate `cabf.br.tls.crl.*` lint for it:
+/// one check covers both, and the forum rule is noted in
+/// `pkix-lint-cabf/divergences.md` rather than duplicated.
+///
+/// # Behavior
+///
+/// - The two algorithm identifiers are equal → `Pass`.
+/// - They differ → `Error`, naming both OIDs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280CrlSignatureAlgorithmMatchLint;
+
+impl Lint for Rfc5280CrlSignatureAlgorithmMatchLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.crl.signature.algorithm_match"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §5.1.1.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Crl
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "CRL signatureAlgorithm must match tbsCertList.signature"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-5.1.1.2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-5.1.1.2")
+    }
+
+    fn check_crl(&self, crl: &x509_cert::crl::CertificateList, _now_unix: u64) -> LintResult {
+        let outer = &crl.signature_algorithm;
+        let inner = &crl.tbs_cert_list.signature;
+        if outer == inner {
+            LintResult::Pass
+        } else {
+            LintResult::error(format!(
+                "outer signatureAlgorithm ({}) does not match tbsCertList.signature \
+                 ({}); RFC 5280 §5.1.1.2 requires both to be identical",
+                outer.oid, inner.oid
+            ))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // rfc5280.crl.extensions.criticality
 // ---------------------------------------------------------------------------
 

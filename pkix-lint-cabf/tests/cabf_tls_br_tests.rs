@@ -1253,6 +1253,7 @@ fn all_lints_holds_the_whole_bundle() {
             // scopes, so one runner serves run_cert and run_crl.
             "cabf.br.tls.crl.entry.reason_code",
             "cabf.br.tls.crl.extensions.criticality",
+            "cabf.br.tls.crl.scope.indirect",
             "cabf.br.tls.crl.validity.next_update",
             "cabf.br.tls.crl.version.v2",
             "cabf.br.tls.eku.server_auth",
@@ -1700,5 +1701,253 @@ mod crl_profile {
             );
             assert!(l.citation().contains("7.2"), "{}", l.id());
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// BR §7.2: no indirect CRLs (PKIX-74lu follow-on)
+// ---------------------------------------------------------------------------
+
+mod crl_indirect {
+    use der::Encode as _;
+    use pkix_lint::{Lint as _, LintResult};
+    use pkix_lint_cabf::cabf_tls_br::CabfCrlIndirectProhibitedLint;
+    use x509_cert::crl::{CertificateList, RevokedCert, TbsCertList};
+
+    const THIS_UPDATE: u64 = 1_760_000_000;
+
+    fn oid(s: &str) -> der::asn1::ObjectIdentifier {
+        der::asn1::ObjectIdentifier::new_unwrap(s)
+    }
+
+    fn time(secs: u64) -> x509_cert::time::Time {
+        x509_cert::time::Time::UtcTime(
+            der::asn1::UtcTime::from_unix_duration(core::time::Duration::from_secs(secs))
+                .expect("representable UTCTime"),
+        )
+    }
+
+    fn ext(id: &str, critical: bool, value: Vec<u8>) -> x509_cert::ext::Extension {
+        x509_cert::ext::Extension {
+            extn_id: oid(id),
+            critical,
+            extn_value: der::asn1::OctetString::new(value).expect("wrap extension value"),
+        }
+    }
+
+    fn idp_ext(indirect: bool) -> x509_cert::ext::Extension {
+        let der = x509_cert::ext::pkix::crl::IssuingDistributionPoint {
+            distribution_point: None,
+            only_contains_user_certs: false,
+            only_contains_ca_certs: false,
+            only_some_reasons: None,
+            indirect_crl: indirect,
+            only_contains_attribute_certs: false,
+        }
+        .to_der()
+        .expect("encode IssuingDistributionPoint");
+        ext("2.5.29.28", true, der)
+    }
+
+    fn crl(
+        exts: Vec<x509_cert::ext::Extension>,
+        entry_exts: Vec<x509_cert::ext::Extension>,
+    ) -> CertificateList {
+        let alg = x509_cert::spki::AlgorithmIdentifierOwned {
+            oid: oid("1.2.840.10045.4.3.2"),
+            parameters: None,
+        };
+        let entries = if entry_exts.is_empty() {
+            None
+        } else {
+            Some(vec![RevokedCert {
+                serial_number: x509_cert::serial_number::SerialNumber::new(&[0x2a])
+                    .expect("one-octet serial"),
+                revocation_date: time(THIS_UPDATE),
+                crl_entry_extensions: Some(entry_exts),
+            }])
+        };
+        CertificateList {
+            tbs_cert_list: TbsCertList {
+                version: x509_cert::Version::V2,
+                signature: alg.clone(),
+                issuer: x509_cert::name::Name::default(),
+                this_update: time(THIS_UPDATE),
+                next_update: Some(time(THIS_UPDATE + 86_400)),
+                revoked_certificates: entries,
+                crl_extensions: if exts.is_empty() { None } else { Some(exts) },
+            },
+            signature_algorithm: alg,
+            signature: der::asn1::BitString::from_bytes(&[0x00])
+                .expect("placeholder signature encodes"),
+        }
+    }
+
+    #[track_caller]
+    fn detail(r: LintResult) -> String {
+        match r {
+            LintResult::Error(d) => d.into_owned(),
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
+    /// A full and complete CRL with no IDP cannot be indirect.
+    #[test]
+    fn a_direct_crl_passes() {
+        assert_eq!(
+            CabfCrlIndirectProhibitedLint.check_crl(&crl(vec![], vec![]), 0),
+            LintResult::Pass
+        );
+        // And an IDP that exists but does not assert indirectCRL.
+        assert_eq!(
+            CabfCrlIndirectProhibitedLint.check_crl(&crl(vec![idp_ext(false)], vec![]), 0),
+            LintResult::Pass
+        );
+    }
+
+    /// The declared case: `indirectCRL` set in the IDP.
+    #[test]
+    fn a_declared_indirect_crl_is_refused() {
+        let d =
+            detail(CabfCrlIndirectProhibitedLint.check_crl(&crl(vec![idp_ext(true)], vec![]), 0));
+        assert!(d.contains("indirectCRL"), "got {d}");
+        assert!(d.contains("7.2"), "got {d}");
+    }
+
+    /// **The case worth having.** A `certificateIssuer` entry extension
+    /// makes a CRL indirect in substance — RFC 5280 §5.3.3 defines it
+    /// only for an indirect CRL — whether or not the IDP declares it. A
+    /// CA breaking the prohibition is unlikely to also set the flag.
+    #[test]
+    fn an_undeclared_indirect_crl_is_refused_too() {
+        let certificate_issuer = ext("2.5.29.29", true, vec![0x30, 0x00]);
+        // No IDP at all, so the flag says nothing.
+        let d = detail(
+            CabfCrlIndirectProhibitedLint.check_crl(&crl(vec![], vec![certificate_issuer]), 0),
+        );
+        assert!(d.contains("certificateIssuer"), "got {d}");
+        assert!(d.contains("5.3.3"), "names what defines it: {d}");
+        assert!(
+            d.contains("2A") || d.contains("42"),
+            "names the serial: {d}"
+        );
+    }
+
+    /// A malformed IDP is `rfc5280.cert.extensions.syntax`'s finding, not
+    /// this lint's (PKIX-64rb). Reporting it here would mean two lints
+    /// firing on one defect.
+    #[test]
+    fn a_malformed_idp_is_not_this_lints_finding() {
+        let garbage = ext("2.5.29.28", true, vec![0xff, 0xfe]);
+        assert_eq!(
+            CabfCrlIndirectProhibitedLint.check_crl(&crl(vec![garbage], vec![]), 0),
+            LintResult::Pass
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5280 §5.1.1.2 via the CRL layer, and the BR tightening it satisfies
+// ---------------------------------------------------------------------------
+
+mod crl_signature_match {
+    use pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint;
+    use pkix_lint::{Lint as _, LintResult, Scope};
+    use x509_cert::crl::{CertificateList, TbsCertList};
+
+    fn oid(s: &str) -> der::asn1::ObjectIdentifier {
+        der::asn1::ObjectIdentifier::new_unwrap(s)
+    }
+
+    fn alg(o: &str, params: Option<der::asn1::Any>) -> x509_cert::spki::AlgorithmIdentifierOwned {
+        x509_cert::spki::AlgorithmIdentifierOwned {
+            oid: oid(o),
+            parameters: params,
+        }
+    }
+
+    fn crl(
+        outer: x509_cert::spki::AlgorithmIdentifierOwned,
+        inner: x509_cert::spki::AlgorithmIdentifierOwned,
+    ) -> CertificateList {
+        let time = x509_cert::time::Time::UtcTime(
+            der::asn1::UtcTime::from_unix_duration(core::time::Duration::from_secs(1_760_000_000))
+                .expect("representable UTCTime"),
+        );
+        CertificateList {
+            tbs_cert_list: TbsCertList {
+                version: x509_cert::Version::V2,
+                signature: inner,
+                issuer: x509_cert::name::Name::default(),
+                this_update: time,
+                next_update: Some(time),
+                revoked_certificates: None,
+                crl_extensions: None,
+            },
+            signature_algorithm: outer,
+            signature: der::asn1::BitString::from_bytes(&[0x00])
+                .expect("placeholder signature encodes"),
+        }
+    }
+
+    const ECDSA_SHA256: &str = "1.2.840.10045.4.3.2";
+    const ECDSA_SHA384: &str = "1.2.840.10045.4.3.3";
+
+    #[test]
+    fn matching_algorithms_pass() {
+        let c = crl(alg(ECDSA_SHA256, None), alg(ECDSA_SHA256, None));
+        assert_eq!(
+            Rfc5280CrlSignatureAlgorithmMatchLint.check_crl(&c, 0),
+            LintResult::Pass
+        );
+    }
+
+    /// The outer field is the one not covered by the signature, so it is
+    /// the one an attacker can edit. §5.1.1.2 is what makes the edit
+    /// detectable.
+    #[test]
+    fn a_different_oid_is_refused_and_names_both() {
+        let c = crl(alg(ECDSA_SHA384, None), alg(ECDSA_SHA256, None));
+        match Rfc5280CrlSignatureAlgorithmMatchLint.check_crl(&c, 0) {
+            LintResult::Error(d) => {
+                assert!(d.contains(ECDSA_SHA384), "names the outer OID: {d}");
+                assert!(d.contains(ECDSA_SHA256), "names the inner OID: {d}");
+                assert!(d.contains("5.1.1.2"), "got {d}");
+            }
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
+    /// The case that distinguishes RFC 5280's "same algorithm identifier"
+    /// from the CA/B Forum's "byte-for-byte identical": one OID, two
+    /// encodings, absent versus explicit NULL parameters.
+    ///
+    /// Structural equality rejects it, so this one lint satisfies the
+    /// forum's tighter wording and no `cabf.br.tls.crl.*` duplicate is
+    /// needed. See pkix-lint-cabf/divergences.md.
+    #[test]
+    fn the_same_oid_with_different_parameter_encodings_is_refused() {
+        let explicit_null =
+            der::asn1::Any::new(der::Tag::Null, [].as_slice()).expect("NULL Any is well-formed");
+        let c = crl(
+            alg(ECDSA_SHA256, Some(explicit_null)),
+            alg(ECDSA_SHA256, None),
+        );
+        assert!(
+            matches!(
+                Rfc5280CrlSignatureAlgorithmMatchLint.check_crl(&c, 0),
+                LintResult::Error(_)
+            ),
+            "absent and explicit-NULL parameters are not byte-for-byte identical"
+        );
+    }
+
+    #[test]
+    fn it_is_a_crl_scope_lint() {
+        assert_eq!(Rfc5280CrlSignatureAlgorithmMatchLint.scope(), Scope::Crl);
+        assert_eq!(
+            Rfc5280CrlSignatureAlgorithmMatchLint.id(),
+            "rfc5280.crl.signature.algorithm_match"
+        );
     }
 }
