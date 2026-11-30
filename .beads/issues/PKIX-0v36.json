@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-0v36",
+  "title": "Does any lint own an empty extKeyUsage SEQUENCE?",
+  "description": "RFC 5280 section 4.2.1.12's ASN.1 is\n\n    ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId\n\nso an extKeyUsage extension that is present and lists no usages is\nforbidden by the SIZE constraint. x509-limbo's\nrfc5280::eku::ee-eku-empty is exactly that certificate and expects\nFAILURE; pkix-path passes it.\n\nSurfaced by PKIX-bnh7, which wired the corpus's extended_key_usage\nthrough to ValidationPolicy::required_leaf_eku and fixed the sibling\nentry rfc5280::eku::ee-wrong-eku. This one that wiring cannot reach:\nthe testcase's extended_key_usage is the empty list, so it requires no\npurpose of the leaf and required_leaf_eku has nothing to enforce. The\ndefect is in what the CA issued, not in what the caller asked.\n\nSo it is a lint question, and the question is whether a lint already\nowns it:\n\n1. Does x509-cert's ExtendedKeyUsage decoder enforce SIZE (1..MAX)? If\n   it does, an empty SEQUENCE fails to decode and\n   rfc5280.cert.extensions.syntax already reports it -- in which case\n   the entry reclassifies from 'harness' to 'scope' with that lint as\n   its owner, and the only work is the reclassification. Check by\n   decoding the fixture rather than reading the der crate.\n2. If the decoder accepts it, nothing reports it and a lint is needed.\n   The citation is clean -- section 4.2.1.12's own ASN.1 -- so this\n   would be one of the rare cases where a new lint has a document that\n   literally states the rule, per AGENTS.md #8.\n\nEither way the entry's class in classify-disagreements.py changes from\n'harness', which is currently the honest class only because nothing is\nwired to see it.\n\nWorth 1 of the 37 ground-truth disagreements. Low priority, but cheap\nif the answer to (1) is yes.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-30T05:07:31.53378898Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-30T05:07:31.53378898Z"
+}
