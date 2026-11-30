@@ -191,7 +191,7 @@ pub use pkix_revocation::{
     Error as RevocationError, NoRevocation, Result as RevocationResult, RevocationChecker,
 };
 
-use x509_cert::Certificate;
+pub use x509_cert::Certificate;
 
 mod aia_extract;
 mod aia_response;
@@ -292,6 +292,18 @@ pub use smtp::{SmtpTransportDenial, SmtpTransportSecurity, combine_smtp_transpor
 #[cfg(feature = "dane-resolver")]
 #[cfg_attr(docsrs, doc(cfg(feature = "dane-resolver")))]
 pub use pkix_dane_resolver as dane_resolver;
+
+// --- Upstream types this crate's public API names ---------------------------
+//
+// Re-exported so a caller never declares `x509-cert` or `der` themselves, and
+// so an upstream major bump is "update the pkix crates" rather than lockstep
+// coordination across every direct dependency. These are re-exported rather
+// than wrapped because a caller reads their fields: there is nothing to wrap
+// them in that is not a reimplementation of x509-cert. Contrast `DerError`,
+// which a caller only reads a message from and which is therefore opaque.
+// AGENTS.md non-negotiable #9 has the rule.
+pub use der::Decode;
+pub use der::asn1::ObjectIdentifier;
 
 /// Limits on AIA `caIssuers` chain reassembly in [`Verifier::verify_one`].
 ///

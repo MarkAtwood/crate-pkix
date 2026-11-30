@@ -86,7 +86,7 @@ extern crate alloc;
 pub(crate) mod raw_cert;
 
 use pkix_path::TrustAnchor;
-use x509_cert::{Certificate, ext::pkix::crl::CrlReason, serial_number::SerialNumber};
+use x509_cert::{ext::pkix::crl::CrlReason, serial_number::SerialNumber};
 
 /// Which kind of revocation source a certificate advertised none of,
 /// carried by [`Error::NoRevocationCoverage`].
@@ -1150,6 +1150,19 @@ mod ocsp;
 #[cfg(feature = "ocsp")]
 #[cfg_attr(docsrs, doc(cfg(feature = "ocsp")))]
 pub use ocsp::OcspChecker;
+
+// --- Upstream types this crate's public API names ---------------------------
+//
+// Re-exported so a caller never declares `x509-cert` or `der` themselves, and
+// so an upstream major bump is "update the pkix crates" rather than lockstep
+// coordination across every direct dependency. These are re-exported rather
+// than wrapped because a caller reads their fields: there is nothing to wrap
+// them in that is not a reimplementation of x509-cert. Contrast `DerError`,
+// which a caller only reads a message from and which is therefore opaque.
+// AGENTS.md non-negotiable #9 has the rule.
+pub use der::Decode;
+pub use der::asn1::ObjectIdentifier;
+pub use x509_cert::Certificate;
 
 // ---------------------------------------------------------------------------
 // Send + Sync compile-time assertions (AGENTS.md non-negotiable #6, PKIX-2l0v.2)

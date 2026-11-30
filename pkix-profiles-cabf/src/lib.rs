@@ -128,7 +128,19 @@
 
 pub use pkix_path::{Profile, ValidationPolicy};
 
-use der::asn1::ObjectIdentifier;
+pub use der::asn1::ObjectIdentifier;
+
+// --- Upstream types this crate's public API names ---------------------------
+//
+// Re-exported so a caller never declares `x509-cert` or `der` themselves, and
+// so an upstream major bump is "update the pkix crates" rather than lockstep
+// coordination across every direct dependency. These are re-exported rather
+// than wrapped because a caller reads their fields: there is nothing to wrap
+// them in that is not a reimplementation of x509-cert. Contrast `DerError`,
+// which a caller only reads a message from and which is therefore opaque.
+// AGENTS.md non-negotiable #9 has the rule.
+pub use der::Decode;
+pub use x509_cert::Certificate;
 
 /// Seconds in one day (60 × 60 × 24).
 const SECS_PER_DAY: u64 = 86_400;
@@ -1666,7 +1678,6 @@ pub fn check_code_signing_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use der::Decode as _;
     use pkix_path::{EcdsaP256Verifier, TrustAnchor};
     use x509_cert::Certificate;
 

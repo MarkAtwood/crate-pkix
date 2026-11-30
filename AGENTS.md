@@ -182,6 +182,23 @@ This workspace is **prelaunch**. The driving goal is "RFC 5280 X.509 for Rust, d
 
    **The rule bites hardest on a lint whose rule is true.** All six above enforced something real — that is what made them survive review. "This check is useful" is not a citation, and the fix for a useful rule with no document is to find the document that states it, move the lint to the crate that cites it, or drop the severity to `Warn` and say in `citation()` that the transfer is the lint's own inference. Inventing a `<spec>` segment that names no document is not on the list: it would make the segment's one job impossible.
 
+9. **An upstream type the caller *inspects* is re-exported and its major version is part of our public contract. One the caller only reads a *message* from is wrapped.**
+
+   This workspace's public vocabulary is `x509-cert`'s types, and that is correct rather than a leak: those types are RFC 5280's data model and this is an RFC 5280 implementation. `validate_path` takes `&[Certificate]`; the `Lint` trait takes `&Certificate`; `ValidationPolicy::required_leaf_eku` takes `Vec<ObjectIdentifier>`. Fifteen crates name `Certificate` in a public signature.
+
+   So the question is never "can we hide it" — it is which of two shapes an upstream type takes.
+
+   - **The caller reads fields.** `Certificate`, `Name`, `GeneralName`, `CertificateList`, `ObjectIdentifier`. There is nothing to wrap these in that is not a reimplementation of `x509-cert`, and a wrapper that exposed every field would be that reimplementation with an extra indirection. **Re-export them**, from every crate whose own public API names them, so a caller reads one crate's docs and finds everything. Say plainly that the upstream major version is part of our public contract.
+   - **The caller reads a message.** `der::Error`. `DerError` wraps it precisely so that "a future major-version bump in the `der` crate cannot cascade into a semver break here", and that works *because* the value is opaque to its reader. **Wrap these.**
+
+   The distinguishing question is one sentence: **does the caller read fields, or just a message?** Apply it to the next upstream type instead of filing a bead.
+
+   **Re-exporting does not decouple, and is worth doing anyway.** A caller who obtains a `Certificate` from `pkix-path` and hands it to `pkix-identity` still needs the two to agree. What the re-export buys is that they write `pkix-chain = "0.10"`, use `pkix_chain::Certificate`, and never declare `x509-cert`, never pick a version, never hold a mismatched one. An upstream major bump becomes "update the pkix crates" instead of lockstep coordination across every direct dependency. Hiding the coupling in one crate while fourteen others expose it would be worse than either option: invisible coupling is the kind discovered during an upgrade.
+
+   **Taking DER bytes instead is the wrong fix, and not for a semver reason.** It was the obvious alternative when `PKIX-68mt.22` raised this, and it fails on ergonomics and on correctness. These APIs are called *after* path validation, on a certificate the caller already parsed, so bytes make them undo that work; and `to_der()` re-encodes, which is not guaranteed byte-identical — this workspace retains original DER deliberately, with `retained_der` and `tbs_retention` tests pinning it. The decoupling would also be illusory, since a caller needed `x509-cert` to assemble the chain in the first place.
+
+   **The re-exported set is evidence-led, not aspirational.** Across every doc example in the workspace, callers import exactly three upstream items: `x509_cert::Certificate`, `der::asn1::ObjectIdentifier`, and `der::Decode` — the last being the trait that makes `Certificate::from_der` callable. Those three are what is re-exported. Dozens of other upstream types appear in signatures and are never named by a caller; re-exporting those would be noise. If a fourth starts showing up in examples, it joins the set.
+
 ## What already exists (and why we are not using it)
 
 | Crate | Why not |

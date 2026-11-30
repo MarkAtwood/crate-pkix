@@ -107,7 +107,19 @@
 
 pub use pkix_path::{Profile, ValidationPolicy};
 
-use der::asn1::ObjectIdentifier;
+pub use der::asn1::ObjectIdentifier;
+
+// --- Upstream types this crate's public API names ---------------------------
+//
+// Re-exported so a caller never declares `x509-cert` or `der` themselves, and
+// so an upstream major bump is "update the pkix crates" rather than lockstep
+// coordination across every direct dependency. These are re-exported rather
+// than wrapped because a caller reads their fields: there is nothing to wrap
+// them in that is not a reimplementation of x509-cert. Contrast `DerError`,
+// which a caller only reads a message from and which is therefore opaque.
+// AGENTS.md non-negotiable #9 has the rule.
+pub use der::Decode;
+pub use x509_cert::Certificate;
 
 // EKU OIDs (RFC 5280 §4.2.1.12).  Re-stated here rather than re-exported
 // from pkix-profiles-cabf because these are standards-body identifiers that
@@ -1098,7 +1110,6 @@ pub fn check_basic_smime_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use der::Decode as _;
     use pkix_path::{EcdsaP256Verifier, TrustAnchor};
     use x509_cert::Certificate;
 

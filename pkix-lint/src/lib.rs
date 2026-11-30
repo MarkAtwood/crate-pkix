@@ -134,10 +134,22 @@
 //!   deployer-chosen format) and feed [`LintRunner`].
 
 use std::borrow::Cow;
-use x509_cert::Certificate;
+pub use x509_cert::Certificate;
 
 // Re-export so callers only need to depend on pkix-lint, not pkix-path.
 pub use pkix_path::{Profile, ValidatedPath, ValidationPolicy};
+
+// --- Upstream types this crate's public API names ---------------------------
+//
+// Re-exported so a caller never declares `x509-cert` or `der` themselves, and
+// so an upstream major bump is "update the pkix crates" rather than lockstep
+// coordination across every direct dependency. These are re-exported rather
+// than wrapped because a caller reads their fields: there is nothing to wrap
+// them in that is not a reimplementation of x509-cert. Contrast `DerError`,
+// which a caller only reads a message from and which is therefore opaque.
+// AGENTS.md non-negotiable #9 has the rule.
+pub use der::Decode;
+pub use der::asn1::ObjectIdentifier;
 
 /// Compute SHA-256 of a DER-encoded certificate.
 ///

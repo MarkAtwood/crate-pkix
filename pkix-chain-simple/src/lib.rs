@@ -73,12 +73,12 @@
 
 pub use pkix_path;
 
-use der::Decode;
+pub use der::Decode;
 use der::asn1::ObjectIdentifier;
 use pkix_path::{
     DefaultVerifier, Error as PathError, TrustAnchor, ValidatedPath, ValidationPolicy,
 };
-use x509_cert::Certificate;
+pub use x509_cert::Certificate;
 use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};
 
 // ---------------------------------------------------------------------------

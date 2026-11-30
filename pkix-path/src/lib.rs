@@ -272,7 +272,7 @@ use der::Tagged;
 // reading this crate's source to discover the origin and taking a direct
 // dependency on a matching `spki` version to say it.
 pub use spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
-use x509_cert::Certificate;
+pub use x509_cert::Certificate;
 
 /// Helper module for format-adaptive serde serialization of DER-encodable
 /// types. Public so downstream crates (`pkix-chain`, `pkix-revocation`,
@@ -316,6 +316,18 @@ pub use verifiers::{
 
 /// Re-exported for use with [`TrustAnchor::name_constraints`].
 pub use x509_cert::ext::pkix::constraints::name::NameConstraints;
+
+// --- Upstream types this crate's public API names ---------------------------
+//
+// Re-exported so a caller never declares `x509-cert` or `der` themselves, and
+// so an upstream major bump is "update the pkix crates" rather than lockstep
+// coordination across every direct dependency. These are re-exported rather
+// than wrapped because a caller reads their fields: there is nothing to wrap
+// them in that is not a reimplementation of x509-cert. Contrast `DerError`,
+// which a caller only reads a message from and which is therefore opaque.
+// AGENTS.md non-negotiable #9 has the rule.
+pub use der::Decode;
+pub use der::asn1::ObjectIdentifier;
 
 /// Private shorthand for the `GeneralSubtrees` type used throughout NC processing.
 type GeneralSubtrees = x509_cert::ext::pkix::constraints::name::GeneralSubtrees;
