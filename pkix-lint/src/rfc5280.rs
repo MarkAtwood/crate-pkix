@@ -493,22 +493,49 @@ impl Lint for Rfc5280BasicConstraintsCaLeafLint {
 /// > -- keyEncipherment or keyAgreement
 /// > id-kp-serverAuth             OBJECT IDENTIFIER ::= { id-kp 1 }
 ///
-/// This is the RFC-conformance variant of the CA/B Forum
-/// [`cabf.br.tls.eku.server_auth`][cabf-eku] lint. Identical logic, RFC
-/// 5280 citation. The lint is leaf-only because EKU on intermediates is
-/// constrained by the chain-walking name-space (RFC 5280 §4.2.1.12 second
-/// paragraph) and is checked at path-validation time, not as a leaf shape
+/// # RFC 5280 does not require this, and the id says otherwise
+///
+/// This lint was written as "the RFC-conformance variant of the CA/B
+/// Forum [`cabf.br.tls.eku.server_auth`][cabf-eku] lint — identical
+/// logic, RFC 5280 citation". There is no RFC 5280 rule for it to be
+/// the variant of.
+///
+/// §4.2.1.12 **defines** `id-kp-serverAuth` and says what an
+/// application does with an `extendedKeyUsage` that is present. Every
+/// requirement in the section is of that kind: "if the extension is
+/// present, then the certificate MUST only be used for one of the
+/// purposes indicated", "MUST be processed independently", "SHOULD NOT
+/// mark this extension as critical if anyExtendedKeyUsage is present".
+/// None of them requires a certificate to carry a particular purpose,
+/// and `id-kp-serverAuth` appears nowhere in RFC 5280 outside two ASN.1
+/// module definitions. The section even says the extension "MAY, at the
+/// option of the certificate issuer, be either critical or
+/// non-critical" — it is optional throughout.
+///
+/// The requirement that a TLS server certificate assert
+/// `id-kp-serverAuth` comes from CA/B Forum BR §7.1.2.7.10, which is
+/// where [`cabf.br.tls.eku.server_auth`][cabf-eku] cites it. That lint
+/// is the one with a document behind it.
+///
+/// So this lint enforces a real rule under a citation that does not
+/// support it, and `PKIX-s519` holds what to do about the id. It is
+/// left in place rather than silently deleted because
+/// `BasicTlsProfile` registers it and operators may have it in a
+/// deviation file; what is corrected here is the claim.
+///
+/// The lint is leaf-only because EKU on intermediates is constrained by
+/// the chain-walking name-space (RFC 5280 §4.2.1.12 second paragraph)
+/// and is checked at path-validation time, not as a leaf shape
 /// requirement.
 ///
 /// [cabf-eku]: https://docs.rs/pkix-lint-cabf/latest/pkix_lint_cabf/cabf_tls_br/struct.EkuServerAuthLint.html
 ///
 /// # Use-case applicability — operator contract
 ///
-/// This lint is **use-case specific** to TLS server certificates. It
-/// asserts a property the RFC requires of TLS server certs and **only**
-/// TLS server certs. Registering it against arbitrary leaves produces
-/// false-positive `Error` findings on S/MIME, code-signing, OCSP-responder,
-/// or any other non-TLS-server end-entity certificate.
+/// This lint is **use-case specific** to TLS server certificates.
+/// Registering it against arbitrary leaves produces false-positive
+/// `Error` findings on S/MIME, code-signing, OCSP-responder, or any
+/// other non-TLS-server end-entity certificate.
 ///
 /// **Operators MUST register this lint only through a use-case-specific
 /// [`LintProfile`][crate::LintProfile] that bundles it with other

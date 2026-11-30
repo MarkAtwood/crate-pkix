@@ -81,6 +81,10 @@
 #[cfg(all(not(feature = "std"), feature = "crl"))]
 extern crate alloc;
 
+#[cfg(test)]
+#[path = "../tests/support/raw_cert.rs"]
+pub(crate) mod raw_cert;
+
 use pkix_path::TrustAnchor;
 use x509_cert::{ext::pkix::crl::CrlReason, serial_number::SerialNumber, Certificate};
 

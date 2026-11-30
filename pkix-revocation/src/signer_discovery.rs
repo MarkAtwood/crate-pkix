@@ -25,6 +25,12 @@
 //!
 //! [`CrlChecker::new_with_signer_discovery`]: crate::CrlChecker::new_with_signer_discovery
 
+// `Vec` is in std's prelude but not core's, and `extern crate alloc` is
+// gated to no_std mode -- so neither path works in both. Same
+// arrangement as `crl.rs`.
+#[cfg(not(feature = "std"))]
+use alloc::vec::Vec;
+
 use der::{asn1::OctetString, Decode as _};
 use pkix_path::names_match;
 use x509_cert::{crl::CertificateList, Certificate};
@@ -262,7 +268,16 @@ fn find_parent<'a>(
         bundle.len(),
         "`skis` is indexed by bundle position"
     );
-    if let Some(aki) = cert_authority_key_id(cert) {
+    let aki = match cert_authority_key_id_state(cert) {
+        // The certificate names an issuing key and the name will not
+        // decode. Falling back to a DN match here would guess at exactly
+        // the thing the certificate tried to pin down, on a path with no
+        // signature check behind it. Fail closed.
+        KeyIdState::Malformed => return None,
+        KeyIdState::Absent => None,
+        KeyIdState::Present(id) => Some(id),
+    };
+    if let Some(aki) = aki {
         for (i, candidate) in bundle.iter().enumerate() {
             // Skip the cert itself to prevent trivial self-loops when a
             // non-self-signed cert appears once in the bundle.
@@ -325,16 +340,67 @@ fn crl_authority_key_id(crl: &CertificateList) -> Option<OctetString> {
 }
 
 /// Extract the `AuthorityKeyIdentifier.keyIdentifier` field from a certificate.
+/// The AKI `keyIdentifier`, or `None` for absent-or-unreadable.
+///
+/// Test-only. Production code uses [`cert_authority_key_id_state`],
+/// because collapsing "no extension" and "extension I cannot read" into
+/// one `None` is the defect that distinction exists to fix. A test that
+/// only wants to know whether a fixture carries a readable AKI is the
+/// one caller for which the collapse is harmless.
+#[cfg(test)]
 fn cert_authority_key_id(cert: &Certificate) -> Option<OctetString> {
-    let ext = cert
+    match cert_authority_key_id_state(cert) {
+        KeyIdState::Present(id) => Some(id),
+        KeyIdState::Absent | KeyIdState::Malformed => None,
+    }
+}
+
+/// What a certificate's `authorityKeyIdentifier` tells us, with
+/// "no extension" and "extension I cannot read" kept apart.
+///
+/// Collapsing the two is what [`find_parent`] used to do, and it is the
+/// wrong way round. `Absent` means the certificate names no issuing key,
+/// so a DN match is all there is and falling back to one is correct.
+/// `Malformed` means the certificate *does* name one and the name cannot
+/// be read — so a DN match is a guess about the very thing the
+/// certificate tried to pin down, and the walk should refuse rather than
+/// guess.
+///
+/// The asymmetry matters more here than in `discover_crl_signer`. A
+/// wrong pick there fails loudly at the CRL signature check; a wrong
+/// pick in the parent walk only makes `reaches_self_signed` answer
+/// `true` for a signer that reaches no anchor, with no signature check
+/// behind it to catch the mistake.
+#[derive(Debug)]
+enum KeyIdState {
+    /// No `authorityKeyIdentifier` extension, or one carrying no
+    /// `keyIdentifier` field. RFC 5280 §4.2.1.1 permits the latter: the
+    /// extension may carry only `authorityCertIssuer` and
+    /// `authorityCertSerialNumber`, which this walk does not use.
+    Absent,
+    /// The extension is present and its `keyIdentifier` decoded.
+    Present(OctetString),
+    /// The extension is present and does not decode.
+    Malformed,
+}
+
+fn cert_authority_key_id_state(cert: &Certificate) -> KeyIdState {
+    let Some(ext) = cert
         .tbs_certificate()
         .extensions()
         .map_or(&[][..], |v| v.as_slice())
         .iter()
-        .find(|e| e.extn_id == OID_AUTHORITY_KEY_IDENTIFIER)?;
-    let aki =
-        x509_cert::ext::pkix::AuthorityKeyIdentifier::from_der(ext.extn_value.as_bytes()).ok()?;
-    aki.key_identifier
+        .find(|e| e.extn_id == OID_AUTHORITY_KEY_IDENTIFIER)
+    else {
+        return KeyIdState::Absent;
+    };
+    match x509_cert::ext::pkix::AuthorityKeyIdentifier::from_der(ext.extn_value.as_bytes()) {
+        Ok(aki) => match aki.key_identifier {
+            Some(id) => KeyIdState::Present(id),
+            None => KeyIdState::Absent,
+        },
+        Err(_) => KeyIdState::Malformed,
+    }
 }
 
 /// Extract the `SubjectKeyIdentifier` value from a certificate.
@@ -623,6 +689,107 @@ mod tests {
             core::ptr::eq(picked, &reversed[0]),
             "and reordering the bundle changes the answer -- which is the \
              contract, not a defect"
+        );
+    }
+
+    /// A certificate whose `authorityKeyIdentifier` extension is present
+    /// and will not decode.
+    ///
+    /// Not the same as a certificate with no AKI, and that is the whole
+    /// point: this one *names* an issuing key and the name is
+    /// unreadable.
+    fn with_malformed_aki(cert: &Certificate) -> Certificate {
+        crate::raw_cert::edit_cert(cert, |c| {
+            let exts = c
+                .tbs_certificate
+                .extensions
+                .as_mut()
+                .expect("PKITS certs carry extensions");
+            for e in exts.iter_mut() {
+                if e.extn_id == OID_AUTHORITY_KEY_IDENTIFIER {
+                    // Two octets that are not a SEQUENCE.
+                    e.extn_value = der::asn1::OctetString::new([0xff, 0xfe]).expect("wrap");
+                }
+            }
+        })
+    }
+
+    /// A malformed AKI is distinguished from an absent one.
+    ///
+    /// The three states exist because collapsing the last two is what
+    /// made the parent walk fall back to a DN match on a certificate
+    /// that had tried to pin its issuer by key.
+    #[test]
+    fn a_malformed_aki_is_not_an_absent_one() {
+        let bridge = load_cert(&pkits_cert("BasicSelfIssuedNewKeyOldWithNewCACert"));
+        assert!(matches!(
+            cert_authority_key_id_state(&bridge),
+            KeyIdState::Present(_)
+        ));
+        assert!(matches!(
+            cert_authority_key_id_state(&with_malformed_aki(&bridge)),
+            KeyIdState::Malformed
+        ));
+
+        // And the third state: the extension removed entirely.
+        let without = crate::raw_cert::edit_cert(&bridge, |c| {
+            let exts = c
+                .tbs_certificate
+                .extensions
+                .as_mut()
+                .expect("PKITS certs carry extensions");
+            exts.retain(|e| e.extn_id != OID_AUTHORITY_KEY_IDENTIFIER);
+        });
+        assert!(matches!(
+            cert_authority_key_id_state(&without),
+            KeyIdState::Absent
+        ));
+    }
+
+    /// THE HAZARD. A malformed AKI must not fall back to a DN match in
+    /// the parent walk.
+    ///
+    /// `find_parent`'s own comment explains why the AKI/SKI branch
+    /// refuses rather than falling back: a wrong pick in
+    /// `discover_crl_signer` fails loudly at the CRL signature check,
+    /// but a wrong pick here only makes `reaches_self_signed` answer
+    /// `true` for a signer that reaches no anchor, with no signature
+    /// check behind it. That reasoning applied to an AKI naming a key
+    /// absent from the bundle, and not to one that would not decode --
+    /// which took the DN path, guessing at exactly the thing the
+    /// certificate had tried to pin down.
+    ///
+    /// The bundle here holds a DN match and nothing else, so before the
+    /// fix the walk accepted it.
+    #[test]
+    fn a_malformed_aki_does_not_fall_back_to_a_dn_match() {
+        let bridge = load_cert(&pkits_cert("BasicSelfIssuedNewKeyOldWithNewCACert"));
+        let broken = with_malformed_aki(&bridge);
+
+        // The certificate the DN fallback would have picked: subject DN
+        // equal to `broken`'s issuer.
+        let dn_match = load_cert(&pkits_cert("BasicSelfIssuedNewKeyCACert"));
+        assert!(
+            names_match(
+                dn_match.tbs_certificate().subject(),
+                broken.tbs_certificate().issuer()
+            ),
+            "the bundle must hold a DN match, or this tests nothing"
+        );
+
+        let bundle = vec![dn_match];
+        assert!(
+            find_parent_in(&bundle, &broken).is_none(),
+            "a certificate naming an issuing key it cannot express must not \
+             be walked through on a DN guess"
+        );
+
+        // Control: with the AKI intact, the same bundle resolves -- so
+        // the refusal above is attributable to the malformed extension
+        // and not to the bundle lacking a parent.
+        assert!(
+            find_parent_in(&bundle, &bridge).is_some(),
+            "the unedited certificate's AKI names this very certificate"
         );
     }
 

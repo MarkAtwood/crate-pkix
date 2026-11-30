@@ -67,10 +67,23 @@ impl PkixLintRfc5280Oracle {
     /// Construct an oracle with a freshly-allocated lint runner.
     ///
     /// The lint set is listed here rather than taken from a
-    /// `LintProfile`, because no profile in this workspace yields the RFC
-    /// 5280 set — `PKIX-rm8.66` tracks `LintProfile` missing from five of
-    /// the seven RFC-baseline profiles, and waiting for it would block
-    /// measuring the scope stance on an unrelated refactor.
+    /// `LintProfile`, and the reason is not the one that used to be
+    /// given. `PKIX-rm8.66` is closed: all eight `pkix-profiles`
+    /// profiles have a `LintProfile` now, and `Rfc5280Profile` yields
+    /// `pkix_profiles::rfc5280_baseline_lints`.
+    ///
+    /// That is still not this set, and should not be. The baseline is
+    /// the rules that hold for *any* certificate, so it deliberately
+    /// excludes the use-case-specific lints — `eku.server_auth`,
+    /// `bc.leaf_not_ca`, the name-constraints and SAN-syntax rules.
+    /// This oracle's subject is every lint in `pkix-lint`'s `rfc5280`
+    /// module, which is a module-scoped catalogue rather than a use
+    /// case, and no profile is that: a profile mixing the TLS-server and
+    /// S/MIME lints would report two contradictory `Error` findings on
+    /// every leaf, which is why `Lint`'s rustdoc forbids such a bundle.
+    ///
+    /// So the hand-built list stays, and the pinned-catalogue test below
+    /// is what keeps it honest.
     #[must_use]
     pub fn new() -> Self {
         let lints: Vec<Box<dyn Lint>> = vec![

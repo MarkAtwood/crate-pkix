@@ -124,6 +124,70 @@ const ID_KP_OCSP_SIGNING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6
 // RFC-baseline profiles
 // ---------------------------------------------------------------------------
 
+/// The RFC 5280 lints that apply to any certificate, whatever it is for.
+///
+/// Every profile in this crate bundles these; the use-case-specific
+/// profiles add to them. Factored out because the alternative was eight
+/// hand-maintained lists with a twelve-line common prefix, and a lint
+/// added to the baseline reaching seven of the eight is the failure
+/// mode that invites.
+///
+/// # What is in, and what is deliberately not
+///
+/// In: the extension decoders and criticality rules, the CRL profile
+/// rules, `noRevAvail`, `explicitText` encoding, the leaf `cA` check,
+/// the empty-subject SAN requirement, signature-algorithm agreement and
+/// the serial-number cap. Each of those is a rule RFC 5280 states about
+/// certificates in general.
+///
+/// Out: anything that assumes what the certificate is for.
+/// `rfc9525.cert.san.identifier_required` asks a TLS service-identity
+/// question; `rfc8551.cert.eku.email_protection` an S/MIME one. A leaf
+/// cannot satisfy both — they describe different certificates — which is
+/// why `Lint`'s own rustdoc warns against a single
+/// "all rfc-conformance lints" bundle.
+///
+/// Also out, and this one is measured rather than reasoned:
+/// `rfc5280.cert.bc.leaf_not_ca` and
+/// `rfc5280.cert.san.required_when_subject_empty`. Both look
+/// use-case-neutral and both were in `BasicTlsProfile` and NOT in
+/// `BasicSmimeProfile` before this function existed. Adding them to the
+/// baseline fails `check_basic_smime_shape_ok_on_smime_leaf`, because
+/// the S/MIME fixture is self-signed and asserts `cA=TRUE`.
+///
+/// So this function is the *measured* intersection of the two profiles
+/// that already had lint sets, not a judgement about which rules are
+/// neutral. Whether the S/MIME profile should carry the leaf-not-CA
+/// check is a real question and `PKIX-h765` holds it; answering it by
+/// quietly widening a refactor would have changed a verdict without
+/// deciding anything.
+///
+/// Also out: CA/B Forum overlay rules. The SHA-1 prohibition, the RSA
+/// minimum key size and the SC-081 validity caps live on
+/// `pkix_profiles_cabf::WebPkiProfile` and `SmimeProfile`. The baseline
+/// profiles here are RFC-only by intent, and a lint added to this
+/// function must respect that split.
+#[must_use]
+pub fn rfc5280_baseline_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
+    vec![
+        // PKIX-64rb: the syntax lint owns every extension decode, so the
+        // reading lints may return NotApplicable on an extension they
+        // cannot parse. Leaving it out of a set that holds any of them
+        // turns a malformed extension into a silent pass.
+        Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
+        // RFC 5280 §4.1.2.2's own cap; the lint has no Default.
+        Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::with_max_octets(20)),
+    ]
+}
+
 /// Plain RFC 5280 profile with no additions.
 ///
 /// Useful as a starting point for custom profiles or as a baseline in testing.
@@ -155,6 +219,27 @@ impl Profile for Rfc5280Profile {
     // `tests/profile_identity.rs` asserts for all eight.
     fn policy_oids(&self) -> &[ObjectIdentifier] {
         &[]
+    }
+}
+
+/// The baseline and nothing else, which is what this profile is.
+///
+/// `Rfc5280Profile` makes no claim about what a certificate is for, so
+/// it bundles exactly the rules that hold for any certificate. It is the
+/// intersection of every other profile here, by construction rather
+/// than by coincidence: they all start from
+/// [`rfc5280_baseline_lints`] and add.
+///
+/// This is the profile to reach for when the question is "is this a
+/// sanely-shaped X.509 certificate" and not "is this a usable TLS
+/// server certificate".
+impl pkix_lint::LintProfile for Rfc5280Profile {
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        rfc5280_baseline_lints()
+    }
+
+    fn lint_runner(&self) -> pkix_lint::LintRunner {
+        pkix_lint::LintRunner::new(self.lints())
     }
 }
 
@@ -225,23 +310,23 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
     /// SC-081 validity caps, etc.) are NOT included here — those live on
     /// `pkix_profiles_cabf::WebPkiProfile`'s `LintProfile` impl.
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
-        vec![
-            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
+        let mut lints = rfc5280_baseline_lints();
+        lints.extend([
+            // In BasicTlsProfile and not in the baseline: see
+            // `rfc5280_baseline_lints` on why these two are not shared.
+            Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint)
+                as Box<dyn pkix_lint::Lint>,
+            Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
             Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
             Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
+            // PKIX-s519: this one cites RFC 5280 §4.2.1.12 for a rule
+            // that section does not state -- the requirement to assert
+            // id-kp-serverAuth is CA/B Forum BR §7.1.2.7.10's. Kept
+            // registered because the rule is real and operators may
+            // have the id in a deviation file; see its rustdoc.
             Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
-        ]
+        ]);
+        lints
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -331,6 +416,30 @@ impl Profile for BasicSmtpMtaProfile {
     }
 }
 
+/// The baseline only, for now.
+///
+/// RFC 7672 §3 constrains how an SMTP client matches an MTA
+/// certificate's identity, which [`pkix_identity`] implements and
+/// `verify_smtp_mta` applies — those are matching rules against a
+/// caller-supplied reference identity, not shape rules a lint can check
+/// with the certificate alone.
+///
+/// The RFC 8461 / 8689 shapes PKIX-rm8.66 names would be lints, and are
+/// not written. Bundling the baseline now means `check_shape` works for
+/// this profile instead of not compiling; adding to it later is not a
+/// breaking change.
+///
+/// [`pkix_identity`]: https://docs.rs/pkix-identity
+impl pkix_lint::LintProfile for BasicSmtpMtaProfile {
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        rfc5280_baseline_lints()
+    }
+
+    fn lint_runner(&self) -> pkix_lint::LintRunner {
+        pkix_lint::LintRunner::new(self.lints())
+    }
+}
+
 /// Basic TLS client-certificate profile (RFC 5280 + clientAuth EKU).
 ///
 /// The minimum structural constraint that any TLS client-authentication
@@ -371,6 +480,30 @@ impl Profile for BasicTlsClientProfile {
 
     fn policy_oids(&self) -> &[ObjectIdentifier] {
         &[]
+    }
+}
+
+/// The baseline only, and the reason the obvious addition is absent.
+///
+/// A TLS *client* certificate's distinguishing shape rule would be "it
+/// asserts `id-kp-clientAuth`". There is no RFC that says so. RFC 5280
+/// §4.2.1.12 defines the OID and governs how an `extendedKeyUsage` that
+/// is present is processed; it requires no certificate to carry any
+/// particular purpose, and `id-kp-clientAuth` appears in it only as an
+/// ASN.1 definition.
+///
+/// `rfc5280.cert.eku.server_auth` was written as if such a rule existed
+/// — PKIX-s519 — and writing three more siblings in that shape would be
+/// three more lints citing a document that does not support them. So
+/// this profile carries the baseline, and the EKU rule waits for a
+/// citation or for an id that admits it is a deployment rule.
+impl pkix_lint::LintProfile for BasicTlsClientProfile {
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        rfc5280_baseline_lints()
+    }
+
+    fn lint_runner(&self) -> pkix_lint::LintRunner {
+        pkix_lint::LintRunner::new(self.lints())
     }
 }
 
@@ -438,22 +571,14 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
     /// live on `pkix_profiles_cabf::SmimeProfile`'s `LintProfile` impl once
     /// a S/MIME BR lint module ships in `pkix-lint-cabf`.
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
-        vec![
-            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
-            Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint),
+        let mut lints = rfc5280_baseline_lints();
+        lints.extend([
+            Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint) as Box<dyn pkix_lint::Lint>,
             Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
             Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),
             Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8DomainALabelLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
-            Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
-        ]
+        ]);
+        lints
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -504,6 +629,25 @@ impl Profile for BasicCodeSigningProfile {
     }
 }
 
+/// The baseline only. See [`BasicTlsClientProfile`]'s note: the
+/// `id-kp-codeSigning` requirement has no RFC behind it either, and
+/// PKIX-s519 holds what to do about the sibling that pretends
+/// otherwise.
+///
+/// Code-signing EKU rules do exist in CA/B Forum's Code Signing
+/// Baseline Requirements, and those belong in a `pkix-profiles-cabf`
+/// overlay rather than here — this crate's profiles are RFC-only by
+/// intent.
+impl pkix_lint::LintProfile for BasicCodeSigningProfile {
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        rfc5280_baseline_lints()
+    }
+
+    fn lint_runner(&self) -> pkix_lint::LintRunner {
+        pkix_lint::LintRunner::new(self.lints())
+    }
+}
+
 /// Basic Time Stamping Authority (TSA) end-entity profile
 /// (RFC 3161 + `id-kp-timeStamping` EKU).
 ///
@@ -541,6 +685,30 @@ impl Profile for BasicTimeStampingProfile {
 
     fn policy_oids(&self) -> &[ObjectIdentifier] {
         &[]
+    }
+}
+
+/// The baseline only, with a real citation available for more.
+///
+/// Unlike the EKU rules for TLS client and code signing, this one has a
+/// document: RFC 3161 §2.3 requires a TSA certificate to carry the
+/// `extendedKeyUsage` extension with `id-kp-timeStamping` as its **sole**
+/// purpose, and marked critical.
+///
+/// That rule is already enforced, by
+/// `pkix_chain::verify_time_stamper`, which refuses a certificate
+/// failing it. A lint for it would be worth having — it would catch the
+/// fault at issuance rather than at use — but it must cite RFC 3161 and
+/// agree exactly with the verifier, since two layers disagreeing about
+/// a sole-purpose rule is worse than one layer checking it. Filed
+/// rather than guessed at.
+impl pkix_lint::LintProfile for BasicTimeStampingProfile {
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        rfc5280_baseline_lints()
+    }
+
+    fn lint_runner(&self) -> pkix_lint::LintRunner {
+        pkix_lint::LintRunner::new(self.lints())
     }
 }
 
@@ -594,6 +762,28 @@ impl Profile for BasicOcspResponderProfile {
 
     fn policy_oids(&self) -> &[ObjectIdentifier] {
         &[]
+    }
+}
+
+/// The baseline only, with a real citation available for more.
+///
+/// RFC 6960 §4.2.2.2 requires a delegated OCSP responder's certificate
+/// to carry `id-kp-OCSPSigning` in its `extendedKeyUsage` — so unlike
+/// the TLS-client and code-signing cases, this EKU rule does have a
+/// document behind it, and a lint for it should cite RFC 6960 rather
+/// than RFC 5280.
+///
+/// `pkix_chain::verify_ocsp_responder_chain` already applies the rule
+/// at use. The same caution as [`BasicTimeStampingProfile`] applies: a
+/// lint and a verifier that disagree about a delegation rule are worse
+/// than one place checking it, so the lint wants writing deliberately.
+impl pkix_lint::LintProfile for BasicOcspResponderProfile {
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        rfc5280_baseline_lints()
+    }
+
+    fn lint_runner(&self) -> pkix_lint::LintRunner {
+        pkix_lint::LintRunner::new(self.lints())
     }
 }
 
