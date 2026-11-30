@@ -843,7 +843,7 @@ impl serde::Serialize for ScopePropValue {
             Self::Bytes(b) => {
                 let mut sv =
                     serializer.serialize_struct_variant("ScopePropValue", 1, "Bytes", 1)?;
-                sv.serialize_field("hex", &hex_encode(b))?;
+                sv.serialize_field("hex", &crate::hex::encode(b))?;
                 sv.end()
             }
         }
@@ -859,17 +859,6 @@ impl serde::Serialize for DeviationScope {
         st.serialize_field("props", &self.props)?;
         st.end()
     }
-}
-
-/// Lowercase-hex encode bytes (no separator). Used by serde::Serialize for
-/// [`ScopePropValue::Bytes`] to keep the JSON form human-readable.
-#[cfg(feature = "serde")]
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
 }
 
 /// Compare two byte slices as DER positive-integer serial numbers.
@@ -983,6 +972,21 @@ impl DeviatedFinding {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviationStore {
     deviations: Vec<Deviation>,
+    /// Canonical target lint id → indices into `deviations`, in
+    /// insertion order.
+    ///
+    /// Built in [`DeviationStore::add`], the only mutation point, so
+    /// lookups need no interior mutability and the store stays
+    /// trivially `Send + Sync`. It carries indices rather than
+    /// references because a self-referential struct would not be worth
+    /// the trouble for a lookup that is already one hash away.
+    ///
+    /// Keyed by the *canonical* id, so a deviation written against a
+    /// retired lint id resolves the same as one written against the
+    /// current id — which is what [`crate::ids::canonical_lint_id`] is
+    /// for, and what the pre-index version achieved by canonicalising
+    /// every entry on every call.
+    by_target: std::collections::BTreeMap<String, Vec<usize>>,
 }
 
 impl DeviationStore {
@@ -991,6 +995,7 @@ impl DeviationStore {
     pub const fn new() -> Self {
         Self {
             deviations: Vec::new(),
+            by_target: std::collections::BTreeMap::new(),
         }
     }
 
@@ -1046,6 +1051,10 @@ impl DeviationStore {
                 }
             }
         }
+        self.by_target
+            .entry(crate::ids::canonical_lint_id(deviation.target_lint.as_ref()).to_owned())
+            .or_default()
+            .push(self.deviations.len());
         self.deviations.push(deviation);
         Ok(())
     }
@@ -1093,6 +1102,24 @@ impl DeviationStore {
             .filter(move |d| d.effective_end.is_some_and(|end| now_unix >= end))
     }
 
+    /// The deviations whose target lint canonicalises to `lint_id`, in
+    /// insertion order.
+    ///
+    /// The two `find_deviation*` methods differ only in how they ask
+    /// whether a deviation applies, so the candidate set and the
+    /// priority walk are shared. Returns an empty iterator for an
+    /// unknown id, which is the common case in a run: most lints have
+    /// no deviation, and that lookup should not cost a walk of the
+    /// store.
+    fn candidates(&self, lint_id: &str) -> impl Iterator<Item = &Deviation> {
+        let wanted = crate::ids::canonical_lint_id(lint_id);
+        self.by_target
+            .get(wanted)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|&i| &self.deviations[i])
+    }
+
     /// Check whether a specific finding should be deviated.
     ///
     /// Returns the active deviation that matches `cert` and `lint_id`
@@ -1118,15 +1145,18 @@ impl DeviationStore {
         cert: &Certificate,
         now_unix: u64,
     ) -> Option<&Deviation> {
-        // max_by_key on (priority, -index) would also work, but
-        // iter().enumerate() lets us tie-break by insertion order
-        // (low index wins for equal priority) via a stable max walk.
-        let wanted = crate::ids::canonical_lint_id(lint_id);
+        // Highest priority wins; ties go to the earliest insertion,
+        // which a stable walk over `by_target`'s index list gives for
+        // free because `add` appends. A `max_by_key` would need the
+        // index in the key to break ties the same way.
+        //
+        // `by_target` replaces what used to be a scan of every
+        // deviation calling `canonical_lint_id` on each one per
+        // lookup — O(store) work, and an allocation per entry, to find
+        // the handful of deviations that could possibly match.
         let mut best: Option<&Deviation> = None;
-        for d in &self.deviations {
-            if crate::ids::canonical_lint_id(d.target_lint.as_ref()) == wanted
-                && d.applies_to(cert, now_unix)
-            {
+        for d in self.candidates(lint_id) {
+            if d.applies_to(cert, now_unix) {
                 match best {
                     None => best = Some(d),
                     Some(prev) if d.priority > prev.priority => best = Some(d),
@@ -1164,12 +1194,9 @@ impl DeviationStore {
         chain: &[Certificate],
         now_unix: u64,
     ) -> Option<&Deviation> {
-        let wanted = crate::ids::canonical_lint_id(lint_id);
         let mut best: Option<&Deviation> = None;
-        for d in &self.deviations {
-            if crate::ids::canonical_lint_id(d.target_lint.as_ref()) == wanted
-                && chain.iter().any(|cert| d.applies_to(cert, now_unix))
-            {
+        for d in self.candidates(lint_id) {
+            if chain.iter().any(|cert| d.applies_to(cert, now_unix)) {
                 match best {
                     None => best = Some(d),
                     Some(prev) if d.priority > prev.priority => best = Some(d),
@@ -1251,6 +1278,14 @@ pub struct DeviationRunResult {
 /// // result.findings — normal findings
 /// // result.deviated — deviated findings (always included for auditability)
 /// ```
+///
+/// # `Clone`
+///
+/// Derived, now that [`crate::LintRunner`] is. Both fields are cloneable, so a
+/// configured runner — lint set plus the operator's deviation store —
+/// can be handed to each worker in a batch without being rebuilt from
+/// its inputs.
+#[derive(Clone)]
 pub struct DeviationRunner {
     runner: crate::LintRunner,
     store: DeviationStore,
@@ -2568,6 +2603,102 @@ mod tests {
             found.expect("at least one match").id,
             "first",
             "insertion order is the documented tie-breaker for equal priority"
+        );
+    }
+
+    /// The `by_target` index must not change which deviation wins.
+    ///
+    /// Interleaving deviations for a *different* lint between the two
+    /// that compete puts the index's stored positions out of step with
+    /// a naive "first in the list" reading: the winner is at
+    /// `deviations[0]` but the loser at `deviations[2]`, and a tie-break
+    /// that walked the whole store would see a different order from one
+    /// that walks the index. Both must still pick the earliest
+    /// insertion at the winning priority.
+    #[test]
+    fn the_target_index_preserves_insertion_order_across_interleaved_lints() {
+        let cert = load_cert();
+        let now: u64 = 1_000_000;
+        let mut store = DeviationStore::new();
+        for (id, lint, priority) in [
+            ("wanted-first", "test.lint", 50),
+            ("other-a", "test.other", 99),
+            ("wanted-second", "test.lint", 50),
+            ("other-b", "test.other", 99),
+        ] {
+            store
+                .add(Deviation {
+                    id: id.to_string(),
+                    priority,
+                    ..make_deviation(id, lint)
+                })
+                .unwrap_or_else(|e| panic!("add {id}: {e}"));
+        }
+
+        assert_eq!(
+            store
+                .find_deviation("test.lint", &cert, now)
+                .expect("a match")
+                .id,
+            "wanted-first"
+        );
+        assert_eq!(
+            store
+                .find_deviation("test.other", &cert, now)
+                .expect("a match")
+                .id,
+            "other-a"
+        );
+    }
+
+    /// A lint id with no deviation resolves to `None` through the index
+    /// rather than falling back to a scan. The common case in a run.
+    #[test]
+    fn the_target_index_answers_none_for_an_unregistered_lint() {
+        let cert = load_cert();
+        let mut store = DeviationStore::new();
+        store.add(make_deviation("only", "test.lint")).expect("add");
+        assert!(store
+            .find_deviation("some.other.lint", &cert, 1_000_000)
+            .is_none());
+    }
+
+    /// Canonicalisation must survive the index, in both directions: the
+    /// index is keyed by the canonical id and the lookup canonicalises
+    /// too, so a deviation written against a retired id answers a
+    /// lookup by the current id and the reverse.
+    ///
+    /// This is what the pre-index code achieved by calling
+    /// `canonical_lint_id` on every entry on every call, so it is the
+    /// behaviour most at risk from indexing.
+    #[test]
+    fn the_target_index_is_keyed_by_the_canonical_lint_id() {
+        let cert = load_cert();
+        let now: u64 = 1_000_000;
+        let (retired, current) = *crate::ids::RETIRED_LINT_IDS
+            .first()
+            .expect("the retired-id table is not empty");
+        assert_ne!(retired, current);
+
+        // Written against the retired id, looked up by the current one.
+        let mut store = DeviationStore::new();
+        store
+            .add(make_deviation("via-retired", retired))
+            .expect("add");
+        assert!(
+            store.find_deviation(current, &cert, now).is_some(),
+            "a deviation written against {retired} must answer a lookup for {current}"
+        );
+
+        // And the reverse.
+        let mut store = DeviationStore::new();
+        store
+            .add(make_deviation("via-current", current))
+            .expect("add");
+        assert!(
+            store.find_deviation(retired, &cert, now).is_some(),
+            "a lookup for the retired id {retired} must find the deviation \
+             written against {current}"
         );
     }
 

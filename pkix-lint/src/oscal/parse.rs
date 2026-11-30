@@ -161,6 +161,15 @@ pub enum ParseError {
     /// The reconstructed [`Deviation`] was rejected by
     /// [`DeviationStore::add`] (duplicate id, or an empty required
     /// field that survived parse-side checks).
+    /// A parsed Risk could not be added to the [`DeviationStore`].
+    ///
+    /// No `From<DeviationAddError>` impl, deliberately: `index` is the
+    /// position of the offending Risk in the input array and the source
+    /// error does not carry it, so a `From` impl would have to invent
+    /// one. The single construction site has the index in hand, which is
+    /// the only place it exists. Same for
+    /// [`InvalidParameterOverride`](Self::InvalidParameterOverride) and
+    /// its `param_id`.
     AddFailed {
         /// Position of the offending Risk in the input array.
         index: usize,
@@ -830,7 +839,7 @@ fn parse_subject(idx: usize, subj: &Value) -> Result<DeviationScope, ParseError>
 
         SCOPE_KIND_ISSUER_DN_EXACT => {
             let der_hex = required(PROP_ISSUER_DN_DER)?;
-            let der = hex_decode(der_hex).ok_or(ParseError::MalformedHex {
+            let der = crate::hex::decode(der_hex).ok_or(ParseError::MalformedHex {
                 index: idx,
                 prop: PROP_ISSUER_DN_DER,
             })?;
@@ -846,7 +855,7 @@ fn parse_subject(idx: usize, subj: &Value) -> Result<DeviationScope, ParseError>
 
         SCOPE_KIND_SERIAL_RANGE => {
             let der_hex = required(PROP_ISSUER_DN_DER)?;
-            let der = hex_decode(der_hex).ok_or(ParseError::MalformedHex {
+            let der = crate::hex::decode(der_hex).ok_or(ParseError::MalformedHex {
                 index: idx,
                 prop: PROP_ISSUER_DN_DER,
             })?;
@@ -855,12 +864,12 @@ fn parse_subject(idx: usize, subj: &Value) -> Result<DeviationScope, ParseError>
             // verbatim-accept contract.
             decode_name(idx, &der, PROP_ISSUER_DN_DER)?;
             let start_hex = required(PROP_SERIAL_START)?;
-            let start = hex_decode(start_hex).ok_or(ParseError::MalformedHex {
+            let start = crate::hex::decode(start_hex).ok_or(ParseError::MalformedHex {
                 index: idx,
                 prop: PROP_SERIAL_START,
             })?;
             let end_hex = required(PROP_SERIAL_END)?;
-            let end = hex_decode(end_hex).ok_or(ParseError::MalformedHex {
+            let end = crate::hex::decode(end_hex).ok_or(ParseError::MalformedHex {
                 index: idx,
                 prop: PROP_SERIAL_END,
             })?;
@@ -915,43 +924,6 @@ fn find_prop_value<'a>(props: Option<&'a [Value]>, name: &str) -> Option<&'a str
         .filter_map(Value::as_object)
         .find(|obj| obj.get("name").and_then(Value::as_str) == Some(name))
         .and_then(|obj| obj.get("value").and_then(Value::as_str))
-}
-
-/// Local hex-string decoder. Returns `None` on odd-length input or any
-/// non-hex byte. Kept inline to avoid pulling in a hex crate dependency
-/// just for this parser. Matches the encoder at
-/// [`super::emit`]: lowercase emit, parser accepts mixed case.
-fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    let bytes = s.as_bytes();
-    if !bytes.len().is_multiple_of(2) {
-        return None;
-    }
-    // Fixed-size chunks rather than an index stepped by two, deliberately.
-    // The counter form carried an `i += 2` that a sweep rewrites as
-    // `i *= 2`, leaving the index at zero and the loop pushing the same
-    // byte until memory runs out -- and this function decodes
-    // caller-supplied OSCAL JSON. An operator a mutation can turn into a
-    // non-terminating loop is better not written.
-    //
-    // `nibble` returns 0..=15, so `hi << 4` occupies only the high
-    // nibble and `lo` only the low one: the two share no set bit, which
-    // makes `|` and `^` the same function here and the `| -> ^` mutant
-    // of this line uncatchable.
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&[hi, lo]| Some((nibble(hi)? << 4) | nibble(lo)?))
-        .collect()
-}
-
-fn nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1838,11 +1810,11 @@ mod tests {
         // hex_decode is case-insensitive; the emitter writes lowercase
         // but a hand-edited deviation file may use uppercase. This
         // codifies that the parser does not require strict lowercase.
-        assert_eq!(hex_decode("DEAD"), Some(vec![0xde, 0xad]));
-        assert_eq!(hex_decode("dead"), Some(vec![0xde, 0xad]));
-        assert_eq!(hex_decode("DeAd"), Some(vec![0xde, 0xad]));
-        assert_eq!(hex_decode("DEA"), None); // odd length
-        assert_eq!(hex_decode("XYZW"), None); // non-hex
+        assert_eq!(crate::hex::decode("DEAD"), Some(vec![0xde, 0xad]));
+        assert_eq!(crate::hex::decode("dead"), Some(vec![0xde, 0xad]));
+        assert_eq!(crate::hex::decode("DeAd"), Some(vec![0xde, 0xad]));
+        assert_eq!(crate::hex::decode("DEA"), None); // odd length
+        assert_eq!(crate::hex::decode("XYZW"), None); // non-hex
     }
 
     #[test]

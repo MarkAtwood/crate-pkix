@@ -159,11 +159,20 @@ pub use pkix_path::{Profile, ValidatedPath, ValidationPolicy};
 /// "provenance unavailable" (`None`) from a legitimate hash (`Some(_)`).
 fn cert_sha256_of(cert: &Certificate) -> Option<[u8; 32]> {
     use der::Encode as _;
+    Some(sha256_of_der(&cert.to_der().ok()?))
+}
+
+/// SHA-256 of an already-encoded certificate.
+///
+/// Factored out of [`cert_sha256_of`] so `LintRunner::run_chain`, which
+/// holds the DER in order to deduplicate positions, hashes it by exactly
+/// the same route. Two ways to compute a provenance hash is one too
+/// many.
+fn sha256_of_der(der: &[u8]) -> [u8; 32] {
     use sha2::Digest as _;
-    let der = cert.to_der().ok()?;
     let mut hasher = sha2::Sha256::new();
-    hasher.update(&der);
-    Some(hasher.finalize().into())
+    hasher.update(der);
+    hasher.finalize().into()
 }
 
 #[cfg(feature = "serde")]
@@ -189,19 +198,11 @@ mod serde_helpers {
             s: S,
         ) -> Result<S::Ok, S::Error> {
             match v {
-                Some(bytes) => {
-                    let mut hex = String::with_capacity(64);
-                    for b in bytes {
-                        // Lowercase hex; no separators. Matches the digest
-                        // conventions used by OSCAL Link / Prop hrefs and
-                        // every Unix sha256sum tool.
-                        hex.push(char::from_digit(u32::from(b >> 4), 16).expect("hex high nibble"));
-                        hex.push(
-                            char::from_digit(u32::from(b & 0x0f), 16).expect("hex low nibble"),
-                        );
-                    }
-                    s.serialize_some(&hex)
-                }
+                // Lowercase hex, no separators -- the digest convention
+                // in OSCAL Link / Prop hrefs and in every Unix
+                // sha256sum. `crate::hex::encode` is where that choice
+                // lives for the whole crate.
+                Some(bytes) => s.serialize_some(&crate::hex::encode(bytes)),
                 None => s.serialize_none(),
             }
         }
@@ -213,52 +214,24 @@ mod serde_helpers {
             let Some(hex) = opt else {
                 return Ok(None);
             };
-            // Operate on the byte view rather than `&str` slicing: the
-            // `hex.len() == 64` check below is a byte-length check, so a
-            // 64-byte string containing multi-byte UTF-8 (e.g., the JSON
-            // input `"\u00fc\u00fc..."` whose UTF-8 encoding happens to be
-            // 64 bytes) passes the length gate. `&hex[i..i+1]` on such an
-            // input would panic at the non-char-boundary inside
-            // `from_str_radix`. Iterate `hex.as_bytes()` instead and route
-            // each byte through `nibble()`, which rejects every non-ASCII-
-            // hex byte as a serde custom error rather than panicking.
+            // Length first, as a BYTE length, because that is what
+            // bounds the decode. A 64-byte string of multi-byte UTF-8
+            // (the JSON input `"\u00fc\u00fc..."`, say) passes this gate
+            // and must still not panic: `crate::hex::decode` works on
+            // the byte view and returns `None` for any non-ASCII-hex
+            // byte, which is the panic surface PKIX-7f92.1 closed.
             if hex.len() != 64 {
                 return Err(serde::de::Error::invalid_length(
                     hex.len(),
                     &"64 lowercase hex chars (32-byte SHA-256)",
                 ));
             }
-            let bytes = hex.as_bytes();
-            let mut out = [0u8; 32];
-            for (i, byte) in out.iter_mut().enumerate() {
-                let hi = nibble(bytes[i * 2])
-                    .ok_or_else(|| serde::de::Error::custom("non-hex char in cert_sha256"))?;
-                let lo = nibble(bytes[i * 2 + 1])
-                    .ok_or_else(|| serde::de::Error::custom("non-hex char in cert_sha256"))?;
-                // `nibble` returns 0..=15, so `hi << 4` occupies only the
-                // high nibble and `lo` only the low one. The two operands
-                // share no set bit, which makes `|` and `^` the same
-                // function here; a sweep's `| -> ^` mutant of this line
-                // survives by construction and no input can catch it.
-                *byte = (hi << 4) | lo;
-            }
+            let bytes = crate::hex::decode(&hex)
+                .ok_or_else(|| serde::de::Error::custom("non-hex char in cert_sha256"))?;
+            let out: [u8; 32] = bytes
+                .try_into()
+                .map_err(|_| serde::de::Error::custom("cert_sha256 is not 32 bytes"))?;
             Ok(Some(out))
-        }
-
-        /// Decode one ASCII hex byte to its 4-bit nibble value. Returns
-        /// `None` for any non-hex input — including non-ASCII bytes from
-        /// a multi-byte UTF-8 sequence, which is the panic surface this
-        /// helper was introduced to close (PKIX-7f92.1).
-        ///
-        /// Duplicates the helper in [`crate::oscal::parse`]; the broader
-        /// consolidation is tracked under PKIX-7f92.14.
-        fn nibble(b: u8) -> Option<u8> {
-            match b {
-                b'0'..=b'9' => Some(b - b'0'),
-                b'a'..=b'f' => Some(b - b'a' + 10),
-                b'A'..=b'F' => Some(b - b'A' + 10),
-                _ => None,
-            }
         }
     }
 }
@@ -366,6 +339,12 @@ pub(crate) mod raw_cert;
 pub mod cert;
 pub mod deviation;
 pub mod email_identity;
+// Every caller is behind `serde` or `oscal` -- the serde helper for
+// `Finding::cert_sha256`, `ScopePropValue`'s Serialize impl, and the
+// OSCAL emitter and parser. With neither feature the crate encodes no
+// hex at all, so the module would be dead code.
+#[cfg(any(feature = "serde", feature = "oscal"))]
+pub(crate) mod hex;
 pub mod ids;
 #[cfg(feature = "oscal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
@@ -1369,6 +1348,16 @@ impl Finding {
 ///
 /// `LintRunner` is `Send + Sync` as long as all supplied lints are `Send + Sync`
 /// (enforced by the `Lint: Send + Sync` bound).
+///
+/// # `Clone`
+///
+/// Derived. `Box<dyn Lint>` is cloneable through the [`LintClone`]
+/// supertrait, so a runner can be duplicated per worker thread or per
+/// batch shard without rebuilding the lint set — which the
+/// callbacks-over-threads shape in AGENTS.md non-negotiable #6 needs,
+/// and which a caller cannot work around from outside the crate because
+/// `lints` is private.
+#[derive(Clone)]
 pub struct LintRunner {
     lints: Vec<Box<dyn Lint>>,
     /// Version string stamped into every [`Finding`] produced by this runner.
@@ -1539,18 +1528,23 @@ impl LintRunner {
 
         let mut filtered: Vec<Box<dyn Lint>> = Vec::with_capacity(ids.len());
         for id in ids {
-            // Match against the registered id set first: lifetime juggling
-            // — `by_id` keys are &'static str but `id` is a runtime String,
-            // so we lift the lookup through the borrow.
-            let key = by_id
-                .keys()
-                .copied()
-                .find(|k| *k == id.as_str())
+            // `HashMap<&'static str, _>` is keyed by `&str` for lookup:
+            // `&'static str` borrows as `&str`, so a runtime `String`'s
+            // `as_str()` is a valid key. An earlier version walked
+            // `by_id.keys().find(...)` instead, on the belief that the
+            // key lifetime forced it — it does not, and the walk made
+            // the whole loop O(ids × lints), which is the cost the
+            // HashMap was built to avoid.
+            let slot = by_id
+                .get_mut(id.as_str())
                 .ok_or_else(|| crate::oscal::parse::ParseError::UnknownLintId { id: id.clone() })?;
-            // `take` returns the lint exactly once; subsequent duplicates
-            // in `ids` would silently get None — we treat that as "drop"
-            // since OSCAL Catalogs forbid duplicate Control ids anyway.
-            if let Some(lint) = by_id.get_mut(key).and_then(|slot| slot.take()) {
+            // `take` yields the lint exactly once; a duplicate later in
+            // `ids` finds `None` and is dropped, since OSCAL Catalogs
+            // forbid duplicate Control ids anyway. Note the id is still
+            // *known*, so a duplicate is not an `UnknownLintId` — which
+            // is why the error above is raised on the lookup and not on
+            // the take.
+            if let Some(lint) = slot.take() {
                 filtered.push(lint);
             }
         }
@@ -1724,7 +1718,30 @@ impl LintRunner {
         // `cert_sha256_of` returns `None` if the cert fails to re-encode;
         // in that case the finding records "provenance unavailable" rather
         // than stamping a misleading hash.
-        let cert_sha256 = cert_sha256_of(cert);
+        self.run_cert_with_hash(cert, kind, cert_index, now_unix, cert_sha256_of(cert))
+    }
+
+    /// [`Self::run_cert`] with the provenance hash supplied.
+    ///
+    /// Split out so [`Self::run_chain`] can hash each *distinct*
+    /// certificate once instead of once per position. A chain that
+    /// carries the same certificate twice is unusual but legitimate —
+    /// shape tests evaluate one self-signed CA at both `Leaf` and
+    /// `AnchorIssued` — and re-encoding plus re-hashing it is pure
+    /// waste.
+    ///
+    /// Private, and deliberately so. Exposing a hash parameter would let
+    /// a caller stamp a finding with a hash that is not the
+    /// certificate's, which is the one field in a `Finding` that an
+    /// evidence pack is expected to be able to trust.
+    fn run_cert_with_hash(
+        &self,
+        cert: &Certificate,
+        kind: SubjectKind,
+        cert_index: usize,
+        now_unix: u64,
+        cert_sha256: Option<[u8; 32]>,
+    ) -> Vec<Finding> {
         let mut findings = Vec::new();
         for lint in &self.lints {
             if lint.scope() != Scope::Certificate {
@@ -1833,10 +1850,33 @@ impl LintRunner {
             kinds.len(),
             chain.len(),
         );
+        // Hash each distinct certificate once rather than once per
+        // position. Keyed on the DER re-encoding, which is what the
+        // hash is taken over, so two positions share a hash exactly
+        // when they are the same certificate. The DER has to be
+        // produced to hash at all, so the key costs nothing extra.
+        //
+        // This bounds the waste within one call. The cross-call case --
+        // a batch where the same trust anchor tops every chain -- is not
+        // fixed here and should not be: a cache inside the runner would
+        // need interior mutability, would grow without bound, and would
+        // make `Clone` ambiguous about whether the copy shares it. That
+        // belongs in a caller-side seam, which is PKIX-cr8.10's subject
+        // for the revocation side and the same shape here.
+        let mut seen: std::collections::HashMap<Vec<u8>, Option<[u8; 32]>> =
+            std::collections::HashMap::new();
         let mut all = Vec::new();
         for (i, cert) in chain.iter().enumerate() {
-            let kind = kinds[i];
-            all.extend(self.run_cert(cert, kind, i, now_unix));
+            let hash = match der::Encode::to_der(cert) {
+                Ok(der) => *seen
+                    .entry(der)
+                    .or_insert_with_key(|der| Some(sha256_of_der(der))),
+                // Matches `cert_sha256_of`: a certificate that will not
+                // re-encode gets no provenance hash rather than a
+                // misleading one.
+                Err(_) => None,
+            };
+            all.extend(self.run_cert_with_hash(cert, kinds[i], i, now_unix, hash));
         }
         all
     }
@@ -3023,11 +3063,72 @@ mod tests {
         );
     }
 
+    /// `run_chain` must stamp the same hash `run_cert` would, including
+    /// when one certificate occupies two positions — the case the
+    /// per-distinct-certificate hashing exists for.
+    ///
+    /// Oracle: `run_cert`, called directly at each position. The two
+    /// paths now compute the hash by different routes (`run_cert` per
+    /// call, `run_chain` once per distinct DER) and must not disagree.
+    #[test]
+    fn run_chain_and_run_cert_stamp_the_same_hash_for_a_repeated_certificate() {
+        let cert = load_fixture_cert();
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass)]);
+        let kinds = [SubjectKind::Leaf, SubjectKind::AnchorIssued];
+        let chain = [cert.clone(), cert.clone()];
+
+        let via_chain = runner.run_chain(&chain, &kinds, 0);
+        assert_eq!(via_chain.len(), 2, "one finding per position");
+
+        let expected = cert_sha256_of(&cert);
+        assert!(expected.is_some(), "the fixture must re-encode");
+        for (i, f) in via_chain.iter().enumerate() {
+            assert_eq!(f.cert_sha256, expected, "position {i}");
+            assert_eq!(f.cert_index, Some(i));
+        }
+
+        // And against `run_cert` itself, position by position.
+        for (i, kind) in kinds.iter().enumerate() {
+            let direct = runner.run_cert(&cert, *kind, i, 0);
+            assert_eq!(direct.len(), 1);
+            assert_eq!(direct[0].cert_sha256, via_chain[i].cert_sha256);
+        }
+    }
+
+    /// Two *different* certificates in one chain must not share a hash.
+    /// The dedup is keyed on the DER, so this is what proves the key is
+    /// the certificate and not the position.
+    #[test]
+    fn run_chain_gives_distinct_certificates_distinct_hashes() {
+        let a = load_fixture_cert();
+        let b = crate::raw_cert::edit_cert(&a, |c| {
+            c.tbs_certificate.serial_number =
+                x509_cert::serial_number::SerialNumber::new(&[0x7f, 0x7e, 0x7d]).expect("serial");
+        });
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass)]);
+        let findings = runner.run_chain(
+            &[a, b],
+            &[SubjectKind::Leaf, SubjectKind::IntermediateCa],
+            0,
+        );
+        assert_eq!(findings.len(), 2);
+        assert!(
+            findings[0].cert_sha256 != findings[1].cert_sha256,
+            "two different certificates must not share a provenance hash"
+        );
+        assert!(findings.iter().all(|f| f.cert_sha256.is_some()));
+    }
+
     #[test]
     fn run_chain_stamps_per_cert_sha256_on_each_finding() {
-        // Oracle: three findings, three identical cert_sha256 values (same
-        // fixture cert used at every position). Tests that run_chain re-
-        // computes the hash per position rather than caching one across.
+        // Oracle: three findings, three identical cert_sha256 values
+        // (the same fixture cert at every position).
+        //
+        // The assertion is about the observable field, not about how it
+        // is produced: `run_chain` now hashes each distinct DER once and
+        // reuses it across positions, where it used to re-hash per
+        // position. Both must stamp the same value, which is what this
+        // pins.
         let cert = load_fixture_cert();
         let chain = vec![cert.clone(), cert.clone(), cert];
         let kinds = vec![
@@ -3085,6 +3186,15 @@ mod tests {
         };
         let json = serde_json::to_string(&f).expect("serialize");
         // The on-wire form must be a lowercase hex string of length 64.
+        //
+        // Built here with `char::from_digit` rather than
+        // `crate::hex::encode`, deliberately: the serializer under test
+        // calls that function, so using it to build the expectation
+        // would make this test pass for any encoder that is
+        // self-consistent, lowercase or not. An independent expression
+        // of the same rule is the point. This is the one hex
+        // construction in the crate that is not `crate::hex`, and the
+        // reason it stays.
         let mut expected_hex = String::with_capacity(64);
         for b in &bytes {
             expected_hex.push(char::from_digit(u32::from(b >> 4), 16).unwrap());

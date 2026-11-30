@@ -272,7 +272,10 @@ pub fn assessment_results_with_options(
 /// `(None, Some)` and `(Some, None)` are valid but rare.
 ///
 /// Equality on this key is what binds Findings to a shared Observation.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// `Hash` is derived alongside `Eq` so [`EvidenceIndex::build`] can
+/// deduplicate in one pass; the two must stay consistent, which deriving
+/// both guarantees.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct EvidenceKey {
     cert_sha256: Option<[u8; 32]>,
     cert_index: Option<usize>,
@@ -319,11 +322,24 @@ struct EvidenceIndex {
 }
 
 impl EvidenceIndex {
+    /// Collect the distinct evidence keys, in the order their first
+    /// finding appears.
+    ///
+    /// The order is observable: `keys_in_order` drives the sequence of
+    /// OSCAL Observations in the emitted document, so the `Vec` stays
+    /// and the `HashSet` only answers "seen before". An earlier version
+    /// used `Vec::contains` for that question, which is a linear scan
+    /// per finding and so quadratic overall — invisible at a few hundred
+    /// findings, and not at the batch shape this crate is heading for
+    /// (a zlint-grade rule set over a CT-log batch is findings in the
+    /// millions).
     fn build(findings: &[Finding]) -> Self {
         let mut keys: Vec<EvidenceKey> = Vec::new();
+        let mut seen: std::collections::HashSet<EvidenceKey> =
+            std::collections::HashSet::with_capacity(findings.len());
         for f in findings {
             let k = EvidenceKey::from_finding(f);
-            if !keys.contains(&k) {
+            if seen.insert(k.clone()) {
                 keys.push(k);
             }
         }
@@ -354,7 +370,7 @@ fn observation_for_evidence(key: &EvidenceKey, report_seed: &[u8], collected: &s
     let uuid = uuid_v8(NS_OBSERVATION, &key.seed(report_seed));
     let mut props = Vec::with_capacity(2);
     if let Some(hash) = key.cert_sha256.as_ref() {
-        props.push(prop("pkix-lint.cert-sha256", &hex(hash)));
+        props.push(prop("pkix-lint.cert-sha256", &crate::hex::encode(hash)));
     }
     if let Some(idx) = key.cert_index {
         props.push(prop("pkix-lint.cert-index", &idx.to_string()));
@@ -611,7 +627,7 @@ fn encode_scope(scope: &DeviationScope) -> Vec<Value> {
         }
         SCOPE_KIND_ISSUER_DN_EXACT => {
             let der = scope_bytes(scope, PROP_ISSUER_DN_DER);
-            let der_hex = hex(der);
+            let der_hex = crate::hex::encode(der);
             let name_str = decode_name_display(der);
             vec![json!({
                 "type": SCOPE_KIND_ISSUER_DN_EXACT,
@@ -630,9 +646,9 @@ fn encode_scope(scope: &DeviationScope) -> Vec<Value> {
             let der = scope_bytes(scope, PROP_ISSUER_DN_DER);
             let start = scope_bytes(scope, PROP_SERIAL_START);
             let end = scope_bytes(scope, PROP_SERIAL_END);
-            let der_hex = hex(der);
-            let start_hex = hex(start);
-            let end_hex = hex(end);
+            let der_hex = crate::hex::encode(der);
+            let start_hex = crate::hex::encode(start);
+            let end_hex = crate::hex::encode(end);
             let name_str = decode_name_display(der);
             let mut seed: Vec<u8> = Vec::with_capacity(der.len() + start.len() + end.len() + 2);
             seed.extend_from_slice(der);
@@ -676,7 +692,7 @@ fn encode_scope(scope: &DeviationScope) -> Vec<Value> {
             for (name, value) in &scope.props {
                 let v = match value {
                     ScopePropValue::Text(s) => s.clone(),
-                    ScopePropValue::Bytes(b) => hex(b),
+                    ScopePropValue::Bytes(b) => crate::hex::encode(b),
                 };
                 props_json.push(prop(name.as_str(), &v));
             }
@@ -908,23 +924,6 @@ fn subject_seed(report_seed: &[u8], cert_index: usize) -> Vec<u8> {
 // ---------------------------------------------------------------------------
 // Hex encoding
 // ---------------------------------------------------------------------------
-
-fn hex(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        s.push(hex_digit(b >> 4));
-        s.push(hex_digit(b & 0x0f));
-    }
-    s
-}
-
-fn hex_digit(nibble: u8) -> char {
-    match nibble {
-        0..=9 => (b'0' + nibble) as char,
-        10..=15 => (b'a' + nibble - 10) as char,
-        _ => unreachable!("nibble must be in 0..=15"),
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Unix-seconds → RFC 3339 (UTC, no fractional, suffix Z)
@@ -1751,7 +1750,7 @@ mod tests {
             .and_then(|p| p["value"].as_str())
             .expect("dn-der prop must be present");
         assert!(!der_hex.is_empty());
-        let der_bytes = hex_decode(der_hex).expect("hex decodes");
+        let der_bytes = crate::hex::decode(der_hex).expect("hex decodes");
         let parsed = x509_cert::name::Name::from_der(&der_bytes).expect("DER round-trip");
         assert!(
             pkix_path::names_match(name, &parsed),
@@ -1762,30 +1761,6 @@ mod tests {
     /// Local hex-string decoder for the round-trip test above. Returns
     /// `None` on invalid input. Kept inline to avoid pulling in a hex
     /// crate dependency just for one test.
-    fn hex_decode(s: &str) -> Option<Vec<u8>> {
-        if !s.len().is_multiple_of(2) {
-            return None;
-        }
-        let mut out = Vec::with_capacity(s.len() / 2);
-        let bytes = s.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            let hi = nibble(bytes[i])?;
-            let lo = nibble(bytes[i + 1])?;
-            out.push((hi << 4) | lo);
-            i += 2;
-        }
-        Some(out)
-    }
-
-    fn nibble(b: u8) -> Option<u8> {
-        match b {
-            b'0'..=b'9' => Some(b - b'0'),
-            b'a'..=b'f' => Some(b - b'a' + 10),
-            b'A'..=b'F' => Some(b - b'A' + 10),
-            _ => None,
-        }
-    }
 
     #[test]
     fn test_encode_scope_serial_range() {
@@ -1895,8 +1870,8 @@ mod tests {
 
     #[test]
     fn test_hex_encode_lowercase() {
-        assert_eq!(hex(&[0x00, 0xff, 0xab, 0xcd]), "00ffabcd");
-        assert_eq!(hex(&[]), "");
+        assert_eq!(crate::hex::encode(&[0x00, 0xff, 0xab, 0xcd]), "00ffabcd");
+        assert_eq!(crate::hex::encode(&[]), "");
     }
 
     // -------------------------------------------------------------------
