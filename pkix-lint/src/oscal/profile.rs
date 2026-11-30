@@ -1470,6 +1470,114 @@ mod tests {
         }
     }
 
+    /// An empty override slice is a no-op, so a caller does not need to
+    /// guard the call. Pinned because the rustdoc now promises it, and
+    /// because the alternative — an error, or a panic on an empty slice
+    /// — is the kind of thing a refactor of the two-phase body could
+    /// introduce without any other test noticing.
+    #[test]
+    fn apply_parameter_overrides_accepts_an_empty_slice() {
+        use crate::LintRunner;
+
+        let lints: Vec<Box<dyn Lint>> = vec![Box::new(Rfc5280MaxSerialLengthLint::default())];
+        let mut runner = LintRunner::new(lints);
+        assert!(runner.apply_parameter_overrides(&[]).is_ok());
+    }
+
+    /// Two overrides naming the same composite id both apply, in slice
+    /// order, so the last one wins.
+    ///
+    /// This is the behaviour OSCAL Profile layering depends on: the
+    /// resolver appends a nested profile's overrides BEFORE the
+    /// outermost profile's own `modify.set-parameters`, so last-wins is
+    /// what makes "the outer profile re-sets a parameter its base set"
+    /// mean anything. A duplicate is therefore not the kind of conflict
+    /// the all-or-nothing application exists to reject — atomicity is
+    /// about a *failing* override leaving no partial state.
+    ///
+    /// Uses a lint whose finding detail IS its parameter value, rather
+    /// than a real lint read through its behaviour. The obvious choice,
+    /// `Rfc5280MaxSerialLengthLint` with two different caps, cannot tell
+    /// the orders apart: every fixture serial to hand is one octet, and
+    /// the parameter's valid range starts at 1, so both caps pass.
+    #[test]
+    fn apply_parameter_overrides_applies_duplicates_in_slice_order() {
+        use crate::{LintResult, LintRunner, ParameterError, Scope, Severity, SubjectKind};
+
+        /// Reports whatever its parameter was last set to.
+        #[derive(Clone, Default)]
+        struct EchoParamLint(String);
+
+        impl crate::Lint for EchoParamLint {
+            fn id(&self) -> &'static str {
+                "test.echo_param"
+            }
+            fn citation(&self) -> &'static str {
+                "test"
+            }
+            fn severity(&self) -> Severity {
+                Severity::Error
+            }
+            fn scope(&self) -> Scope {
+                Scope::Certificate
+            }
+            fn applies_to(&self) -> SubjectKind {
+                SubjectKind::Any
+            }
+            fn title(&self) -> &str {
+                "echo the parameter"
+            }
+            fn set_parameter(&mut self, id: &str, value: &str) -> Result<(), ParameterError> {
+                if id == "echoed" {
+                    self.0 = value.to_owned();
+                    Ok(())
+                } else {
+                    Err(ParameterError::UnknownParameter(id.to_owned()))
+                }
+            }
+            fn check_cert(
+                &self,
+                _cert: &x509_cert::Certificate,
+                _kind: SubjectKind,
+                _now_unix: u64,
+            ) -> LintResult {
+                LintResult::error(self.0.clone())
+            }
+        }
+
+        let mut runner = LintRunner::new(vec![Box::new(EchoParamLint::default())]);
+        let overrides = vec![
+            ParameterOverride {
+                param_id: "test.echo_param.echoed".to_owned(),
+                value: "first".to_owned(),
+            },
+            ParameterOverride {
+                param_id: "test.echo_param.echoed".to_owned(),
+                value: "second".to_owned(),
+            },
+        ];
+        runner
+            .apply_parameter_overrides(&overrides)
+            .expect("a duplicate composite id is not an error");
+
+        let cert = {
+            use der::Decode as _;
+            x509_cert::Certificate::from_der(include_bytes!(
+                "../../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
+            ))
+            .expect("fixture is valid DER")
+        };
+        let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
+        let LintResult::Error(ref detail) = findings[0].result else {
+            panic!("expected an Error finding, got {:?}", findings[0].result);
+        };
+        assert_eq!(
+            detail.as_ref(),
+            "second",
+            "overrides apply in slice order, so the last one wins"
+        );
+    }
+
     #[test]
     fn apply_parameter_overrides_unknown_lint_errors() {
         use crate::LintRunner;

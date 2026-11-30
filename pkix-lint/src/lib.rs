@@ -837,6 +837,30 @@ impl core::fmt::Display for Finding {
 // Lint trait
 // ---------------------------------------------------------------------------
 
+/// Sealing for [`LintClone`].
+///
+/// [`LintClone`] exists so `Box<dyn Lint>` can be cloned, and its one
+/// legitimate implementation is the blanket impl below, which delegates
+/// to [`Clone`] on the concrete type. Without a seal a downstream crate
+/// could implement it by hand for a `Lint` that is not `Clone` and
+/// return something other than a copy of itself — a `clone_box` that
+/// returned a *different* lint would silently corrupt
+/// [`LintRunner::apply_parameter_overrides`], whose atomicity depends on
+/// cloning the lint set, applying overrides to the clones and swapping
+/// only on success.
+///
+/// Sealed rather than documented-as-don't, because the invariant is not
+/// checkable at the call site: a wrong `clone_box` produces a runner
+/// that works and lints the wrong things.
+mod private {
+    /// Implemented by the blanket impl for every `Lint + Clone`, and
+    /// nameable only from inside this crate, so [`super::LintClone`]
+    /// cannot be implemented downstream.
+    pub trait LintCloneSealed {}
+
+    impl<T> LintCloneSealed for T where T: 'static + super::Lint + Clone {}
+}
+
 /// Supertrait of [`Lint`] that lets `Box<dyn Lint>` be cloned.
 ///
 /// **Implementors of [`Lint`] do NOT implement `LintClone` directly.**
@@ -849,7 +873,7 @@ impl core::fmt::Display for Finding {
 /// committing the change to the runner's registered state, giving
 /// atomic application semantics on `set_parameter` failures
 /// (PKIX-hy2e.6).
-pub trait LintClone {
+pub trait LintClone: private::LintCloneSealed {
     /// Clone the lint into a fresh `Box<dyn Lint>`.
     ///
     /// The default blanket impl uses [`Clone::clone`] on the concrete
@@ -1463,7 +1487,7 @@ impl LintRunner {
         Self::check_unique_ids(&lints);
         Self {
             lints,
-            bundle_version: std::borrow::Cow::Borrowed(""),
+            bundle_version: Cow::Borrowed(""),
         }
     }
 
@@ -1472,29 +1496,23 @@ impl LintRunner {
     /// [`LintRunner::with_bundle_version`] so both constructors enforce
     /// the same invariant in both debug and release builds.
     fn check_unique_ids(lints: &[Box<dyn Lint>]) {
-        let mut ids: Vec<&str> = lints.iter().map(|l| l.id()).collect();
-        let original_len = ids.len();
-        ids.sort_unstable();
-        ids.dedup();
-        if ids.len() != original_len {
-            // Re-walk to find the first duplicate so the panic message
-            // names it.
-            let mut seen: std::collections::HashSet<&str> =
-                std::collections::HashSet::with_capacity(lints.len());
-            for l in lints {
-                let id = l.id();
-                if !seen.insert(id) {
-                    panic!(
-                        "LintRunner constructed with duplicate lint id {id:?}; \
-                         duplicate IDs interact incorrectly with deviation matching \
-                         and silently produce ambiguous audit trails. Deduplicate \
-                         the lint set before constructing the runner."
-                    );
-                }
-            }
-            // Unreachable: ids.len() != original_len implies a duplicate
-            // exists, which the loop above would have found.
-            unreachable!("duplicate detected by dedup but not by HashSet walk");
+        // One pass. An earlier version sorted a copy of the ids, deduped
+        // it, compared lengths, and then -- only on a mismatch -- walked
+        // the originals with a HashSet to find which id was duplicated,
+        // so that the panic could name it. The HashSet walk alone
+        // answers both questions, which also removed an `unreachable!`
+        // that existed purely to tie the two halves together.
+        let mut seen: std::collections::HashSet<&str> =
+            std::collections::HashSet::with_capacity(lints.len());
+        for lint in lints {
+            let id = lint.id();
+            assert!(
+                seen.insert(id),
+                "LintRunner constructed with duplicate lint id {id:?}; \
+                 duplicate IDs interact incorrectly with deviation matching \
+                 and silently produce ambiguous audit trails. Deduplicate \
+                 the lint set before constructing the runner."
+            );
         }
     }
 
@@ -1670,6 +1688,27 @@ impl LintRunner {
     /// override has succeeded. On any error the runner state is
     /// unchanged. The clone is via the [`LintClone`] supertrait
     /// (blanket-impl-ed for every `Lint + Clone + 'static`).
+    /// # Empty input, and duplicate param ids
+    ///
+    /// An empty `overrides` slice is a no-op returning `Ok(())`. A
+    /// caller does not need to guard the call with
+    /// `if !overrides.is_empty()`, and one that does is writing
+    /// defensive code against a case this method already handles.
+    ///
+    /// Two overrides naming the same composite id both apply, **in
+    /// slice order**, so the last one wins. Not an error: an OSCAL
+    /// Profile chain legitimately produces repeats, because a profile
+    /// layered over another may re-set a parameter its base already set,
+    /// and last-wins is what makes that layering mean anything. The
+    /// resolver emits them base-first, so the outermost profile's value
+    /// is the one that survives.
+    ///
+    /// Both facts are stated here because the atomicity guarantee below
+    /// would otherwise invite the wrong reading — that a duplicate is
+    /// the kind of conflict the all-or-nothing application exists to
+    /// reject. It is not. Atomicity is about a *failing* override
+    /// leaving no partial state.
+    ///
     /// # Why this one keeps the `oscal` gate
     ///
     /// Unlike [`Self::filter_to_ids`], which was ungated because it
@@ -1831,8 +1870,8 @@ impl LintRunner {
             };
             let is_fatal = result.is_fatal();
             findings.push(Finding {
-                lint_id: std::borrow::Cow::Borrowed(lint.id()),
-                citation: std::borrow::Cow::Borrowed(lint.citation()),
+                lint_id: Cow::Borrowed(lint.id()),
+                citation: Cow::Borrowed(lint.citation()),
                 rule_bundle_version: self.bundle_version.clone(),
                 result,
                 cert_index: Some(cert_index),
@@ -2041,8 +2080,8 @@ impl LintRunner {
             let result = lint.check_path(chain, path, now_unix);
             let is_fatal = result.is_fatal();
             findings.push(Finding {
-                lint_id: std::borrow::Cow::Borrowed(lint.id()),
-                citation: std::borrow::Cow::Borrowed(lint.citation()),
+                lint_id: Cow::Borrowed(lint.id()),
+                citation: Cow::Borrowed(lint.citation()),
                 rule_bundle_version: self.bundle_version.clone(),
                 result,
                 cert_index: None,
@@ -2097,8 +2136,8 @@ impl LintRunner {
             let result = lint.check_crl(crl, now_unix);
             let is_fatal = result.is_fatal();
             findings.push(Finding {
-                lint_id: std::borrow::Cow::Borrowed(lint.id()),
-                citation: std::borrow::Cow::Borrowed(lint.citation()),
+                lint_id: Cow::Borrowed(lint.id()),
+                citation: Cow::Borrowed(lint.citation()),
                 rule_bundle_version: self.bundle_version.clone(),
                 result,
                 cert_index: None,
@@ -2138,9 +2177,36 @@ pub trait LintProfile: Profile {
 
     /// Convenience: produce a [`LintRunner`] from this profile's lints.
     ///
-    /// Implementors should document whether this method caches the runner or
-    /// allocates fresh on each call. Callers that invoke this repeatedly should
-    /// cache the returned [`LintRunner`] themselves.
+    /// # Contract
+    ///
+    /// **A caller must assume this allocates.** The signature returns an
+    /// owned [`LintRunner`], so even an implementor that holds one
+    /// internally has to clone it — `LintRunner` is [`Clone`], but
+    /// cloning it clones every `Box<dyn Lint>` through the
+    /// [`LintClone`] supertrait, so "cached" does not mean free.
+    ///
+    /// Telling the caller to read each implementor's documentation, as
+    /// this used to, is not a contract: a caller writing generic code
+    /// over `&dyn LintProfile` has no implementor to read. So the
+    /// trait-level guarantee is the weaker and portable one — call it
+    /// once and keep the runner.
+    ///
+    /// # What this costs in `check_shape`
+    ///
+    /// [`check_shape`] calls this on every invocation, by construction:
+    /// it takes `&dyn LintProfile` and owns nothing between calls. For a
+    /// single certificate that is the intended trade — one allocation
+    /// against the convenience of not managing a runner. For a cert
+    /// intake loop it is the wrong function: build the runner once and
+    /// call [`LintRunner::run_cert`] per certificate.
+    ///
+    /// # For implementors
+    ///
+    /// Returning `LintRunner::new(self.lints().to_vec())` is the obvious
+    /// implementation and it clones every lint. If that matters, hold a
+    /// prebuilt runner and clone *that* instead: same cost per call, but
+    /// the duplicate-id check and any parameter configuration happen
+    /// once rather than per call.
     #[must_use]
     fn lint_runner(&self) -> LintRunner;
 }
@@ -2336,7 +2402,7 @@ mod tests {
         let out = super::truncate_for_detail(s);
         assert_eq!(out, "small string");
         // Borrowed Cow — no allocation for the common case.
-        assert!(matches!(out, std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(out, Cow::Borrowed(_)));
     }
 
     #[test]
@@ -2344,7 +2410,7 @@ mod tests {
         let s: String = "a".repeat(super::DETAIL_MAX_BYTES);
         let out = super::truncate_for_detail(&s);
         assert_eq!(out.len(), super::DETAIL_MAX_BYTES);
-        assert!(matches!(out, std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(out, Cow::Borrowed(_)));
     }
 
     #[test]
@@ -2356,7 +2422,7 @@ mod tests {
         assert!(out.starts_with(&"a".repeat(super::DETAIL_MAX_BYTES)));
         assert!(out.contains("... (truncated, "));
         assert!(out.contains(&format!("{} bytes total)", s.len())));
-        assert!(matches!(out, std::borrow::Cow::Owned(_)));
+        assert!(matches!(out, Cow::Owned(_)));
     }
 
     /// Worst-case attacker input: a 100MB string. Must not produce
@@ -2562,9 +2628,9 @@ mod tests {
     #[test]
     fn finding_display_renders_id_severity_and_detail() {
         let base = Finding {
-            lint_id: std::borrow::Cow::Borrowed("rfc5280.cert.bc.leaf_not_ca"),
-            citation: std::borrow::Cow::Borrowed("RFC 5280 §4.2.1.9"),
-            rule_bundle_version: std::borrow::Cow::Borrowed(""),
+            lint_id: Cow::Borrowed("rfc5280.cert.bc.leaf_not_ca"),
+            citation: Cow::Borrowed("RFC 5280 §4.2.1.9"),
+            rule_bundle_version: Cow::Borrowed(""),
             result: LintResult::Pass,
             cert_index: Some(0),
             evaluated_at_unix: 0,
@@ -3399,9 +3465,9 @@ mod tests {
         use sha2::Digest as _;
         let bytes: [u8; 32] = sha2::Sha256::digest(b"fixture bytes for sha256").into();
         let f = Finding {
-            lint_id: std::borrow::Cow::Borrowed("x"),
-            citation: std::borrow::Cow::Borrowed("c"),
-            rule_bundle_version: std::borrow::Cow::Borrowed(""),
+            lint_id: Cow::Borrowed("x"),
+            citation: Cow::Borrowed("c"),
+            rule_bundle_version: Cow::Borrowed(""),
             result: LintResult::Pass,
             cert_index: Some(0),
             evaluated_at_unix: 0,
@@ -3436,9 +3502,9 @@ mod tests {
     fn finding_cert_sha256_serde_round_trip_none() {
         // Oracle: None serializes as JSON null and round-trips back to None.
         let f = Finding {
-            lint_id: std::borrow::Cow::Borrowed("x"),
-            citation: std::borrow::Cow::Borrowed("c"),
-            rule_bundle_version: std::borrow::Cow::Borrowed(""),
+            lint_id: Cow::Borrowed("x"),
+            citation: Cow::Borrowed("c"),
+            rule_bundle_version: Cow::Borrowed(""),
             result: LintResult::Pass,
             cert_index: None,
             evaluated_at_unix: 0,
@@ -3555,18 +3621,18 @@ mod tests {
     #[test]
     fn finding_is_finding_reflects_result() {
         let f_pass = Finding {
-            lint_id: std::borrow::Cow::Borrowed("x"),
-            citation: std::borrow::Cow::Borrowed("test"),
-            rule_bundle_version: std::borrow::Cow::Borrowed(""),
+            lint_id: Cow::Borrowed("x"),
+            citation: Cow::Borrowed("test"),
+            rule_bundle_version: Cow::Borrowed(""),
             result: LintResult::Pass,
             cert_index: None,
             evaluated_at_unix: 0,
             cert_sha256: None,
         };
         let f_warn = Finding {
-            lint_id: std::borrow::Cow::Borrowed("x"),
-            citation: std::borrow::Cow::Borrowed("test"),
-            rule_bundle_version: std::borrow::Cow::Borrowed(""),
+            lint_id: Cow::Borrowed("x"),
+            citation: Cow::Borrowed("test"),
+            rule_bundle_version: Cow::Borrowed(""),
             result: LintResult::warn("w"),
             cert_index: None,
             evaluated_at_unix: 0,

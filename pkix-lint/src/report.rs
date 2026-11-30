@@ -55,8 +55,18 @@ use crate::de_cow_static;
 /// when `LintResult` detail fields were `&'static str`) was removed in
 /// pkix-lint 0.3.0. Deserialization works from any source — `serde_json::from_str`,
 /// `serde_json::from_slice`, or any other.
+/// # No `Default`
+///
+/// Deliberately not derived. A defaulted report is one whose regime,
+/// bundle version and evaluation time are all empty or zero, which is
+/// not a report of anything — it would deserialize, serialize and
+/// compare like a real one while asserting that nothing was evaluated
+/// under no rules at the epoch. [`EvaluationReport::new`] takes the five
+/// fields that make a report attributable, and the struct is
+/// `#[non_exhaustive]`, so that constructor is the only way in from
+/// outside the crate.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EvaluationReport {
     /// The profile ID used for this evaluation (from [`crate::Profile::id`]).
