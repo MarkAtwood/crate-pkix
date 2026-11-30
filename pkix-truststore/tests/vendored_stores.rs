@@ -3854,14 +3854,31 @@ fn the_anchor_profile_refuses_exactly_the_documented_certificates() {
         // instead, which also records why each one fails.
         let loaded =
             pkix_truststore::from_pem(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for r in &loaded.rejected {
-            let Some(defect) = profile_defect(&r.source) else {
-                continue; // a decode failure; see UNPARSEABLE
-            };
+        // From `deviations`, not `rejected`. `from_pem` admits as
+        // published (RFC 5280 §6.1.1(d) reads only subject and SPKI from
+        // an anchor-carrying certificate), so a profile defect no longer
+        // costs the caller the anchor -- it is reported beside it. The
+        // set this table pins is unchanged; only which field carries it
+        // moved, because the question here is still the audit one:
+        // "does this publisher emit conforming CA certificates?"
+        for d in &loaded.deviations {
             let print = prints
-                .get(r.index)
-                .unwrap_or_else(|| panic!("{store}: rejected index {} has no block", r.index));
-            actual.push(((*store).to_string(), print[..PREFIX].to_string(), defect));
+                .get(d.index)
+                .unwrap_or_else(|| panic!("{store}: deviant index {} has no block", d.index));
+            actual.push(((*store).to_string(), print[..PREFIX].to_string(), d.defect));
+        }
+        // `rejected` now holds only entries from which no anchor could be
+        // formed at all: an undecodable block, or an empty subject.
+        // `UNPARSEABLE` accounts for those, and a profile defect
+        // appearing here would mean the admission mode regressed.
+        for r in &loaded.rejected {
+            assert!(
+                profile_defect(&r.source).is_none(),
+                "{store}: block {} was refused for a profile defect, which \
+                 AsPublished must report rather than refuse: {:?}",
+                r.index,
+                r.source,
+            );
         }
     }
     actual.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));

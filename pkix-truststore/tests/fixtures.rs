@@ -46,7 +46,7 @@
 //! synthetic-quirk PEMs are byte-built in this test file from independently
 //! known-good PEM strings.
 
-use pkix_path::{AnchorDefect, Error as PathError};
+use pkix_path::AnchorDefect;
 use pkix_truststore::{Error, LoadedAnchors, from_der, from_der_iter, from_pem};
 // The path-taking constructors are behind the `fs` feature (PKIX-raox),
 // and so are the six tests below that use them.
@@ -153,43 +153,64 @@ const FEDORA_REJECTED: &[(usize, &str, AnchorDefect)] = &[(
 )];
 
 /// Assert every block in the bundle at `path` is accounted for: it
-/// became an anchor, or it is named in `rejected` with the expected
-/// index, subject and defect.
+/// became an anchor, and if it deviates from the CA-certificate profile
+/// it is named in `deviations` with the expected index, subject and
+/// defect.
 ///
 /// `blocks` is the `grep`-derived count, so the arithmetic ties the
-/// loader's output back to the independent oracle — a block that
-/// vanished without a refusal to explain it fails here. The subject is
-/// re-read from the bundle with `x509-cert`, not taken from the anchor,
-/// so the check that an index names the root we think it does does not
-/// route through the code under test.
-fn assert_every_block_is_an_anchor_or_a_named_refusal(
+/// loader's output back to the independent oracle -- a block that
+/// vanished without an explanation fails here. The subject is re-read
+/// from the bundle with `x509-cert`, not taken from the anchor, so the
+/// check that an index names the root we think it does does not route
+/// through the code under test.
+///
+/// # What changed, and why this table is now a deviation table
+///
+/// This asserted `loaded.rejected` until `AnchorAdmission` landed. Under
+/// the default [`AnchorAdmission::AsPublished`] these roots are
+/// admitted, because RFC 5280 §6.1.1(d) reads only the subject and
+/// `subjectPublicKeyInfo` from an anchor-carrying certificate and
+/// `basicConstraints` criticality is not among them.
+///
+/// The three entries in the Debian table are the argument for that
+/// change in one line: Go Daddy Class 2, Starfield Class 2 and
+/// Chunghwa Telecom's ePKI Root, all in the default Linux system trust
+/// store, all previously dropped on the floor by this loader for a
+/// field the specification ignores. Every block now becomes an anchor
+/// and nothing is lost; what the table pins is that the deviation is
+/// still *reported*, so the information was never the thing being
+/// traded away.
+fn assert_every_block_is_an_anchor_and_deviations_are_named(
     loaded: &LoadedAnchors,
     blocks: usize,
     expected: &[(usize, &str, AnchorDefect)],
     path: &str,
 ) {
-    assert_eq!(
-        loaded.rejected.len(),
-        expected.len(),
-        "bundle {path} refused {:?}; expected {expected:?}",
+    assert!(
+        loaded.rejected.is_empty(),
+        "bundle {path}: nothing should be refused under AsPublished; got {:?}",
         loaded.rejected,
     );
     assert_eq!(
         loaded.anchors.len(),
-        blocks - expected.len(),
-        "bundle {path}: {blocks} blocks minus {} refusals must leave that many anchors",
+        blocks,
+        "bundle {path}: all {blocks} blocks must become anchors",
+    );
+    assert_eq!(
+        loaded.deviations.len(),
         expected.len(),
+        "bundle {path} reported deviations {:?}; expected {expected:?}",
+        loaded.deviations,
     );
     let bytes = std::fs::read(path).expect("fixture missing");
     let certs = x509_cert::Certificate::load_pem_chain(&bytes).expect("fixture must be valid PEM");
-    for (refusal, &(index, subject, defect)) in loaded.rejected.iter().zip(expected) {
+    for (deviation, &(index, subject, defect)) in loaded.deviations.iter().zip(expected) {
         assert_eq!(
-            refusal.index, index,
-            "bundle {path}: refusal must name the block it came from",
+            deviation.index, index,
+            "bundle {path}: a deviation must name the block it came from",
         );
         assert_eq!(
-            refusal.source,
-            PathError::TrustAnchorRejected { defect },
+            deviation.defect, defect,
             "bundle {path} block {index}: unexpected defect",
         );
         assert_eq!(
@@ -228,7 +249,7 @@ fn debian_bundle_loads() {
         "fixture refresh changed cert count; update DEBIAN_BUNDLE_CERT_COUNT",
     );
     let loaded = from_pem(&bytes).expect("Debian bundle should parse");
-    assert_every_block_is_an_anchor_or_a_named_refusal(
+    assert_every_block_is_an_anchor_and_deviations_are_named(
         &loaded,
         DEBIAN_BUNDLE_CERT_COUNT,
         DEBIAN_REJECTED,
@@ -242,7 +263,7 @@ fn debian_bundle_loads() {
 #[test]
 fn debian_bundle_loads_via_file_helper() {
     let loaded = from_pem_file(DEBIAN_BUNDLE_PATH).expect("Debian bundle should parse");
-    assert_every_block_is_an_anchor_or_a_named_refusal(
+    assert_every_block_is_an_anchor_and_deviations_are_named(
         &loaded,
         DEBIAN_BUNDLE_CERT_COUNT,
         DEBIAN_REJECTED,
@@ -262,7 +283,7 @@ fn alpine_bundle_loads() {
         "fixture refresh changed cert count; update ALPINE_BUNDLE_CERT_COUNT",
     );
     let loaded = from_pem(&bytes).expect("Alpine bundle should parse");
-    assert_every_block_is_an_anchor_or_a_named_refusal(
+    assert_every_block_is_an_anchor_and_deviations_are_named(
         &loaded,
         ALPINE_BUNDLE_CERT_COUNT,
         ALPINE_REJECTED,
@@ -276,7 +297,7 @@ fn alpine_bundle_loads() {
 #[test]
 fn alpine_bundle_loads_via_file_helper() {
     let loaded = from_pem_file(ALPINE_BUNDLE_PATH).expect("Alpine bundle should parse");
-    assert_every_block_is_an_anchor_or_a_named_refusal(
+    assert_every_block_is_an_anchor_and_deviations_are_named(
         &loaded,
         ALPINE_BUNDLE_CERT_COUNT,
         ALPINE_REJECTED,
@@ -296,7 +317,7 @@ fn fedora_bundle_loads() {
         "fixture refresh changed cert count; update FEDORA_BUNDLE_CERT_COUNT",
     );
     let loaded = from_pem(&bytes).expect("Fedora bundle should parse");
-    assert_every_block_is_an_anchor_or_a_named_refusal(
+    assert_every_block_is_an_anchor_and_deviations_are_named(
         &loaded,
         FEDORA_BUNDLE_CERT_COUNT,
         FEDORA_REJECTED,
@@ -310,7 +331,7 @@ fn fedora_bundle_loads() {
 #[test]
 fn fedora_bundle_loads_via_file_helper() {
     let loaded = from_pem_file(FEDORA_BUNDLE_PATH).expect("Fedora bundle should parse");
-    assert_every_block_is_an_anchor_or_a_named_refusal(
+    assert_every_block_is_an_anchor_and_deviations_are_named(
         &loaded,
         FEDORA_BUNDLE_CERT_COUNT,
         FEDORA_REJECTED,

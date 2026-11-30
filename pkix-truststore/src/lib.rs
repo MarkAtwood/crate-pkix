@@ -586,7 +586,31 @@ pub struct LoadedAnchors {
     /// Empty for a bundle every entry of which is usable. A caller that
     /// requires a clean load should check this is empty rather than
     /// assume it.
+    ///
+    /// Under the default [`AnchorAdmission::AsPublished`] this holds
+    /// only entries from which no anchor could be formed at all --
+    /// unparseable DER, or an empty subject. A certificate that merely
+    /// deviates from the CA-certificate profile is admitted and
+    /// reported in [`deviations`](Self::deviations) instead.
     pub rejected: Vec<RejectedAnchor>,
+    /// Anchors that were admitted and carry a profile deviation, in
+    /// input order.
+    ///
+    /// The thing to log. Each entry names an anchor that is usable and
+    /// says what is odd about the certificate that carried it: missing
+    /// `basicConstraints`, a non-critical one, `cA=FALSE`, an expired
+    /// validity window.
+    ///
+    /// Empty under [`AnchorAdmission::Strict`], where a deviation is a
+    /// refusal and lands in [`rejected`](Self::rejected) instead.
+    ///
+    /// **This is not a list of problems to fix on someone else's
+    /// behalf.** Across the bundles vendored in
+    /// `third_party/trust-stores/`, roughly a third of the anchors
+    /// published by bodies like DoD, Microsoft and the EU deviate in
+    /// some way, and they have been in production for years. The list
+    /// is here so a caller *knows*, not so a caller *acts*.
+    pub deviations: Vec<DeviantAnchor>,
 }
 
 impl LoadedAnchors {
@@ -611,6 +635,21 @@ impl LoadedAnchors {
 /// One candidate certificate that could not become a trust anchor.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
+pub struct DeviantAnchor {
+    /// 0-based position in the input sequence.
+    pub index: usize,
+    /// How the certificate deviates from the CA-certificate profile.
+    ///
+    /// Not why the anchor was refused -- it was not. RFC 5280 §6.1.1(d)
+    /// reads only the subject and `subjectPublicKeyInfo` from an
+    /// anchor-carrying certificate, so none of these fields decides
+    /// whether the anchor exists.
+    pub defect: pkix_path::AnchorDefect,
+}
+
+/// An entry from which no anchor could be formed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RejectedAnchor {
     /// 0-based position in the input sequence.
     pub index: usize,
@@ -778,6 +817,7 @@ pub fn from_pem(bytes: &[u8]) -> Result<LoadedAnchors> {
 fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
     let mut anchors = Vec::new();
     let mut rejected = Vec::new();
+    let mut deviations = Vec::new();
     let mut rest = bytes;
     let mut index = 0usize;
 
@@ -815,8 +855,20 @@ fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
         let (_, doc) = der::Document::from_pem(&text).map_err(map_pem_chain_error)?;
 
         match Certificate::from_der(doc.as_bytes()) {
-            Ok(cert) => match TrustAnchor::try_from(cert) {
-                Ok(a) => anchors.push(a),
+            // `AsPublished`: a certificate that deviates from the
+            // CA-certificate profile still carries a usable §6.1.1(d)
+            // tuple, so it is admitted and the deviation reported. See
+            // `pkix_path::AnchorAdmission`.
+            Ok(cert) => match TrustAnchor::from_cert_ref_admitting(
+                &cert,
+                pkix_path::AnchorAdmission::AsPublished,
+            ) {
+                Ok((a, deviation)) => {
+                    anchors.push(a);
+                    if let Some(defect) = deviation {
+                        deviations.push(DeviantAnchor { index, defect });
+                    }
+                }
                 Err(source) => rejected.push(RejectedAnchor { index, source }),
             },
             // The fix: a block that decoded as PEM but whose body is not
@@ -849,7 +901,11 @@ fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
             return Err(map_pem_chain_error(e));
         }
     }
-    Ok(LoadedAnchors { anchors, rejected })
+    Ok(LoadedAnchors {
+        anchors,
+        rejected,
+        deviations,
+    })
 }
 
 /// First index of `needle` in `haystack`.
@@ -919,6 +975,7 @@ where
 {
     let mut anchors = Vec::new();
     let mut rejected = Vec::new();
+    let mut deviations = Vec::new();
     let mut saw_any = false;
     for (index, bytes) in iter.into_iter().enumerate() {
         saw_any = true;
@@ -929,15 +986,24 @@ where
             index,
             source: DerError::new(e),
         })?;
-        match TrustAnchor::try_from(cert) {
-            Ok(a) => anchors.push(a),
+        match TrustAnchor::from_cert_ref_admitting(&cert, pkix_path::AnchorAdmission::AsPublished) {
+            Ok((a, deviation)) => {
+                anchors.push(a);
+                if let Some(defect) = deviation {
+                    deviations.push(DeviantAnchor { index, defect });
+                }
+            }
             Err(source) => rejected.push(RejectedAnchor { index, source }),
         }
     }
     if !saw_any {
         return Err(Error::NoCertificates);
     }
-    Ok(LoadedAnchors { anchors, rejected })
+    Ok(LoadedAnchors {
+        anchors,
+        rejected,
+        deviations,
+    })
 }
 
 /// Load PEM-encoded trust anchors from a file.

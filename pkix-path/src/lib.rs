@@ -1533,7 +1533,45 @@ impl TrustAnchor {
     /// The same [`Error::TrustAnchorRejected`] defects as
     /// [`from_cert`](Self::from_cert); the two differ only in ownership.
     pub fn from_cert_ref(cert: &Certificate) -> crate::Result<Self> {
-        check_anchor_profile(cert)?;
+        Self::from_cert_ref_admitting(cert, AnchorAdmission::Strict).map(|(a, _)| a)
+    }
+
+    /// Build an anchor under a stated [`AnchorAdmission`], returning any
+    /// profile deviation alongside it.
+    ///
+    /// [`from_cert_ref`](Self::from_cert_ref) and
+    /// [`from_cert`](Self::from_cert) are this with
+    /// [`AnchorAdmission::Strict`], discarding the deviation because
+    /// under that mode a deviation is an error instead.
+    ///
+    /// Under [`AsPublished`](AnchorAdmission::AsPublished) the returned
+    /// `Option<AnchorDefect>` is the thing a caller wants to log: the
+    /// anchor is usable, and this says what is odd about the certificate
+    /// that carried it. Ignoring it is a choice, not an accident -- see
+    /// that variant on why the certificate's profile is not what decides
+    /// whether an anchor exists.
+    ///
+    /// # Errors
+    ///
+    /// Under `Strict`, any [`AnchorDefect`]. Under `AsPublished`, only
+    /// [`AnchorDefect::EmptySubject`], because §6.1.1(d)(1) requires a
+    /// trusted issuer name and an empty subject supplies none; plus the
+    /// name-constraint failures below, which are refused under both
+    /// modes because a constraint that cannot be parsed cannot be
+    /// honoured and dropping it would silently widen the anchor.
+    pub fn from_cert_ref_admitting(
+        cert: &Certificate,
+        admission: AnchorAdmission,
+    ) -> crate::Result<(Self, Option<AnchorDefect>)> {
+        let deviation = anchor_profile_deviation(cert);
+        match admission {
+            AnchorAdmission::Strict => check_anchor_profile(cert)?,
+            AnchorAdmission::AsPublished => anchor_is_structurally_usable(cert)?,
+        }
+        Self::from_cert_ref_unchecked(cert).map(|a| (a, deviation))
+    }
+
+    fn from_cert_ref_unchecked(cert: &Certificate) -> crate::Result<Self> {
         // Read fail-closed, with `try_find_cert_ext` rather than
         // `find_cert_ext`: the lenient lookup returns `None` on a parse
         // failure, which would drop the extension and accept the anchor.
@@ -1598,6 +1636,120 @@ impl TrustAnchor {
 /// critical. None lacks `BasicConstraints`, none asserts `cA=TRUE`
 /// without `keyCertSign`, and the only critical extensions present are
 /// `BasicConstraints` and `KeyUsage`, both of which are handled.
+/// How much of the CA-certificate profile an anchor must satisfy.
+///
+/// # Why this is a choice at all
+///
+/// RFC 5280 §6.1.1(d) defines what a trust anchor *is*, and it is not a
+/// certificate:
+///
+/// > trust anchor information, describing a CA that serves as a trust
+/// > anchor for the certification path. The trust anchor information
+/// > includes: (1) the trusted issuer name, (2) the trusted public key
+/// > algorithm, (3) the trusted public key, and (4) optionally, the
+/// > trusted public key parameters associated with the public key.
+///
+/// A certificate is one optional carrier for that tuple, and when one is
+/// used the section names exactly which two fields are consumed:
+///
+/// > The trust anchor information may be provided to the path processing
+/// > procedure in the form of a self-signed certificate. When the trust
+/// > anchor information is provided in the form of a certificate, the
+/// > name in the subject field is used as the trusted issuer name and
+/// > the contents of the subjectPublicKeyInfo field is used as the
+/// > source of the trusted public key algorithm and the trusted public
+/// > key.
+///
+/// `basicConstraints`, its criticality, the `cA` boolean and its
+/// encoding, `keyUsage`, the validity window -- none of them is an
+/// input. So refusing an anchor over one of them is a policy choice
+/// this crate may offer and must not impose.
+///
+/// # Why the default changed
+///
+/// It was imposed, and measurably so. Across the 28 bundles vendored in
+/// `third_party/trust-stores/` -- DoD, Microsoft, UEFI, eIDAS, 24
+/// national and sectoral PKIs -- strict admission refuses **735**
+/// anchors, and **734** of those are over fields §6.1.1(d) does not
+/// read. 650 are `basicConstraints` presence or criticality alone.
+///
+/// Each of those publishers is a body the operator already decided to
+/// trust by installing its bundle. Refusing a third of it on a field
+/// the specification ignores is not caution; it is substituting our
+/// profile judgement for their curation, and then reporting the result
+/// as if the certificate were unusable.
+///
+/// [`AnchorDefect`] exists so a caller learns what is odd about an
+/// anchor. It should not have to choose between learning that and
+/// having the anchor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AnchorAdmission {
+    /// Admit every certificate from which the §6.1.1(d) tuple can be
+    /// taken, and report profile deviations rather than refusing them.
+    ///
+    /// The default, and what a bundle from a publisher you already
+    /// trust wants: a root program, a national CSCA list, DoD's PKI.
+    ///
+    /// Still refused: a certificate that cannot be parsed, and one
+    /// whose subject names nothing. The second is structural rather
+    /// than stylistic -- §6.1.1(d)(1) requires a trusted issuer name,
+    /// and an empty subject means there is none, so the tuple cannot be
+    /// formed. See [`AnchorDefect::EmptySubject`].
+    #[default]
+    AsPublished,
+    /// Additionally require the full CA-certificate profile, refusing
+    /// any [`AnchorDefect`].
+    ///
+    /// For auditing a bundle rather than consuming one: answering "does
+    /// this publisher emit conforming CA certificates?" instead of "can
+    /// I validate paths against these?".
+    ///
+    /// Reachable per-certificate through
+    /// [`TrustAnchor::from_cert`], [`from_cert_ref`][Self::Strict] and
+    /// `TryFrom<Certificate>`, all of which are strict. The bundle
+    /// loaders in `pkix-truststore` admit as published and report, which
+    /// answers the audit question just as well from
+    /// `LoadedAnchors::deviations` -- the same set, without costing the
+    /// caller the anchors to learn it.
+    Strict,
+}
+
+/// Every way `cert` deviates from the CA-certificate profile, ignoring
+/// whether any of them disqualifies it as an anchor.
+///
+/// Returns at most one defect, because the checks are ordered and the
+/// first is reported -- `DuplicateExtension` before anything that reads
+/// an extension by OID, since on a certificate with two of something
+/// every later check would be answering about whichever copy came
+/// first.
+///
+/// `None` means the certificate satisfies the profile.
+#[must_use]
+pub fn anchor_profile_deviation(cert: &Certificate) -> Option<AnchorDefect> {
+    match check_anchor_profile(cert) {
+        Ok(()) => None,
+        Err(Error::TrustAnchorRejected { defect, .. }) => Some(defect),
+        // `check_anchor_profile` constructs no other error.
+        Err(_) => None,
+    }
+}
+
+/// Whether the §6.1.1(d) tuple can be formed from `cert` at all.
+///
+/// The only structural requirement, and the one defect
+/// [`AnchorAdmission::AsPublished`] still refuses: §6.1.1(d)(1) needs a
+/// trusted issuer name, and a subject that names nothing does not
+/// supply one. Everything else in [`AnchorDefect`] is a statement about
+/// the certificate rather than about whether an anchor exists.
+fn anchor_is_structurally_usable(cert: &Certificate) -> crate::Result<()> {
+    if dn_names_nothing(cert.tbs_certificate().subject()) {
+        return Err(Error::TrustAnchorRejected {
+            defect: AnchorDefect::EmptySubject,
+        });
+    }
+    Ok(())
+}
+
 fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
     use der::Decode as _;
     use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};

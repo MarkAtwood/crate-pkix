@@ -48,7 +48,7 @@
 //! bodies as they sit on disk.
 
 use der::{Document, asn1::ObjectIdentifier};
-use pkix_path::{AnchorDefect, Error as PathError};
+use pkix_path::AnchorDefect;
 use pkix_truststore::{LoadedAnchors, from_pem};
 // Behind the `fs` feature (PKIX-raox), with the one test that uses it.
 #[cfg(feature = "fs")]
@@ -287,28 +287,46 @@ fn every_block_in_the_cross_program_bundle_is_an_anchor_or_a_named_refusal() {
     let loaded = load_ccadb_bundle();
     let certs = ccadb_certs();
 
-    assert_eq!(
-        loaded.rejected.len(),
-        CCADB_REJECTED.len(),
-        "bundle refused {:?}; expected {CCADB_REJECTED:?}",
+    // EVERY block becomes an anchor. This asserted eight refusals until
+    // `AnchorAdmission` landed, and the eight are the clearest argument
+    // for that change anywhere in this workspace: VeriSign Class 1 and
+    // Class 2 Public Primary Certification Authority G3 -- foundational
+    // web PKI roots shipped by Apple, Microsoft AND Mozilla -- were
+    // being dropped for lacking `basicConstraints` altogether, and Go
+    // Daddy Class 2, Starfield Class 2, Chunghwa Telecom's ePKI Root,
+    // LAWtrust and Notarius for a non-critical one.
+    //
+    // RFC 5280 §6.1.1(d) reads the subject and `subjectPublicKeyInfo`
+    // from an anchor-carrying certificate and nothing else, so none of
+    // those fields decides whether the anchor exists. Refusing a root
+    // that three root programs include, on a field the specification
+    // ignores, was this loader substituting its profile judgement for
+    // their curation.
+    assert!(
+        loaded.rejected.is_empty(),
+        "nothing should be refused under AsPublished; got {:?}",
         loaded.rejected,
     );
     assert_eq!(
         loaded.anchors.len(),
-        CCADB_BUNDLE_CERT_COUNT - CCADB_REJECTED.len(),
-        "{CCADB_BUNDLE_CERT_COUNT} blocks minus {} refusals must leave that many anchors",
-        CCADB_REJECTED.len(),
+        CCADB_BUNDLE_CERT_COUNT,
+        "all {CCADB_BUNDLE_CERT_COUNT} blocks must become anchors",
     );
-    for (refusal, &(index, subject, defect)) in loaded.rejected.iter().zip(CCADB_REJECTED) {
+    // The deviations are still reported, which is the half that was
+    // never worth trading away: a caller learns what is odd about these
+    // roots without losing them.
+    assert_eq!(
+        loaded.deviations.len(),
+        CCADB_REJECTED.len(),
+        "bundle reported {:?}; expected {CCADB_REJECTED:?}",
+        loaded.deviations,
+    );
+    for (refusal, &(index, subject, defect)) in loaded.deviations.iter().zip(CCADB_REJECTED) {
         assert_eq!(
             refusal.index, index,
-            "a refusal must name the block it came from",
+            "a deviation must name the block it came from",
         );
-        assert_eq!(
-            refusal.source,
-            PathError::TrustAnchorRejected { defect },
-            "block {index}: unexpected defect",
-        );
+        assert_eq!(refusal.defect, defect, "block {index}: unexpected defect",);
         assert_eq!(
             certs[index].tbs_certificate().subject().to_string(),
             subject,
@@ -382,16 +400,26 @@ fn each_root_program_pays_a_recorded_number_of_refusals_for_the_anchor_profile()
             "{name} marks {marked_included} of the bundle's roots Included, not {included}",
         );
 
+        // Deviations now, not refusals. Under the default
+        // `AnchorAdmission::AsPublished` every one of these roots loads;
+        // the count is how many of the program's included roots deviate
+        // from the CA-certificate profile, which is a fact about the
+        // program and still worth pinning.
+        assert!(
+            loaded.rejected.is_empty(),
+            "{name}: nothing should be refused under AsPublished; got {:?}",
+            loaded.rejected,
+        );
         let program_refusals: Vec<usize> = loaded
-            .rejected
+            .deviations
             .iter()
-            .map(|r| r.index)
+            .map(|d| d.index)
             .filter(|&i| rows[i].statuses[column] == "Included")
             .collect();
         assert_eq!(
             program_refusals.len(),
             refused,
-            "{name}: the profile refuses {} of its included roots, not {refused}: {program_refusals:?}",
+            "{name}: {} of its included roots deviate from the profile, not {refused}: {program_refusals:?}",
             program_refusals.len(),
         );
     }
@@ -418,22 +446,41 @@ fn two_roots_a_program_still_includes_omit_basic_constraints_altogether() {
     let loaded = load_ccadb_bundle();
     let certs = ccadb_certs();
 
+    // Reported as deviations, and loaded. These two are VeriSign Class 1
+    // and Class 2 Public Primary Certification Authority G3, included by
+    // three root programs and carrying no `basicConstraints` at all.
+    //
+    // They are the reason `AnchorAdmission::AsPublished` is the default.
+    // RFC 5280 §4.2.1.9 does say "Conforming CAs MUST include this
+    // extension in all CA certificates", so the deviation is real and
+    // worth reporting -- but §6.1.1(d) does not read the extension when
+    // a certificate carries an anchor, so the deviation is not ours to
+    // refuse on. Apple, Microsoft and Mozilla all reached that
+    // conclusion before we did; they ship these roots.
+    assert!(
+        loaded.rejected.is_empty(),
+        "these roots must load, not be refused; got {:?}",
+        loaded.rejected,
+    );
     let missing: Vec<usize> = loaded
-        .rejected
+        .deviations
         .iter()
-        .filter(|r| {
-            r.source
-                == PathError::TrustAnchorRejected {
-                    defect: AnchorDefect::BasicConstraintsMissing,
-                }
-        })
-        .map(|r| r.index)
+        .filter(|d| d.defect == AnchorDefect::BasicConstraintsMissing)
+        .map(|d| d.index)
         .collect();
     assert_eq!(
         missing,
         vec![81, 82],
         "the bundle's roots without BasicConstraints are blocks 81 and 82",
     );
+    for &i in &missing {
+        assert!(
+            loaded.anchors.iter().any(|a| {
+                a.subject.to_string() == certs[i].tbs_certificate().subject().to_string()
+            }),
+            "block {i} deviates but must still be among the loaded anchors",
+        );
+    }
 
     let text = std::fs::read_to_string(CCADB_TSV_PATH).expect("TSV fixture missing");
     let rows = tsv_rows(&text);
