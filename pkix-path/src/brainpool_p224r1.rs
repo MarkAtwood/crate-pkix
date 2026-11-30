@@ -66,7 +66,8 @@
 //! Taken from RFC 5639 §3.7 and cross-checked against OpenSSL's
 //! `ecparam -name brainpoolP224r1 -param_enc explicit`. The generator is
 //! verified to lie on the curve and the curve to be non-singular by
-//! [`tests`], which recomputes both rather than trusting the constants.
+//! this module's own tests, which recompute both rather than trusting
+//! the constants.
 
 use elliptic_curve::{
     array::{Array, typenum::U28},

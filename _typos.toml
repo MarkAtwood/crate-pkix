@@ -80,9 +80,15 @@ Governmant = "Governmant"
 # qualified-signature root CAs: `CN=3R-CA 1:PN` through `CN=11R-CA 1:PN`,
 # nine self-issued roots in third_party/trust-stores/eu-eidas/ cited by
 # `RsaPkcs1v15Ripemd160Verifier` and by
-# pkix-path/tests/every_root_verifies.rs. The suffix marks a
-# Personenzertifizierungsstelle under the German signature law; it is a
-# name, not "ON".
+# pkix-path/tests/every_root_verifies.rs.
+#
+# What the `:PN` suffix stands for is not recorded here because looking
+# for it did not find an authoritative answer. It is part of a naming
+# scheme the German supervisory authority used from 1999 to at least
+# 2014 (`14R-CA 1:PN`, under the renamed Bundesnetzagentur), and it is a
+# name either way, not a misspelling of "ON". An earlier version of this
+# comment glossed it as "Personenzertifizierungsstelle", which was a
+# guess dressed as a fact.
 PN = "PN"
 
 # --- SMTP and DNS protocol vocabulary -----------------------------------

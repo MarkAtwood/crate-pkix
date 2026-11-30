@@ -570,6 +570,20 @@ why = """
 Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
 """
 
+[rfc4491]
+disposition = "normative"
+title = "Using the GOST R 34.10-94, GOST R 34.10-2001, and GOST R 34.11-94 Algorithms with the Internet X.509 PKI"
+why = """
+`pkix-path`'s `GostR3410Verifier` encodes this document's X.509 conventions, and they are the part most easily got wrong: section 2.3.2 puts the verification key in a DER OCTET STRING inside the subjectPublicKey BIT STRING with each coordinate LITTLE-endian, while section 2.2.2 puts the signature in 64 raw octets with s before r and both BIG-endian. Two disagreeing byte orders in one certificate.
+"""
+
+[rfc7091]
+disposition = "normative"
+title = "GOST R 34.10-2012: Digital Signature Algorithm"
+why = """
+`pkix-path`'s `gost_r3410` module implements the verification process in section 6.2 step by step, because no crate on crates.io provides the GOST R 34.10 signature scheme. Section 7 reproduces the standard's own test example WITH its intermediate values, which is what validates that implementation: our OpenSSL has no GOST, so there is no second implementation to differential-test against. See `pkix-path/tests/gost_rfc7091_vector.rs`.
+"""
+
 [rfc5639]
 disposition = "normative"
 title = "Elliptic Curve Cryptography (ECC) Brainpool Standard Curves and Curve Generation"

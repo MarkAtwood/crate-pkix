@@ -60,7 +60,12 @@
 #![cfg(feature = "p256")]
 
 use der::Decode as _;
-use pkix_path::{DefaultVerifier, Error, TrustAnchor, ValidationPolicy, VerificationErrorKind};
+use pkix_path::{DefaultVerifier, Error, TrustAnchor, ValidationPolicy};
+// Only the `cfg(not(feature = "gost"))` arm of
+// `a_path_through_a_gost_anchor_validates` names this: with the feature
+// on the path validates, so there is no error kind left to match.
+#[cfg(not(feature = "gost"))]
+use pkix_path::VerificationErrorKind;
 use x509_cert::Certificate;
 
 const GOST_2012: &[u8] = include_bytes!("fixtures/ru-root-gost2012.der");
@@ -136,32 +141,49 @@ fn a_gost_root_becomes_a_trust_anchor() {
     }
 }
 
-/// A path through such an anchor fails with the specific reason, naming the
-/// algorithm as unsupported.
+/// A path through a GOST anchor now VALIDATES.
 ///
-/// This is the assertion that justifies the design. The whole argument for
-/// accepting an unusable anchor is that the caller learns precisely why at
-/// the point it matters; if this degraded to `NoTrustedPath` the argument
-/// would collapse, and a caller would be told their trust store contains no
-/// path when it contains an anchor they cannot use.
+/// This test asserted the opposite until `pkix_path::gost_r3410` landed:
+/// that a GOST path failed with `SignatureNotVerified { reason:
+/// UnsupportedAlgorithm }`, naming the algorithm so a caller learned
+/// precisely why rather than being told their trust store held no path.
+/// That was the right behaviour for a build with no GOST, and the
+/// argument it justified -- accept the anchor, explain at the point it
+/// matters -- is unchanged.
 ///
-/// The root is self-signed, so it stands as both leaf and anchor of a
-/// one-certificate path. The clock is inside its own window, so validity is
-/// not what fails.
+/// What changed is that there is no longer anything to explain. These
+/// are the Russian national roots, and a one-certificate path through
+/// each of them verifies end to end: both GOST generations, the
+/// CryptoPro-A curve, and RFC 4491's two disagreeing byte orders.
+///
+/// Kept pointed at `validate_path` rather than at the verifier directly,
+/// because that is the layer the old assertion was about and the layer a
+/// caller uses.
 #[test]
-fn a_path_through_a_gost_anchor_names_the_algorithm_as_unsupported() {
+fn a_path_through_a_gost_anchor_validates() {
     for (der, oid, not_before, _) in ROOTS {
         let anchor = TrustAnchor::from_cert(cert(der)).expect("builds");
         let policy = ValidationPolicy::new(not_before + 1);
         let result = pkix_path::validate_path(&[cert(der)], &[anchor], &policy, &DefaultVerifier);
 
+        #[cfg(feature = "gost")]
+        assert!(
+            result.is_ok(),
+            "{oid}: a path through a Russian national root should validate \
+             now that GOST R 34.10 is implemented; got {result:?}"
+        );
+        // Without the feature the original assertion still holds, and
+        // still matters: the caller must be told the algorithm is
+        // unsupported rather than that no path exists.
+        #[cfg(not(feature = "gost"))]
         assert_eq!(
             result.as_ref().err(),
             Some(&Error::SignatureNotVerified {
                 index: 0,
                 reason: VerificationErrorKind::UnsupportedAlgorithm,
             }),
-            "{oid}: the failure must name the unsupported algorithm, got: {result:?}"
+            "{oid}: without `gost`, the failure must still name the \
+             unsupported algorithm, got: {result:?}"
         );
     }
 }

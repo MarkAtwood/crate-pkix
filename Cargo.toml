@@ -248,6 +248,16 @@ rsa            = { version = "0.10", default-features = false, features = ["enco
 ed25519-dalek  = { version = "3",    default-features = false }
 sha1           = { version = "0.11", default-features = false, features = ["oid"] }
 ripemd         = { version = "0.2",  default-features = false, features = ["oid"] }
+# SM2 (GB/T 32918), the Chinese national signature scheme, over SM3.
+# Not ECDSA: a different signature equation, and the message digest is
+# taken over a Z value derived from the curve parameters and the
+# public key before the message itself.
+sm2            = { version = "0.14", default-features = false, features = ["dsa", "der"] }
+sm3            = { version = "0.5",  default-features = false, features = ["oid"] }
+# GOST R 34.11 hashes. The R 34.10 SIGNATURE scheme has no crate and is
+# implemented in pkix-path; see src/gost_r3410.rs.
+streebog       = { version = "0.11", default-features = false }
+gost94         = { version = "0.11", default-features = false }
 sha2           = { version = "0.11", default-features = false, features = ["oid"] }
 
 # Revocation (pkix-revocation). x509-ocsp has no stable 0.3 release yet; the

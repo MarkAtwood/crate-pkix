@@ -308,6 +308,16 @@ pub mod brainpool_p512r1;
 #[cfg_attr(docsrs, doc(cfg(feature = "bp224")))]
 pub mod brainpool_p224r1;
 
+/// GOST R 34.10 signature verification, implemented here for want of an
+/// upstream crate.
+///
+/// Its own signature equation, not ECDSA on another curve. See the
+/// module docs on why there was an argument against doing it and what
+/// replaced the missing oracle.
+#[cfg(feature = "gost")]
+#[cfg_attr(docsrs, doc(cfg(feature = "gost")))]
+pub mod gost_r3410;
+
 mod verification_error;
 pub use verification_error::{VerificationError, VerificationErrorKind};
 
@@ -331,9 +341,23 @@ pub use verifiers::EcdsaP521Verifier;
 pub use verifiers::EcdsaSha1Verifier;
 #[cfg(feature = "ed25519")]
 pub use verifiers::Ed25519Verifier;
+#[cfg(feature = "gost")]
+#[cfg_attr(docsrs, doc(cfg(feature = "gost")))]
+pub use verifiers::GostR3410Verifier;
+#[cfg(feature = "rsa-ripemd160")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rsa-ripemd160")))]
+pub use verifiers::RsaPkcs1v15Ripemd160Verifier;
 #[cfg(feature = "rsa-sha1")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rsa-sha1")))]
 pub use verifiers::RsaPkcs1v15Sha1Verifier;
+#[cfg(feature = "sm2")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sm2")))]
+pub use verifiers::Sm2WithSm3Verifier;
+/// Reading an RSA public key whose DER INTEGERs are not minimal, and
+/// saying what had to be forgiven. See
+/// [`rsa_public_key_lenient`](verifiers::rsa_public_key_lenient).
+#[cfg(feature = "rsa")]
+pub use verifiers::{RsaKeyDeviation, rsa_public_key_lenient};
 #[cfg(feature = "rsa")]
 pub use verifiers::{
     RsaPkcs1v15Sha256Verifier, RsaPkcs1v15Sha384Verifier, RsaPkcs1v15Sha512Verifier, RsaPssVerifier,

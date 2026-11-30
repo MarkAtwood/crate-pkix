@@ -60,6 +60,14 @@ const OID_SECP256R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10
 const OID_SECP384R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.34");
 /// `secp521r1` (RFC 5480 §2.1.1.1).
 const OID_SECP521R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.35");
+/// `sm2p256v1` (GB/T 32918.5): 1.2.156.10197.1.301.
+///
+/// The curve SM2 is defined over. Named here rather than in the
+/// brainpool block because it is not an RFC 5639 curve and is not
+/// reachable through the ECDSA dispatch -- see [`Sm2WithSm3Verifier`].
+#[cfg(feature = "sm2")]
+const OID_SM2P256V1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.156.10197.1.301");
+
 /// `brainpoolP224r1` (RFC 5639 §4.1): 1.3.36.3.3.2.8.1.1.5.
 pub(crate) const OID_BRAINPOOL_P224R1: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.5");
@@ -505,6 +513,172 @@ ecdsa_verifier!(
 /// set, `id-RSASSA-PSS` (RFC 4055 §1.2).
 ///
 /// Moduli from 1024 to 8192 bits are accepted (the `rsa` crate's limits).
+/// What an RSA public key's DER had to be forgiven for.
+///
+/// Returned beside the key by [`rsa_public_key_lenient`], so a caller
+/// learns what was tolerated rather than only that it worked. Nothing in
+/// this crate acts on the value; it exists because silently accepting
+/// malformed input is how a lenient parser becomes a liability.
+#[cfg(feature = "rsa")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RsaKeyDeviation {
+    /// An INTEGER carried more leading zero octets than it needs.
+    ///
+    /// `02 04 00 00 00 03` for the exponent 3, where DER requires the
+    /// minimal `02 01 03`. Unambiguous: the extra octets change no
+    /// value, and X.690 §8.3.2 forbids them only so that one value has
+    /// one encoding.
+    ///
+    /// Austria's `a-sign Premium CA` and `a-sign uni`, in
+    /// `third_party/trust-stores/eu-eidas/`, both do this.
+    NonMinimalInteger,
+    /// An INTEGER's high bit was set without the leading zero octet that
+    /// DER requires, so as written it denotes a negative number.
+    ///
+    /// `02 04 C0 00 00 01` for the exponent 0xC0000001, where the
+    /// canonical form is `02 05 00 C0 00 00 01`. Reading it as positive
+    /// is a **reinterpretation**, not a relaxed length check -- see
+    /// [`rsa_public_key_lenient`] on why that is sound for this field
+    /// and would not be elsewhere.
+    ///
+    /// Germany's `3R-CA 1:PN` and `4R-CA 1:PN` of January 1999 do this;
+    /// `5R-CA` of March 2000 encodes the identical exponent correctly,
+    /// so it was an encoder bug they fixed within fourteen months.
+    NegativeInteger,
+}
+
+/// An RSA public key from an SPKI whose `RSAPublicKey` INTEGERs may not
+/// be canonical DER, with whatever had to be forgiven.
+///
+/// # Why this exists at all
+///
+/// `rsa::PublicKey::from_pkcs1_der` decodes through `der`'s typed
+/// `UintRef`, which enforces X.690 §8.3.2 minimal encoding -- correctly,
+/// and this function does not change that for anybody else. It drops to
+/// `der`'s untyped layer for this one structure instead, reading each
+/// INTEGER's value octets with `Header::decode` and `read_slice` and
+/// handing the magnitudes to `rsa::PublicKey::new`.
+///
+/// **No fork, and no patched dependency.** Everything here is public API
+/// of `der` and `rsa`, and `tbs_der_slice` in this crate's root already
+/// reads raw TLVs the same way.
+///
+/// # Why reading these as unsigned is sound
+///
+/// A modulus and a public exponent are definitionally non-negative, so
+/// there is no value a negative encoding could have been intended to
+/// mean. That is what makes [`NegativeInteger`](RsaKeyDeviation::NegativeInteger)
+/// recoverable here and would not make it recoverable in, say, a
+/// validity date or a path length: those have signed interpretations
+/// that differ from the unsigned one, and guessing between them would be
+/// inventing input.
+///
+/// The arithmetic is unchanged. `rsa::PublicKey::new` still applies
+/// every check it applies to a canonically encoded key -- `e` odd, `e`
+/// in `MIN_PUB_EXPONENT..=MAX_PUB_EXPONENT`, `e < n`, `n` odd and
+/// non-zero, modulus within `MIN_SIZE..=MAX_SIZE` -- so a key that is
+/// weak rather than merely mis-encoded is refused exactly as before.
+/// Only the parse is lenient; nothing downstream is.
+///
+/// # Errors
+///
+/// [`MalformedKey`](VerificationErrorKind::MalformedKey) when the
+/// structure is not two INTEGERs in a SEQUENCE, or when `rsa` rejects
+/// the resulting key. A deviation is reported, never an error.
+#[cfg(feature = "rsa")]
+pub fn rsa_public_key_lenient(
+    spki: &SubjectPublicKeyInfoRef<'_>,
+) -> core::result::Result<(rsa::PublicKey, Option<RsaKeyDeviation>), VerificationError> {
+    use der::{Decode as _, Header, SliceReader, Tag};
+
+    let oid_ok = spki.algorithm.oid == OID_RSA_ENCRYPTION
+        && spki.algorithm.parameters.is_none_or(|p| p.is_null());
+    if !oid_ok {
+        return Err(VerificationError::unsupported_key());
+    }
+    let key_bytes = spki
+        .subject_public_key
+        .as_bytes()
+        .ok_or_else(VerificationError::malformed_key)?;
+
+    // Strict first, so a conformant key takes the ordinary path and this
+    // function is a fallback rather than a replacement.
+    if let Ok(key) = {
+        use rsa::pkcs1::DecodeRsaPublicKey as _;
+        rsa::PublicKey::from_pkcs1_der(key_bytes)
+    } {
+        return Ok((key, None));
+    }
+
+    let mut reader = SliceReader::new(key_bytes).map_err(|_| VerificationError::malformed_key())?;
+    let outer = Header::decode(&mut reader).map_err(|_| VerificationError::malformed_key())?;
+    if outer.tag() != Tag::Sequence {
+        return Err(VerificationError::malformed_key());
+    }
+
+    /// One INTEGER's value octets, plus what was wrong with them.
+    fn integer<'a>(
+        reader: &mut der::SliceReader<'a>,
+    ) -> core::result::Result<(&'a [u8], Option<RsaKeyDeviation>), VerificationError> {
+        use der::{Decode as _, Header, Reader as _, Tag};
+
+        let header = Header::decode(reader).map_err(|_| VerificationError::malformed_key())?;
+        if header.tag() != Tag::Integer {
+            return Err(VerificationError::malformed_key());
+        }
+        let raw = reader
+            .read_slice(header.length())
+            .map_err(|_| VerificationError::malformed_key())?;
+        let (first, rest) = raw
+            .split_first()
+            .ok_or_else(VerificationError::malformed_key)?;
+
+        // DER (X.690 §8.3.2): the first nine bits may not be all zero or
+        // all one. So exactly one leading 0x00 is correct when the next
+        // octet's high bit is set, and otherwise there must be none.
+        let deviation = if *first == 0x00 {
+            match rest.first() {
+                // `00 C0 ...` -- the one permitted leading zero.
+                Some(b) if b & 0x80 != 0 => None,
+                // `00 00 00 03` -- more zeros than needed. Also `00 03`,
+                // where the zero buys nothing because 0x03 is positive.
+                _ => Some(RsaKeyDeviation::NonMinimalInteger),
+            }
+        } else if *first & 0x80 != 0 {
+            // `C0 00 00 01` -- high bit set with no leading zero, so this
+            // denotes a negative number as written.
+            Some(RsaKeyDeviation::NegativeInteger)
+        } else {
+            None
+        };
+
+        // The magnitude: leading zero octets carry no value whichever
+        // deviation applied, and stripping them is what makes
+        // `BoxedUint::from_be_slice` see the number that was meant.
+        let magnitude = &raw[raw.iter().take_while(|&&b| b == 0).count()..];
+        Ok((magnitude, deviation))
+    }
+
+    let (n_bytes, n_dev) = integer(&mut reader)?;
+    let (e_bytes, e_dev) = integer(&mut reader)?;
+
+    // `NegativeInteger` is reported ahead of `NonMinimalInteger` when
+    // both appear: it is the stronger claim about the input, and a
+    // caller logging one line should see the worse of the two.
+    let deviation = match (n_dev, e_dev) {
+        (Some(RsaKeyDeviation::NegativeInteger), _)
+        | (_, Some(RsaKeyDeviation::NegativeInteger)) => Some(RsaKeyDeviation::NegativeInteger),
+        (Some(d), _) | (_, Some(d)) => Some(d),
+        (None, None) => None,
+    };
+
+    let n = rsa::BoxedUint::from_be_slice_vartime(n_bytes);
+    let e = rsa::BoxedUint::from_be_slice_vartime(e_bytes);
+    let key = rsa::PublicKey::new(n, e)
+        .map_err(|e| VerificationError::with_source(VerificationErrorKind::MalformedKey, e))?;
+    Ok((key, deviation))
+}
+
 #[cfg(feature = "rsa")]
 fn rsa_public_key(
     spki: &SubjectPublicKeyInfoRef<'_>,
@@ -522,8 +696,31 @@ fn rsa_public_key(
         .subject_public_key
         .as_bytes()
         .ok_or_else(VerificationError::malformed_key)?;
-    rsa::PublicKey::from_pkcs1_der(key_bytes)
-        .map_err(|e| VerificationError::with_source(VerificationErrorKind::MalformedKey, e))
+    match rsa::PublicKey::from_pkcs1_der(key_bytes) {
+        Ok(key) => Ok(key),
+        // The lenient retry, and only when asked for at compile time.
+        //
+        // Deliberately NOT reported from here. `verify_signature`
+        // returns `Result<(), VerificationError>` and has no channel for
+        // "it worked, and here is what was odd about it" -- unlike
+        // anchor loading, where `LoadedAnchors::deviations` exists for
+        // exactly that. Rather than invent a side channel or log from a
+        // `no_std` crate, the deviation is made available to a caller
+        // who wants it through the public
+        // [`rsa_public_key_lenient`], which returns it beside the key.
+        // A caller auditing a bundle calls that; a caller validating a
+        // path gets the key.
+        //
+        // The feature being off by default is what keeps this honest: a
+        // build that has not opted in behaves exactly as before.
+        #[cfg(feature = "rsa-noncanonical-key")]
+        Err(_) => rsa_public_key_lenient(spki).map(|(key, _deviation)| key),
+        #[cfg(not(feature = "rsa-noncanonical-key"))]
+        Err(e) => Err(VerificationError::with_source(
+            VerificationErrorKind::MalformedKey,
+            e,
+        )),
+    }
 }
 
 /// RSA PKCS#1 v1.5 verification with the given digest.
@@ -803,6 +1000,251 @@ ecdsa_sha1_curve_verify!(
     "bp512",
     crate::brainpool_p512r1::BrainpoolP512r1
 );
+
+/// `GOST R 34.10-2012 with GOST R 34.11-2012 (256-bit)` —
+/// 1.2.643.7.1.1.3.2.
+#[cfg(feature = "gost")]
+const OID_GOST_2012_256: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.643.7.1.1.3.2");
+/// `GOST R 34.10-2001 with GOST R 34.11-94` — 1.2.643.2.2.3.
+#[cfg(feature = "gost")]
+const OID_GOST_2001: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.643.2.2.3");
+/// `id-GostR3410-2001-CryptoPro-A-ParamSet` — 1.2.643.2.2.35.1.
+///
+/// The only GOST curve this crate implements, and the one all six
+/// Russian national roots use. A key naming any other parameter set is
+/// an unsupported key, not a malformed one.
+#[cfg(feature = "gost")]
+const OID_GOST_CRYPTOPRO_A: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.643.2.2.35.1");
+
+/// Verifies GOST R 34.10 signatures (RFC 4491, RFC 7091).
+///
+/// # Scope
+///
+/// The `id-GostR3410-2001-CryptoPro-A-ParamSet` curve only, which is
+/// what all six self-issued roots in
+/// `third_party/trust-stores/ru-national/` use. Both digest generations
+/// are handled: GOST R 34.11-2012 (Streebog-256) for the five 2012
+/// certificates and GOST R 34.11-94 for the one 2001 certificate.
+///
+/// # Off by default, and not because of the algorithm
+///
+/// Unlike [`Sm2WithSm3Verifier`], this is outside the `rustcrypto`
+/// umbrella. The reason is provenance, not strength: the signature
+/// scheme is implemented in [`crate::gost_r3410`] rather than by a
+/// maintained upstream, because no crate provides it and our OpenSSL has
+/// no GOST to cross-check against. What validates it instead is RFC
+/// 7091 §7's own test example plus these six certificates; see that
+/// module. A caller who wants it should ask.
+///
+/// # The encodings
+///
+/// RFC 4491 specifies two byte orders that disagree, and both are
+/// handled here rather than in [`crate::gost_r3410`], which takes
+/// big-endian throughout so that its arithmetic can be checked against
+/// the RFC vector with no encoding in the way:
+///
+/// - the key (§2.3.2) is a DER `OCTET STRING` *inside* the BIT STRING,
+///   64 octets, **little-endian** `x` then **little-endian** `y`;
+/// - the signature (§2.2.2) is 64 raw octets, **big-endian** `s` then
+///   **big-endian** `r` -- not a `SEQUENCE`, and reversed from ECDSA.
+///
+/// The digest is reversed before it becomes the integer `alpha`. RFC
+/// 7091 §5.3 defines the integer-to-vector mapping but not how a hash's
+/// octets map onto it, and the RFC's example gives `e` without `M`, so
+/// the convention was settled by measurement: unreversed verifies 0 of
+/// 6 and reversed verifies 6 of 6.
+///
+/// Verification only.
+#[cfg(feature = "gost")]
+#[cfg_attr(docsrs, doc(cfg(feature = "gost")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct GostR3410Verifier;
+
+#[cfg(feature = "gost")]
+impl SignatureVerifier for GostR3410Verifier {
+    fn verify_signature(
+        &self,
+        algorithm: AlgorithmIdentifierRef<'_>,
+        issuer_spki: SubjectPublicKeyInfoRef<'_>,
+        message: &[u8],
+        signature: &[u8],
+    ) -> VerifyResult {
+        use der::{Decode as _, Reader as _};
+        use streebog::digest::Digest as _;
+
+        let reversed_digest: [u8; 32] = if algorithm.oid == OID_GOST_2012_256 {
+            streebog::Streebog256::digest(message).into()
+        } else if algorithm.oid == OID_GOST_2001 {
+            gost94::Gost94CryptoPro::digest(message).into()
+        } else {
+            return Err(VerificationError::unsupported_algorithm());
+        };
+        // Reversed to become `alpha`; see the type docs.
+        let mut e = reversed_digest;
+        e.reverse();
+
+        // The key's parameter set, from
+        // `GostR3410-2001-PublicKeyParameters ::= SEQUENCE {
+        //     publicKeyParamSet OBJECT IDENTIFIER,
+        //     digestParamSet    OBJECT IDENTIFIER, ... }`
+        // (RFC 4491 §2.3.1). Only the first field is read: it names the
+        // curve, and using a curve the key did not name would be
+        // verifying against parameters nobody specified.
+        let params = algorithm
+            .parameters
+            .or(issuer_spki.algorithm.parameters)
+            .ok_or_else(VerificationError::unsupported_key)?;
+        // `value()` is the SEQUENCE content, so the first element is
+        // read directly rather than through another SEQUENCE layer --
+        // the same approach `specified_curve` takes.
+        let mut reader = der::SliceReader::new(params.value())
+            .map_err(|_| VerificationError::malformed_key())?;
+        let param_set = reader
+            .decode::<ObjectIdentifier>()
+            .map_err(|_| VerificationError::malformed_key())?;
+        if param_set != OID_GOST_CRYPTOPRO_A {
+            return Err(VerificationError::unsupported_key());
+        }
+
+        // The key: a DER OCTET STRING inside the BIT STRING, 64 octets,
+        // each coordinate little-endian.
+        let bits = issuer_spki
+            .subject_public_key
+            .as_bytes()
+            .ok_or_else(VerificationError::malformed_key)?;
+        let inner = <&der::asn1::OctetStringRef>::from_der(bits)
+            .map_err(|_| VerificationError::malformed_key())?;
+        let raw = inner.as_bytes();
+        if raw.len() != 64 {
+            return Err(VerificationError::malformed_key());
+        }
+        let mut qx = [0u8; 32];
+        let mut qy = [0u8; 32];
+        qx.copy_from_slice(&raw[..32]);
+        qy.copy_from_slice(&raw[32..]);
+        qx.reverse();
+        qy.reverse();
+
+        // The signature: 64 raw octets, `s` first, both big-endian.
+        if signature.len() != 64 {
+            return Err(VerificationError::invalid_signature());
+        }
+        let mut s = [0u8; 32];
+        let mut r = [0u8; 32];
+        s.copy_from_slice(&signature[..32]);
+        r.copy_from_slice(&signature[32..]);
+
+        if crate::gost_r3410::verify_cryptopro_a(&qx, &qy, &r, &s, &e) {
+            Ok(())
+        } else {
+            Err(VerificationError::invalid_signature())
+        }
+    }
+}
+
+/// `SM2-with-SM3` — 1.2.156.10197.1.501, the Chinese national arc.
+#[cfg(feature = "sm2")]
+const OID_SM2_WITH_SM3: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.156.10197.1.501");
+
+/// The GB/T 32918.2 default distinguishing identifier.
+///
+/// SM2 is not ECDSA, and this constant is the sharpest expression of
+/// why. Before hashing the message, SM2 computes
+///
+/// ```text
+/// Z = SM3(ENTLA || ID || a || b || Gx || Gy || Px || Py)
+/// ```
+///
+/// and signs `SM3(Z || M)`. `ID` is the signer's *distinguishing
+/// identifier*, so the digest depends on the curve parameters and on the
+/// signer's own public key as well as on the message. No amount of
+/// adding the sm2p256v1 curve to the ECDSA dispatch in this file would
+/// reach that; the hash input itself differs.
+///
+/// GB/T 32918.2 §10 specifies this sixteen-octet ASCII default for
+/// applications that do not define an identifier of their own, and RFC
+/// 8998 §3.2 names the same value for TLS 1.3. Certificate signatures
+/// use it, which is what makes verifying them possible without
+/// out-of-band knowledge of who signed.
+#[cfg(feature = "sm2")]
+const SM2_DEFAULT_DISTID: &str = "1234567812345678";
+
+/// Verifies SM2 signatures over SM3 (GB/T 32918).
+///
+/// # Scope
+///
+/// Nine self-issued roots in `third_party/trust-stores/cn-sm2/` are
+/// signed this way: four from the China Financial Certification
+/// Authority, two from UniTrust, two from GDCA and NRCAC's `ROOTCA`.
+/// Before this verifier they reported
+/// [`UnsupportedAlgorithm`](VerificationErrorKind::UnsupportedAlgorithm),
+/// which was accurate and unhelpful.
+///
+/// The signer's distinguishing identifier is
+/// [`SM2_DEFAULT_DISTID`]; see there for why SM2 needs one at all and
+/// why a certificate's is not configurable.
+///
+/// # Not a legacy primitive
+///
+/// Unlike [`RsaPkcs1v15Sha1Verifier`] or
+/// [`RsaPkcs1v15Ripemd160Verifier`], this is in the `rustcrypto`
+/// umbrella and on by default. SM2 is a current national standard with
+/// no published break, and the roots using it are in production.
+///
+/// Verification only.
+#[cfg(feature = "sm2")]
+#[cfg_attr(docsrs, doc(cfg(feature = "sm2")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Sm2WithSm3Verifier;
+
+#[cfg(feature = "sm2")]
+impl SignatureVerifier for Sm2WithSm3Verifier {
+    fn verify_signature(
+        &self,
+        algorithm: AlgorithmIdentifierRef<'_>,
+        issuer_spki: SubjectPublicKeyInfoRef<'_>,
+        message: &[u8],
+        signature: &[u8],
+    ) -> VerifyResult {
+        use sm2::dsa::signature::Verifier as _;
+        use sm2::dsa::{DerSignature, Signature, VerifyingKey};
+
+        if algorithm.oid != OID_SM2_WITH_SM3 {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // NULL-or-absent, as elsewhere in this file.
+        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // The key must be an EC key on sm2p256v1. The curve is resolved
+        // through `ec_named_curve`, so an SM2 key carrying explicit
+        // domain parameters is read like any other -- which matters
+        // because the Chinese arc predates nobody's habits in
+        // particular and both forms occur.
+        let curve = ec_named_curve(&issuer_spki).ok_or_else(VerificationError::unsupported_key)?;
+        if curve != OID_SM2P256V1 {
+            return Err(VerificationError::unsupported_key());
+        }
+        let point = issuer_spki
+            .subject_public_key
+            .as_bytes()
+            .ok_or_else(VerificationError::malformed_key)?;
+        let vk = VerifyingKey::from_sec1_bytes(SM2_DEFAULT_DISTID, point)
+            .map_err(|_| VerificationError::malformed_key())?;
+        // Certificate signatures carry the DER `SEQUENCE { r, s }`, so it
+        // is decoded and then converted to the fixed-width form the
+        // verifier takes. `sm2` exposes no single `from_der`, and this
+        // is the two-step its own docs use.
+        let der_sig = DerSignature::try_from(signature)
+            .map_err(|_| VerificationError::invalid_signature())?;
+        let sig =
+            Signature::try_from(der_sig).map_err(|_| VerificationError::invalid_signature())?;
+        // `verify` hashes `Z || message` with SM3 internally, so the
+        // TBSCertificate goes in whole rather than pre-hashed.
+        vk.verify(message, &sig)
+            .map_err(|e| VerificationError::with_source(VerificationErrorKind::InvalidSignature, e))
+    }
+}
 
 /// Verifies RSA PKCS#1 v1.5 signatures over RIPEMD-160.
 /// **Legacy interop only.**
@@ -1120,6 +1562,14 @@ impl SignatureVerifier for DefaultVerifier {
                 message,
                 signature,
             );
+        }
+        #[cfg(feature = "gost")]
+        if oid == OID_GOST_2012_256 || oid == OID_GOST_2001 {
+            return GostR3410Verifier.verify_signature(algorithm, issuer_spki, message, signature);
+        }
+        #[cfg(feature = "sm2")]
+        if oid == OID_SM2_WITH_SM3 {
+            return Sm2WithSm3Verifier.verify_signature(algorithm, issuer_spki, message, signature);
         }
         #[cfg(feature = "rsa-ripemd160")]
         if oid == OID_RIPEMD160_WITH_RSA {

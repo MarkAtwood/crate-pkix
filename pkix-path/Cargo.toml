@@ -61,7 +61,7 @@ serde = ["dep:serde", "dep:base64ct"]
 # ECDSA curves are chosen from the issuer's SubjectPublicKeyInfo, and the
 # digest from the signature algorithm (ecdsa-with-SHA256/384/512), so any
 # enabled curve verifies with any of the three digests.
-rustcrypto = ["rsa", "p256", "p384", "p521", "bp224", "bp256", "bp384", "bp512", "ed25519"]
+rustcrypto = ["rsa", "p256", "p384", "p521", "bp224", "bp256", "bp384", "bp512", "sm2", "ed25519"]
 rsa        = ["dep:rsa", "dep:sha2"]
 p256       = ["dep:p256", "dep:sha2"]
 p384       = ["dep:p384", "dep:sha2"]
@@ -98,6 +98,38 @@ ed25519    = ["dep:ed25519-dalek"]
 # long-lived enterprise CAs; ECDSA+SHA-1 is real but rare. A consumer who
 # needs the first should not be made to compile the second.
 rsa-sha1   = ["rsa", "dep:sha1"]
+# Accept an RSA public key whose `RSAPublicKey` INTEGERs are not minimal
+# DER, after the strict parse has already failed.
+#
+# Four self-issued roots in third_party/trust-stores/eu-eidas/ need it,
+# and they deviate in opposite directions: Germany's 3R-CA and 4R-CA omit
+# the leading zero their 0xC0000001 exponent requires, so it reads
+# negative, while Austria's a-sign Premium CA and a-sign uni pad the
+# exponent 3 to `02 04 00 00 00 03`. OpenSSL tolerates both.
+#
+# OFF BY DEFAULT because it reinterprets input rather than merely
+# relaxing a length check -- see `rsa_public_key_lenient`. Nothing else
+# becomes lenient: `rsa::PublicKey::new` still applies every check it
+# applies to a conformant key.
+rsa-noncanonical-key = ["rsa"]
+# SM2 (GB/T 32918) over SM3, OID 1.2.156.10197.1.501. Nine self-issued
+# roots in third_party/trust-stores/cn-sm2/ use it: CFCA, UniTrust, GDCA
+# and NRCAC's ROOTCA.
+#
+# In the `rustcrypto` umbrella: this is a current national standard with
+# a maintained implementation, not a legacy primitive, so the same
+# argument applies that puts brainpool there -- a caller who does nothing
+# should not get a verifier that refuses a national root.
+sm2 = ["dep:sm2", "dep:sm3"]
+# GOST R 34.10-2012 and -2001, over Streebog and the GOST R 34.11-94
+# hash. Six self-issued roots in third_party/trust-stores/ru-national/.
+#
+# NOT in the `rustcrypto` umbrella, unlike SM2, and the reason is not the
+# algorithm: it is that the signature scheme is implemented in this
+# crate rather than by a maintained upstream, and nothing in the Rust
+# ecosystem or in our OpenSSL can cross-check it. A caller who wants it
+# should say so. See src/gost_r3410.rs on what validates it instead.
+gost = ["dep:streebog", "dep:gost94", "dep:primefield", "dep:primeorder", "dep:elliptic-curve"]
 # RSA PKCS#1 v1.5 over RIPEMD-160, OID 1.3.36.3.3.1.2 on the Teletrust
 # arc. Nine self-issued roots in third_party/trust-stores/eu-eidas/ use
 # it -- the German qualified-signature CAs, 3R-CA through 11R-CA.
@@ -135,6 +167,10 @@ rsa  = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }
 ripemd = { workspace = true, optional = true }
+sm2 = { workspace = true, optional = true }
+sm3 = { workspace = true, optional = true }
+streebog = { workspace = true, optional = true }
+gost94 = { workspace = true, optional = true }
 ed25519-dalek = { workspace = true, optional = true }
 
 # Serde support (optional, gated behind the `serde` feature).
