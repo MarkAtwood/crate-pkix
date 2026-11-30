@@ -95,8 +95,33 @@ impl From<der::Error> for BuildError {
 ///
 /// Produces a single-`Request` `OCSPRequest` whose `CertID` is computed
 /// from `(issuer.subject, issuer.spki, cert.serial)` per RFC 6960 §4.1.1.
-/// No nonce extension is added (caller can add nonces later via a
-/// follow-up; v0.x acceptance criteria explicitly defer nonces).
+/// # No nonce
+///
+/// No nonce extension is added, so a response to this request is bound to
+/// nothing and may be a replay of an earlier one — see `OcspChecker`'s
+/// "Limitations", which records what does and does not bound that.
+///
+/// When one is added, the sizes come from [RFC 9654][rfc9654] §2.1 and not
+/// from RFC 8954, which it obsoletes:
+///
+/// ```text
+/// Nonce ::= OCTET STRING(SIZE(1..128))
+/// ```
+///
+/// RFC 8954 capped it at 32 octets. RFC 9654 raised the ceiling to 128
+/// because some environments generate longer values, and adds a floor for
+/// whoever builds the request: "An OCSP requester that implements the
+/// extension in this document MUST use a minimum length of 32 octets for
+/// Nonce in the Nonce extension." A responder need only accept 16 to 32
+/// octets, and MAY answer without a nonce outside that range, so 32 is
+/// both the requester's minimum and the largest value every conforming
+/// responder must handle.
+///
+/// The value "MUST be generated using a cryptographically strong
+/// pseudorandom number generator", which is a dependency this crate does
+/// not currently have.
+///
+/// [rfc9654]: https://www.rfc-editor.org/rfc/rfc9654#section-2.1
 ///
 /// # Hashing
 ///

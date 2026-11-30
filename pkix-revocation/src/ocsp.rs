@@ -76,8 +76,32 @@ const OID_KP_OCSP_SIGNING: der::asn1::ObjectIdentifier =
 ///   `CertID` comparison. Such responses are rejected (fail-closed), usually
 ///   with [`Error::OcspResponderIdMismatch`].
 /// - No OCSP request generation. The response DER must be supplied at
-///   construction time; the checker is offline. The OCSP `nonce` extension
-///   is therefore not generated or checked.
+///   construction time; the checker is offline. The OCSP `nonce`
+///   extension ([RFC 9654][rfc9654], which obsoletes RFC 8954 and updates
+///   RFC 6960) is therefore neither generated nor checked, and the
+///   consequence is worth stating rather than leaving as an absence.
+///
+///   RFC 9654 §3.1: "Since the OCSP responder may choose not to send the
+///   Nonce extension in the OCSP response even if the requester has sent
+///   the Nonce extension in the request, an on-path attacker can
+///   intercept the OCSP request and respond with an earlier response from
+///   the server without the Nonce extension." Without a nonce there is
+///   nothing binding a response to a particular request, so a response
+///   that was valid when the responder signed it can be replayed for as
+///   long as it remains within its own validity window.
+///
+///   That window is the only bound, and this checker enforces it: a
+///   response is refused before `thisUpdate` and after `nextUpdate`, and
+///   a response carrying **no** `nextUpdate` is refused outright as stale
+///   rather than treated as valid indefinitely — see
+///   [`Error::OcspExpired`]. RFC 9654 §3.1 names the same mitigation from
+///   the other side, "configuring the server to use a short time interval
+///   between the thisUpdate and nextUpdate fields". A relying party
+///   cannot shorten an interval the responder chose, so the replay window
+///   here is exactly the responder's `nextUpdate - thisUpdate` and no
+///   tighter.
+///
+///   [rfc9654]: https://www.rfc-editor.org/rfc/rfc9654#section-3.1
 /// - No AIA-based responder discovery (RFC 6960 §3.1). The
 ///   `AuthorityInfoAccess` extension's `id-ad-ocsp` URL is not consulted —
 ///   the caller is responsible for fetching the response out-of-band. See

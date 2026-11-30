@@ -69,12 +69,18 @@ title = "Online Certificate Status Protocol"
 why = """
 `pkix-revocation`'s OCSP checker.
 """
-# 8954 set the Nonce extension's size constraints and 9654 relaxes
-# them, so tracking 9654 covers both.
-acknowledged_updates = ["8954"]
-
-[rfc6960.tracked_updates]
-9654 = "PKIX-b94q"
+# 8954 set the Nonce extension's size constraints and 9654 obsoletes it,
+# raising the ceiling from 32 to 128 octets and adding a 32-octet floor
+# for requesters. Neither changes anything here: this workspace handles
+# no OCSP nonce at all. pkix-revocation's OcspChecker is offline and
+# takes a response DER, so it neither generates nor checks one, and
+# pkix-revocation-http's request builder adds none. Both sites now carry
+# RFC 9654's sizes so that whoever adds nonces does not implement 8954's
+# retired 32-octet cap, and ocsp.rs records what 9654 section 3.1 says
+# about replay in a nonce's absence and which part of that this checker
+# does bound. The absent-nextUpdate branch that does the bounding has no
+# test: PKIX-3e5r.
+acknowledged_updates = ["8954", "9654"]
 
 [rfc5755]
 disposition = "normative"
@@ -207,6 +213,32 @@ the extension's row in `rfc5280.cert.extensions.syntax`'s decoder table.
 Section 4's skip of RFC 5280 section 6.1.3 step (a)(3) is not
 implemented -- PKIX-9vh1 -- because it is only safe once section 3 is
 enforced by a verifier.
+"""
+
+# Cited by pkix-revocation and pkix-revocation-http for the OCSP nonce
+# sizes and for section 3.1's replay analysis. Not normative here:
+# nothing in this workspace handles an OCSP nonce, so none of its rules
+# are encoded. It becomes normative the day a nonce is generated or
+# checked -- and section 2.1's "MUST use a minimum length of 32 octets"
+# is the requester rule that will apply.
+[rfc9654]
+disposition = "context"
+why = """
+The current OCSP Nonce extension specification, obsoleting RFC 8954 and
+updating RFC 6960. Nonce ::= OCTET STRING(SIZE(1..128)), a 32-octet
+minimum for requesters, and section 3.1 on replay when no nonce is
+present.
+"""
+
+# Cited only to record what it said before RFC 9654 obsoleted it, so that
+# nobody implements its retired 32-octet ceiling.
+[rfc8954]
+disposition = "context"
+why = """
+Obsoleted by RFC 9654. Capped the OCSP nonce at 32 octets; RFC 9654
+raised the ceiling to 128 and made 32 the requester's minimum instead.
+Named at pkix-revocation-http's OCSP request builder so the retired cap
+is not reintroduced.
 """
 
 [rfc4985]
