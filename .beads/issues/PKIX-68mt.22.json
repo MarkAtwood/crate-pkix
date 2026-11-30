@@ -1,29 +1,26 @@
 {
-  "compaction_level": 0,
-  "content_hash": "93cb4a62d9a7340c3b2dc2bfa73c677c71dba1b147ed986573e327bffd848dbd",
+  "id": "PKIX-68mt.22",
+  "title": "Public Certificate type from x509-cert leaks upstream major-version pin into pkix-identity API",
+  "description": "verify_dns_name(cert: \u0026Certificate, ...) and verify_mailbox(cert: \u0026Certificate, ...) take \u0026x509_cert::Certificate directly in the public signature. The pkix-identity crate does not re-export Certificate, so callers must:\n\n  pkix-identity = \"0.1\"\n  x509-cert     = \"...\"   // must match what pkix-identity uses\n\nIf x509-cert cuts a major version, every pkix-identity dependent must coordinate the upgrade in lockstep, even if their direct use of x509-cert is only via pkix-identity. This is the textbook 'public dep' problem.\n\nMitigations (pick one before 1.0):\n\n1. Re-export: `pub use x509_cert;` at the crate root, so callers can do `use pkix_identity::x509_cert::Certificate;` and stay coupled to whatever pkix-identity is built against.\n\n2. Trait abstraction: define a small `IdentityCertSource` trait that exposes only the SAN-extension-bytes accessor pkix-identity actually needs. Implement it for x509_cert::Certificate (gated by an x509-cert feature). This lets callers using a different cert representation (yasna, picky, custom parser) plug in.\n\n3. Take \u0026[u8] DER directly and parse internally. Re-parsing per call is the wrong default for the batch-validation pattern (non-negotiable #6), so this is the worst option.\n\nMost likely (1) is sufficient. The decision is whether to also offer (2) for callers wanting representation-independence.\n\nThis is currently the *only* upstream type in the public surface. der::Decode (used in tests) is on the std::error::Error blanket impl; ObjectIdentifier and Any are not in the public surface.\n\nSeverity P2: adding a re-export is non-breaking, so this is fixable later — but only by the maintainer remembering to add it; calling it out for explicit 1.0-gate decision.",
+  "notes": "Done, and the bead's framing was too narrow in a way worth recording.\n\nIt reads as a pkix-identity problem. It is not: fifteen crates name\nCertificate in a public signature and none re-exported it, and\nCertificate is not alone -- Name appears 43 times in public signatures,\nGeneralName 39, CertificateList 14, Extension 13, SerialNumber 11. The\nworkspace's public vocabulary IS x509-cert's types, which is right\nrather than a leak, because those types are RFC 5280's data model.\n\nSo fixing it in one crate would have been worse than leaving it: a\ncaller who takes a Certificate from pkix-path and hands it to\npkix-identity still needs the versions to agree, and hiding the coupling\nin one of fifteen crates makes it invisible rather than absent.\n\nTHE BEAD'S OWN SUGGESTION of taking DER bytes is wrong, and not for the\nreason I expected. Semver was not the problem -- breaking is free at\n0.x. The problems are that these APIs run AFTER path validation on a\ncert the caller already parsed, so bytes make them undo that work; and\nthat to_der() re-encodes, which is not guaranteed byte-identical, and\nthis workspace retains original DER deliberately with retained_der and\ntbs_retention pinning it. Pushing callers to bytes would cut against a\ndecision already made. The decoupling would also be illusory: they\nneeded x509-cert to build the chain.\n\nWHAT MADE THIS DECIDABLE was finding that the workspace already had half\nthe rule. DerError wraps der::Error precisely to stop an upstream major\nbump cascading into a semver break -- and it works BECAUSE an error is\nopaque to its reader. Certificate is the opposite. A wrapper exposing\nevery field is a reimplementation of x509-cert with an extra\nindirection.\n\nSo the rule is one question, now non-negotiable #9: does the caller read\nfields, or just a message? Fields get re-exported and the upstream major\nversion is part of our public contract. A message gets wrapped. The next\nupstream type needs no bead.\n\nTHE SET IS EVIDENCE-LED rather than aspirational, which kept this from\nbecoming a 20-type sweep across 13 crates. Across every doc example in\nthe workspace, callers import exactly three upstream items:\nx509_cert::Certificate, der::asn1::ObjectIdentifier, der::Decode. That\nis the real caller-facing surface; everything else appears in signatures\nand is never named. Those three are re-exported from the crates whose\nown public API names them. If a fourth shows up in an example it joins\nthe set.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T19:19:29Z",
   "created_by": "Mark Atwood",
-  "description": "verify_dns_name(cert: &Certificate, ...) and verify_mailbox(cert: &Certificate, ...) take &x509_cert::Certificate directly in the public signature. The pkix-identity crate does not re-export Certificate, so callers must:\n\n  pkix-identity = \"0.1\"\n  x509-cert     = \"...\"   // must match what pkix-identity uses\n\nIf x509-cert cuts a major version, every pkix-identity dependent must coordinate the upgrade in lockstep, even if their direct use of x509-cert is only via pkix-identity. This is the textbook 'public dep' problem.\n\nMitigations (pick one before 1.0):\n\n1. Re-export: `pub use x509_cert;` at the crate root, so callers can do `use pkix_identity::x509_cert::Certificate;` and stay coupled to whatever pkix-identity is built against.\n\n2. Trait abstraction: define a small `IdentityCertSource` trait that exposes only the SAN-extension-bytes accessor pkix-identity actually needs. Implement it for x509_cert::Certificate (gated by an x509-cert feature). This lets callers using a different cert representation (yasna, picky, custom parser) plug in.\n\n3. Take &[u8] DER directly and parse internally. Re-parsing per call is the wrong default for the batch-validation pattern (non-negotiable #6), so this is the worst option.\n\nMost likely (1) is sufficient. The decision is whether to also offer (2) for callers wanting representation-independence.\n\nThis is currently the *only* upstream type in the public surface. der::Decode (used in tests) is on the std::error::Error blanket impl; ObjectIdentifier and Any are not in the public surface.\n\nSeverity P2: adding a re-export is non-breaking, so this is fixable later \u2014 but only by the maintainer remembering to add it; calling it out for explicit 1.0-gate decision.",
-  "ephemeral": 0,
-  "id": "PKIX-68mt.22",
-  "is_template": 0,
-  "issue_type": "task",
+  "updated_at": "2026-11-30T16:53:54.954055354Z",
+  "closed_at": "2026-11-30T16:53:54.954055354Z",
+  "close_reason": "Closed",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 2,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "Public Certificate type from x509-cert leaks upstream major-version pin into pkix-identity API",
-  "updated_at": "2026-05-14T19:19:29Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-68mt",
+      "type": "parent-child",
       "created_at": "2026-05-14T12:19:28Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-68mt",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }
