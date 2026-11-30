@@ -94,7 +94,16 @@ is visible rather than inferred.
 
 WHY THIS STORE IS WORTH VENDORING
 
-Because this workspace cannot parse most of it, and that is the value.
+Because this workspace could not verify any of it, and that turned out
+to be worth fixing rather than worth keeping.
+
+That sentence used to read "because this workspace cannot parse most of
+it, and that is the value". It is no longer true: pkix-path implements
+GOST R 34.10 over id-GostR3410-2001-CryptoPro-A-ParamSet and all six
+GOST-signed certificates here verify their own signatures. What remains
+true is why the store earned its place -- it is still the only material
+exercising a sovereign signature scheme with no crates.io
+implementation, and it is what drove writing one.
 
   - GOST signature and key algorithms. Five of the eight certificates
     are signed with GOST R 34.10-2012 / GOST R 34.11-2012 Streebog and
@@ -290,6 +299,15 @@ certificates themselves cannot be checked from here at all: OpenSSL
 3.0 without the GOST engine cannot load the keys, so even the
 self-signature of a Head CA root is unverifiable with the tools this
 script is allowed to use.
+
+That limitation is this script's, not the workspace's, and the
+distinction matters now that they differ. pkix-path's gost_r3410 module
+verifies all six, which is a stronger check on this store's contents
+than anything available at generation time -- a certificate whose
+signature verifies under independently derived curve parameters is hard
+to have fetched wrong. The two-publication-point agreement below is
+still what guards the fetch itself, because verifying a signature says
+nothing about whether the right certificate was fetched.
 
 What is available is agreement between two independently operated
 publication points. Every certificate is fetched from its primary host

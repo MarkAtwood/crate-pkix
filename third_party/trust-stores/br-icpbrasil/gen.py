@@ -87,21 +87,58 @@ S1/S3 secrecy, T3 timestamping), so policy processing here is not
 decorative.
 
 It also exercises algorithm agility harder than any browser root
-program:
+program -- it is the only store here that needs TWO different EdDSA
+curves, one of which no crate implements:
 
   - Four certificates, the AC Raiz v6 among them, are signed with Ed448
     (RFC 8032/8410). No browser root program ships an Ed448 CA.
   - AC Raiz v7 has signatureAlgorithm and subjectPublicKeyInfo algorithm
-    1.3.6.1.4.1.44588.2.1, under the IANA private enterprise arc of
-    Kryptus Information Security S/A, a Brazilian HSM vendor. OpenSSL
-    3.0 parses the certificate but cannot decode the key
-    ("X509_PUBKEY_get0: decode error"); the AlgorithmIdentifier carries
-    no parameters, the public key is 66 bytes and the signature 132. It
-    is a real, currently published national root that no general-purpose
-    X.509 library can verify, which makes it the best available test of
-    whether an unknown-algorithm path is distinguished from a
-    verification failure. The TSV's sigalg column carries the bare OID
-    for exactly this reason.
+    1.3.6.1.4.1.44588.2.1. That is **Ed521** -- EdDSA over curve E-521 --
+    specified by DOC-ICP-01.01 ("Padroes e Algoritmos Criptograficos da
+    ICP-Brasil") in its section "Parametros para a curva E521", which
+    gives the complete RFC 8032 parameter table (p = 2^521 - 1, a = 1,
+    d = -376014, b = 528, cofactor 4, H = SHAKE256(dom5 || x, 132),
+    phflag 0, base point Y = 12) and states the construction is
+    "PureEdDSA e HashEdDSA, conforme RFC 8032".
+
+    So a 66-byte key and a 132-byte signature are not a curiosity: b =
+    528 gives 66 octets for a compressed Edwards point and 132 for
+    R || S. The AlgorithmIdentifier carries no parameters because the
+    curve is fixed by the OID.
+
+    TWO THINGS TO BE CAREFUL ABOUT, both of which an earlier version of
+    this comment got wrong.
+
+    The OID is NOT stated in DOC-ICP-01.01. That document names the
+    algorithm only symbolically, as id-Ed521, and never gives a number.
+    The numeric binding appears in third-party code -- the edgetk tool
+    and the kya-icp monitor -- which is weak ground for a normative
+    claim. What settles it is the artifact: this certificate declares
+    1.3.6.1.4.1.44588.2.1 and its signature verifies as Ed521 under the
+    parameters above, which a wrong algorithm would not.
+
+    And the holder of the 1.3.6.1.4.1.44588 arc is not published. An
+    earlier version of this comment attributed it to Kryptus
+    Information Security S/A; no source supports that. oidref lists the
+    node with a creation date of 2014-10-14 and no owner. Kryptus
+    appears in the published material as the vendor whose kNET HSMs the
+    ITI operates -- their own writeup says the first official root CA on
+    those HSMs adopted E-521 -- which makes them the likely originator
+    and not a documented one.
+
+    OpenSSL 3.0 still parses the certificate and cannot decode the key
+    ("X509_PUBKEY_get0: decode error"), so the TSV's sigalg column
+    carries the bare OID: that column records what the oracle reports,
+    not what we have since worked out.
+
+    This root used to be the best available test of whether an
+    unknown-algorithm path is distinguished from a verification failure.
+    It is not any more, because pkix-path/src/ed521.rs implements the
+    curve and the certificate verifies. That module's own docs warn
+    against using it for anything else: there are no published test
+    vectors for Ed521, no second Rust implementation to compare
+    against, and this one certificate is the only real signature
+    exercising it.
   - The remaining 181 are sha512WithRSAEncryption. ICP-Brasil moved to
     SHA-512 across the board; SHA-256 does not appear.
 

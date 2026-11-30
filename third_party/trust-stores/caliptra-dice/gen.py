@@ -134,14 +134,28 @@ fails on the key itself:
     error:03000072:digital envelope routines:X509_PUBKEY_get0:decode error
 
 They are kept, not dropped. The `sigalg` column records the OID exactly
-as OpenSSL prints it, so a test can tell "this workspace does not
-implement the algorithm" apart from "this signature does not verify" --
-which is the distinction the whole directory's `sigalg` column exists
-for, and this is the only store where it is load-bearing today. The
-certificates still parse structurally: `openssl x509 -noout -subject
--dates` works, the extension list walks, and the DER round-trips. A
-validator that treats an unknown SubjectPublicKeyInfo as a parse failure
-rather than as an unverifiable path gets a different answer here.
+as OpenSSL prints it, so a test can tell "this build does not implement
+the algorithm" apart from "this signature does not verify" -- the
+distinction the whole directory's `sigalg` column exists for.
+
+THIS WORKSPACE NOW IMPLEMENTS IT. pkix-path verifies ML-DSA-87 behind
+its `ml-dsa` feature, which is on by default, and all three of these
+certificates verify. This store used to be the only one whose
+unimplemented algorithm made that `sigalg` distinction matter; it is not
+now, because every algorithm in every vendored store is either
+implemented or is MD2/MD5, declined because the primitive is broken
+rather than because nobody looked.
+
+The column still earns its place: a `--no-default-features` build
+reaches the distinction, and the next unknown OID to arrive will need
+it.
+
+The certificates still parse structurally: `openssl x509 -noout
+-subject -dates` works, the extension list walks, and the DER
+round-trips. A validator that treats an unknown SubjectPublicKeyInfo as
+a parse failure rather than as an unverifiable path gets a different
+answer here -- and OpenSSL 3.0 still cannot load these keys, so that
+remains the oracle's limitation rather than a shared one.
 
 These also make the store large for its row count. An ML-DSA-87 public
 key is 2592 bytes and a signature 4627, so three of nine certificates

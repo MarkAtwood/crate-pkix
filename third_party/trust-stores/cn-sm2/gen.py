@@ -177,7 +177,13 @@ because the algorithm is not implemented. That is a different and more
 interesting failure than a malformed certificate -- it is the case where
 a path builder must distinguish "unsupported algorithm" from "invalid
 signature", and getting that distinction wrong is how an implementation
-ends up either rejecting valid paths or accepting unchecked ones. The
+ends up either rejecting valid paths or accepting unchecked ones.
+
+That conditional is deliberate, and this workspace is no longer on the
+wrong side of it: pkix-path implements SM2-with-SM3 and all nine
+SM2-signed certificates here verify. The store keeps its value for the
+reason above -- it is what a validator restricted to RSA and ECDSA meets
+-- and it is now also a positive test rather than only a negative one. The
 TSV's `sigalg`, `sigalg_oid` and `curve_oid` columns exist so a test can
 partition on it without reparsing.
 
