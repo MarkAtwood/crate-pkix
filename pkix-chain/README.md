@@ -231,12 +231,21 @@ use pkix_chain::{
 
 ## Features
 
-| Feature | Enables |
-|---------|---------|
-| `crl` | `CrlChecker` — offline CRL validation, delta CRLs included; you supply the DER bytes |
-| `ocsp` | `OcspChecker` — offline OCSP response validation; you supply the DER bytes |
-| `rsa` | RSA-PKCS1v15 backend in `DefaultVerifier` (default on) |
-| `p256` | ECDSA P-256 backend in `DefaultVerifier` (default on) |
+| Feature | Default | Enables |
+|---------|---------|---------|
+| `dane` | yes | RFC 7672 SMTP DANE: `verify_smtp_dane` and the TLSA shapes. On by default because it pulls only `pkix-dane` — `no_std`, no I/O, no network — so the DANE-aware surface is present for every consumer |
+| `dane-resolver` | no | The DNS stack behind `dane`. Separate so "DANE by default" does not mean "DNS by default": an offline caller would otherwise pay a failed lookup on every verification |
+| `mta-sts` | no | RFC 8461 MTA-STS policy, and its precedence against DANE |
+| `crl` | no | `CrlChecker` — offline CRL validation, delta CRLs included; you supply the DER bytes. Forwards to `pkix-revocation/crl` |
+| `ocsp` | no | `OcspChecker` — offline OCSP response validation; you supply the DER bytes. Forwards to `pkix-revocation/ocsp` |
+| `rustcrypto` | no | The RustCrypto signature backends in `DefaultVerifier`. Forwards to `pkix-path/rustcrypto`, which is where the per-algorithm features (`rsa`, `p256`, …) live |
+| `attribute-certs` | no | RFC 5755 attribute certificates, via `pkix-ac` |
+| `serde` | no | `Serialize`/`Deserialize` on the error and result types, and on the upstream crates' types they carry |
+
+The table used to list `rsa` and `p256` as features of this crate. They
+are not: they belong to `pkix-path`, and the forwarding feature here is
+`rustcrypto`. Enabling `features = ["rsa"]` on `pkix-chain` is an error,
+not a no-op.
 
 ## `std` only
 

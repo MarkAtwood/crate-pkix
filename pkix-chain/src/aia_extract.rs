@@ -96,12 +96,10 @@ fn ca_issuers_uris(cert: &Certificate, want_http: bool) -> impl Iterator<Item = 
 }
 
 fn find_extension_value<'a>(cert: &'a Certificate, oid: &ObjectIdentifier) -> Option<&'a [u8]> {
-    cert.tbs_certificate()
-        .extensions()
-        .map_or(&[][..], |v| v.as_slice())
-        .iter()
-        .find(|e| &e.extn_id == oid)
-        .map(|e| e.extn_value.as_bytes())
+    // The walk lives in `crate::find_extension`; this adds only the
+    // "I want the bytes, not the Extension" projection, which is what
+    // every caller in this module wants.
+    crate::find_extension(cert, oid).map(|e| e.extn_value.as_bytes())
 }
 
 fn is_http_scheme(uri: &str) -> bool {

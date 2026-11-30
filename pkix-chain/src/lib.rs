@@ -557,9 +557,15 @@ pub enum Error {
     /// chain.
     ///
     /// Carries the underlying [`pkix_aia::AiaError`] from the last
-    /// fetch attempt; earlier failures are dropped because the chain
-    /// builder iterates URIs in caller-supplied order and only the
+    /// fetch attempt; earlier failures are dropped because only the
     /// final blocker determines the outcome.
+    ///
+    /// The order is the **certificate's**, not the caller's: the URIs
+    /// come from each certificate's `authorityInfoAccess` extension, in
+    /// the order its `caIssuers` access descriptions are encoded, and a
+    /// caller supplies no URI list at all — only the fetcher that
+    /// answers them. This used to say "caller-supplied order", which
+    /// would have had a caller looking for a knob that does not exist.
     Aia(pkix_aia::AiaError),
     /// DANE verification failed.
     ///
@@ -826,6 +832,29 @@ where
 /// [`SignatureVerifier`] / [`RevocationChecker`] implementations
 /// themselves, both of which preserve the per-call interface needed
 /// for such layering.
+///
+/// # `Send` and `Sync`
+///
+/// A `Verifier` is `Send + Sync` exactly when its four borrowed parts
+/// are — the anchors, the signature verifier, the revocation checker
+/// and the AIA fetcher. It holds no interior mutability and adds no
+/// bound of its own, so it neither grants nor withholds thread-safety:
+/// it inherits whatever the caller assembled it from.
+///
+/// That is worth stating because the type parameters make it look like
+/// a decision this type makes. It is not: a verifier built from
+/// a non-`Sync` fetcher — one holding a connection handle, say — is
+/// usable on one thread and will not cross to another, and the compiler
+/// says so at the point the caller tries. Nothing here needs to be
+/// worked around; the constraint is the caller's own.
+///
+/// None of the three traits carries the bound — not
+/// `SignatureVerifier`, not `RevocationChecker`, not `AiaFetcher` — so
+/// none of the four parts is thread-safe by construction and all four
+/// are the caller's to choose. The crates that need the guarantee for
+/// their *own* types assert it at compile time instead (`pkix-lint` and
+/// `pkix-path` both do, per AGENTS.md non-negotiable #6); a caller
+/// wanting it for a concrete `Verifier<..>` writes the same assertion.
 pub struct Verifier<'a, V, R, A = NoAiaFetcher> {
     anchors: &'a [TrustAnchor],
     sig_verifier: &'a V,
@@ -1982,6 +2011,34 @@ fn verify_responder_is_delegated_by<V: SignatureVerifier, C: PathCertificate>(
     Ok(())
 }
 
+/// Find one extension of a certificate by OID.
+///
+/// Four sites in this crate wrote this walk out: `has_ocsp_no_check`,
+/// the TSA EKU and KeyUsage checks here, and `find_extension_value` in
+/// `aia_extract`. They agreed, and each spelled the "no extensions at
+/// all" case differently -- `is_some_and`, `map_or(&[][..], ..)`, a
+/// `let Some(..) else`. That difference is where a disagreement would
+/// have hidden: a certificate with no extension block and one with an
+/// empty block are the same thing to every caller here, and a site that
+/// treated them differently would be wrong in a way nothing reads.
+///
+/// Returns the whole [`Extension`], not its value, because two of the
+/// callers need `critical` as well -- RFC 3161 §2.3 requires the TSA's
+/// `extendedKeyUsage` to be critical, so a helper that returned only
+/// the bytes would have left that caller walking the list itself.
+///
+/// [`Extension`]: x509_cert::ext::Extension
+fn find_extension<'a>(
+    cert: &'a Certificate,
+    oid: &der::asn1::ObjectIdentifier,
+) -> Option<&'a x509_cert::ext::Extension> {
+    cert.tbs_certificate()
+        .extensions()
+        .map_or(&[][..], |e| e.as_slice())
+        .iter()
+        .find(|e| &e.extn_id == oid)
+}
+
 /// Return `true` iff `cert` carries the `id-pkix-ocsp-nocheck`
 /// extension (OID 1.3.6.1.5.5.7.48.1.5, RFC 6960 §4.2.2.2.1).
 ///
@@ -1990,12 +2047,15 @@ fn verify_responder_is_delegated_by<V: SignatureVerifier, C: PathCertificate>(
 /// the spec-compliant encoding). Presence alone is the signal; this
 /// helper does not parse the value.
 fn has_ocsp_no_check(cert: &Certificate) -> bool {
-    const OID_OCSP_NO_CHECK: der::asn1::ObjectIdentifier =
-        der::asn1::ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.48.1.5");
+    // From const_oid's database rather than a literal here. A literal
+    // that is syntactically valid but numerically wrong -- one transposed
+    // digit -- compiles and then silently matches nothing, which for a
+    // presence check means the extension is never found and the bypass
+    // never applies. The named constant cannot be wrong that way, and the
+    // `db` feature is already in this build via x509-cert.
+    use der::oid::db::rfc6960::ID_PKIX_OCSP_NOCHECK as OID_OCSP_NO_CHECK;
 
-    cert.tbs_certificate()
-        .extensions()
-        .is_some_and(|exts| exts.iter().any(|e| e.extn_id == OID_OCSP_NO_CHECK))
+    find_extension(cert, &OID_OCSP_NO_CHECK).is_some()
 }
 
 /// Stable identifier for the OCSP responder leaf cert, used by
@@ -2088,24 +2148,19 @@ fn enforce_timestamping_eku_critical_and_sole(leaf: &Certificate) -> crate::Resu
     use x509_cert::der::Decode as _;
     use x509_cert::ext::pkix::ExtendedKeyUsage;
 
-    const OID_EXTENDED_KEY_USAGE: der::asn1::ObjectIdentifier =
-        der::asn1::ObjectIdentifier::new_unwrap("2.5.29.37");
-    const ID_KP_TIME_STAMPING: der::asn1::ObjectIdentifier =
-        der::asn1::ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.8");
+    // See `has_ocsp_no_check` on why these come from const_oid's
+    // database rather than from literals.
+    use der::oid::db::rfc5280::{
+        ID_CE_EXT_KEY_USAGE as OID_EXTENDED_KEY_USAGE, ID_KP_TIME_STAMPING,
+    };
 
     // "no extensions at all" and "extensions present, no EKU among them"
     // are the same thing to a caller, so they share one arm rather than
     // two `ok_or`s carrying the same string. A certificate with no
     // extension block is treated as having an empty one.
-    let ext = leaf
-        .tbs_certificate()
-        .extensions()
-        .map_or(&[][..], |e| e.as_slice())
-        .iter()
-        .find(|e| e.extn_id == OID_EXTENDED_KEY_USAGE)
-        .ok_or(Error::profile_violation(
-            ProfileViolationKind::TsaEkuMissing,
-        ))?;
+    let ext = find_extension(leaf, &OID_EXTENDED_KEY_USAGE).ok_or(Error::profile_violation(
+        ProfileViolationKind::TsaEkuMissing,
+    ))?;
 
     if !ext.critical {
         return Err(Error::profile_violation(
@@ -2156,15 +2211,12 @@ fn enforce_timestamping_ku_shape(leaf: &Certificate) -> crate::Result<()> {
     use x509_cert::der::Decode as _;
     use x509_cert::ext::pkix::KeyUsage;
 
-    const OID_KEY_USAGE: der::asn1::ObjectIdentifier =
-        der::asn1::ObjectIdentifier::new_unwrap("2.5.29.15");
+    use der::oid::db::rfc5280::ID_CE_KEY_USAGE as OID_KEY_USAGE;
 
-    let Some(exts) = leaf.tbs_certificate().extensions() else {
-        // No extensions at all → no KeyUsage → no constraint to violate.
-        return Ok(());
-    };
-    let Some(ext) = exts.iter().find(|e| e.extn_id == OID_KEY_USAGE) else {
-        // KeyUsage absent → no constraint to violate.
+    // No extensions, or no KeyUsage among them: either way there is no
+    // constraint to violate. `find_extension` makes the two the same
+    // case, which they are.
+    let Some(ext) = find_extension(leaf, &OID_KEY_USAGE) else {
         return Ok(());
     };
 
@@ -2385,6 +2437,49 @@ fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
 
 #[cfg(test)]
 mod tests {
+
+    /// The OIDs taken from `const_oid`'s database are the ones the
+    /// specifications name.
+    ///
+    /// Four hand-written `ObjectIdentifier::new_unwrap` literals were
+    /// replaced with `der::oid::db` constants, and the point of the
+    /// substitution is that a named constant cannot be numerically wrong
+    /// where a literal can -- one transposed digit compiles and then
+    /// matches nothing. This asserts the substitution did not change
+    /// which OID each site matches.
+    ///
+    /// Oracle: the RFCs, not the database. RFC 6960 §4.2.2.2.1 for
+    /// id-pkix-ocsp-nocheck, RFC 5280 §4.2.1.12 for id-ce-extKeyUsage
+    /// and §4.2.1.3 for id-ce-keyUsage, RFC 3161 §2.3 (citing RFC 5280's
+    /// id-kp arc) for id-kp-timeStamping. Writing the literals here is
+    /// the independent half: if `const_oid` ever renumbered one, this
+    /// fails rather than silently following it.
+    #[test]
+    fn the_db_oids_are_the_ones_the_specifications_name() {
+        use der::asn1::ObjectIdentifier as Oid;
+        use der::oid::db::{rfc5280, rfc6960};
+
+        assert_eq!(
+            rfc6960::ID_PKIX_OCSP_NOCHECK,
+            Oid::new_unwrap("1.3.6.1.5.5.7.48.1.5"),
+            "RFC 6960 §4.2.2.2.1"
+        );
+        assert_eq!(
+            rfc5280::ID_CE_EXT_KEY_USAGE,
+            Oid::new_unwrap("2.5.29.37"),
+            "RFC 5280 §4.2.1.12"
+        );
+        assert_eq!(
+            rfc5280::ID_CE_KEY_USAGE,
+            Oid::new_unwrap("2.5.29.15"),
+            "RFC 5280 §4.2.1.3"
+        );
+        assert_eq!(
+            rfc5280::ID_KP_TIME_STAMPING,
+            Oid::new_unwrap("1.3.6.1.5.5.7.3.8"),
+            "RFC 3161 §2.3"
+        );
+    }
     use super::*;
 
     /// Confirm `DefaultVerifier` re-export is the same type as `pkix_path::DefaultVerifier`.
