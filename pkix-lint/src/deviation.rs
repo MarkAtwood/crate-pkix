@@ -3300,6 +3300,25 @@ mod tests {
         }
     }
 
+    /// An empty chain cannot correspond to any `ValidatedPath`, and is
+    /// refused rather than quietly scoped as if no deviation matched.
+    ///
+    /// `DeviationRunner::run_path` used to reach a `chain.first()` match
+    /// whose `None` arm returned the raw findings unmodified -- a
+    /// partial result that looked like "no deviation applied" when the
+    /// truth was "no scope was examined". Two things closed that: the
+    /// method now resolves deviations against the whole chain through
+    /// `find_deviation_for_chain`, so there is no `first()` to fall off;
+    /// and `LintRunner::run_path`, which it delegates to, asserts the
+    /// chain corresponds to the path before any of this.
+    #[test]
+    #[should_panic(expected = "requires `chain` to be the slice `path` was validated over")]
+    fn deviation_runner_run_path_refuses_an_empty_chain() {
+        let (_, path) = validated_self_signed_path();
+        let runner = DeviationRunner::new(crate::LintRunner::new(vec![]), DeviationStore::new());
+        let _ = runner.run_path(&[], &path, 1_000_000);
+    }
+
     fn validated_self_signed_path() -> (Vec<Certificate>, crate::ValidatedPath) {
         use pkix_path::{EcdsaP256Verifier, TrustAnchor, ValidationPolicy};
         let cert = load_cert();

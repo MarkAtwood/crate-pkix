@@ -706,22 +706,54 @@ fn encode_scope(scope: &DeviationScope) -> Vec<Value> {
     }
 }
 
-/// Read a `Text` prop, falling back to empty string if missing or wrong type.
-/// Used by `encode_scope` for canonical kinds whose schema is enforced by
-/// constructors (so missing/wrong-typed props indicate a code-side bug, not
-/// caller misuse).
+/// Read a `Text` prop of a canonical scope kind.
+///
+/// Called by `encode_scope` only for the canonical kinds, whose props
+/// are established by `DeviationScope`'s constructors -- so a missing or
+/// wrong-typed prop is a bug in this crate and not something a caller
+/// can cause. `DeviationScope` is `#[non_exhaustive]` and its props
+/// field is private, so no downstream crate can build a canonical scope
+/// without the prop the constructor puts there.
+///
+/// # Panics
+///
+/// If the prop is absent or holds a `Bytes` value. This used to return
+/// `""`, which was the dangerous answer rather than the safe one: an
+/// empty `issuer-dn-substring` emitted into an OSCAL Risk describes a
+/// scope matching **every** issuer DN, so a code-side bug became a
+/// silently over-broad waiver in a compliance document. A panic names
+/// the prop and the kind at the point the invariant broke.
+///
+/// Not a caller-facing panic condition, so it is not documented on any
+/// public item: it depends on a more-private invariant that only this
+/// crate can violate.
 fn scope_text<'a>(scope: &'a DeviationScope, name: &str) -> &'a str {
     match scope.get_prop(name) {
         Some(ScopePropValue::Text(s)) => s.as_str(),
-        _ => "",
+        other => panic!(
+            "scope kind {:?} should carry a Text prop {name:?}, which its \
+             constructor establishes; found {other:?}",
+            scope.kind
+        ),
     }
 }
 
-/// Read a `Bytes` prop, falling back to empty slice if missing or wrong type.
+/// Read a `Bytes` prop of a canonical scope kind.
+///
+/// # Panics
+///
+/// If the prop is absent or holds a `Text` value, for the same reason as
+/// [`scope_text`]: an empty issuer DN or serial bound emitted into an
+/// OSCAL Risk is a scope that describes something other than what the
+/// deviation says.
 fn scope_bytes<'a>(scope: &'a DeviationScope, name: &str) -> &'a [u8] {
     match scope.get_prop(name) {
         Some(ScopePropValue::Bytes(b)) => b.as_slice(),
-        _ => &[],
+        other => panic!(
+            "scope kind {:?} should carry a Bytes prop {name:?}, which its \
+             constructor establishes; found {other:?}",
+            scope.kind
+        ),
     }
 }
 
