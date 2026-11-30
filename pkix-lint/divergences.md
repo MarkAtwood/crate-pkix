@@ -202,46 +202,44 @@ clause. Classified `corpus-expectation` in
 than as a lint that exists — `PKIX-rhmc` carries the note that building
 one is a larger piece than the finding that exposed it.
 
-### `rfc5280.cert.extensions.criticality` covers the MUSTs, not the SHOULDs
+### `rfc5280.cert.extensions.criticality` covers the MUSTs; a second lint covers the SHOULDs
 
-RFC 5280 §4.2 states a criticality **MUST** for ten certificate
-extensions, and the lint covers all ten: four requiring critical
-(`basicConstraints` in a CA certificate, `nameConstraints`,
-`policyConstraints`, `inhibitAnyPolicy`) and six requiring non-critical
-(`authorityKeyIdentifier`, `subjectKeyIdentifier`,
-`subjectDirectoryAttributes`, `freshestCRL`, `authorityInfoAccess`,
-`subjectInfoAccess`).
+RFC 5280 §4.2 states sixteen rules about whether a certificate extension
+is marked critical. Ten are MUSTs and belong to
+`rfc5280.cert.extensions.criticality` (Error). The other six are SHOULDs
+and belong to `rfc5280.cert.extensions.criticality_preference` (Warn):
 
-The same section expresses criticality as a preference in six more
-places, and the lint is silent on every one:
-
-| extension | §4.2 says | why not linted |
+| extension | preference | section |
 |---|---|---|
-| `keyUsage` | SHOULD be critical (§4.2.1.3) | advisory |
-| `policyMappings` | SHOULD be critical (§4.2.1.5) | advisory |
-| `issuerAltName` | SHOULD be non-critical (§4.2.1.7) | advisory |
-| `cRLDistributionPoints` | SHOULD be non-critical (§4.2.1.13) | advisory |
-| `subjectAltName` | SHOULD be non-critical **when the subject DN is non-empty** (§4.2.1.6) | conditional on another field |
-| `extendedKeyUsage` | SHOULD NOT be critical **when `anyExtendedKeyUsage` is asserted** (§4.2.1.12) | conditional on the extension's own contents |
+| `keyUsage` | critical | §4.2.1.3 |
+| `policyMappings` | critical | §4.2.1.5 |
+| `subjectAltName` | non-critical, when the subject DN is non-empty | §4.2.1.6 |
+| `issuerAltName` | non-critical | §4.2.1.7 |
+| `extendedKeyUsage` | non-critical, when `anyExtendedKeyUsage` is asserted | §4.2.1.12 |
+| `cRLDistributionPoints` | non-critical | §4.2.1.13 |
 
-Mixing them in would make a finding's weight ambiguous, because the
-lint's `Severity::Error` would then cover a MUST and a preference alike.
-That split is not idiosyncratic: `pkilint` reports RFC 5280 §4.2's
-criticality MUSTs at `ERROR` and its SHOULDs at `WARNING`, and `zlint`
-carries lints for all six preferences separately from the MUSTs. Adding
-the `Warn` half is `PKIX-tl42`.
-The precedent for splitting on strength rather than on subject is
-`rfc9525.cert.san.identifier_required` (`Error`, §4.1 rule 1) beside
-`rfc9525.cert.san.dns_id_baseline` (`Warn`, §4.1 rule 2). A
-`Severity::Warn` sibling for the six is a reasonable thing to add; it has
-not been added, and this is where that is recorded rather than left for a
-reader to infer from the table's absence.
+Two lints rather than one because a SHOULD and a MUST are not the same
+finding. Folding them together would make the Error lint's severity
+wrong for six of its sixteen rules, and an operator could not deviate
+from one without deviating from the other — and a deviation is a
+published config key.
 
-One of the ten is conditional and worth stating because a careless
-reading over-reports: §4.2.1.9 requires `basicConstraints` critical "in
-all CA certificates", so an end-entity certificate carrying a
-non-critical one is addressed nowhere in that sentence and the lint
-passes it.
+The split is the convention rather than a local invention. `zlint`
+carries all sixteen, and `pkilint` 0.13.4 reports §4.2's MUSTs at
+`ERROR` and four of these six at `WARNING`. `pkilint` has no
+`policyMappings` criticality validation, so that row has no second
+implementation to compare against.
+
+§4.2.1.6 states both a MUST and a SHOULD about `subjectAltName`, and the
+two lints still do not overlap, because the MUST half is in neither
+criticality table. It belongs to
+`rfc5280.cert.san.required_when_subject_empty`, which owns §4.2.1.6's
+empty-subject rule whole: the extension must be present *and* critical,
+and splitting one sentence's two clauses across two lints would let a
+caller fix half a rule. A certificate with an empty subject and a
+non-critical `subjectAltName` is therefore one Error from that lint and
+nothing from either criticality lint.
+
 
 ### `rfc5280.crl.extensions.criticality` takes §5's explicit MUSTs only
 

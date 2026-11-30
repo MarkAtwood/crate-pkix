@@ -2484,6 +2484,293 @@ impl Lint for Rfc5280ExtensionSyntaxLint {
 }
 
 // ---------------------------------------------------------------------------
+// rfc5280.cert.extensions.criticality_preference
+// ---------------------------------------------------------------------------
+
+/// `anyExtendedKeyUsage` — `{ id-ce-extKeyUsage 0 }`, RFC 5280 §4.2.1.12.
+const OID_ANY_EXTENDED_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.37.0");
+
+/// One of RFC 5280 §4.2's criticality *preferences* — a SHOULD rather
+/// than a MUST.
+///
+/// Separate from [`CriticalityRule`] because the conditions differ. The
+/// MUST table needs one flag (`ca_only`, for §4.2.1.9); two of the six
+/// SHOULDs are conditional on something else entirely — the subject DN
+/// for §4.2.1.6 and the extension's own contents for §4.2.1.12 — so the
+/// condition is a function rather than a flag.
+struct CriticalityPreference {
+    oid: ObjectIdentifier,
+    /// RFC 5280 section stating the preference, for the finding's detail.
+    section: &'static str,
+    /// What the section prefers: `true` for critical.
+    prefer_critical: bool,
+    /// Human-readable extension name; the finding names an extension
+    /// rather than an OID.
+    name: &'static str,
+    /// When the preference applies at all. `None` means unconditionally.
+    ///
+    /// Takes the whole certificate and the extension, because §4.2.1.6's
+    /// condition is on another field and §4.2.1.12's is on this
+    /// extension's contents.
+    applies: Option<fn(&Certificate, &x509_cert::ext::Extension) -> bool>,
+    /// The clause the section attaches to the preference, for the
+    /// finding's detail. Empty when `applies` is `None`.
+    condition: &'static str,
+}
+
+/// RFC 5280 §4.2.1.6: the preference applies only when the subject
+/// distinguished name is non-empty.
+///
+/// "When including the subjectAltName extension in a certificate that
+/// has a non-empty subject distinguished name, conforming CAs SHOULD
+/// mark the subjectAltName extension as non-critical."
+///
+/// With an *empty* subject the same section states the opposite, as a
+/// MUST — "If the subject field contains an empty sequence, then the
+/// issuing CA MUST include a subjectAltName extension that is marked as
+/// critical."
+///
+/// That half is **not** in either criticality table. It belongs to
+/// [`rfc5280.cert.san.required_when_subject_empty`][san-lint], which
+/// owns §4.2.1.6's empty-subject rule whole — the extension must be
+/// present *and* critical, and splitting one sentence's two clauses
+/// across two lints would make a caller fix half a rule. So a
+/// certificate with an empty subject and a non-critical `subjectAltName`
+/// is one Error from that lint, and nothing from either criticality
+/// lint.
+///
+/// [san-lint]: Rfc5280SanRequiredWhenSubjectEmptyLint
+fn san_preference_applies(cert: &Certificate, _ext: &x509_cert::ext::Extension) -> bool {
+    !cert.tbs_certificate().subject().is_empty()
+}
+
+/// RFC 5280 §4.2.1.12: the preference applies only when
+/// `anyExtendedKeyUsage` is among the asserted key purposes.
+///
+/// "Conforming CAs SHOULD NOT mark this extension as critical if the
+/// anyExtendedKeyUsage KeyPurposeId is present."
+///
+/// An `extendedKeyUsage` that does not decode returns `false`, so the
+/// preference does not apply and nothing is reported here;
+/// `rfc5280.cert.extensions.syntax` owns the decode (PKIX-64rb). That is
+/// the fail-quiet direction, and it is the right one for a SHOULD: the
+/// condition cannot be established, so the preference cannot be shown to
+/// bind. Compare `rfc5280.cert.no_rev_avail.exclusive`, which reports an
+/// undecodable extension because *its* section makes the consequence
+/// invalidity.
+fn eku_preference_applies(_cert: &Certificate, ext: &x509_cert::ext::Extension) -> bool {
+    x509_cert::ext::pkix::ExtendedKeyUsage::from_der(ext.extn_value.as_bytes())
+        .is_ok_and(|eku| eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE))
+}
+
+/// Every criticality SHOULD that RFC 5280 §4.2 states for a certificate
+/// extension.
+///
+/// Six preferences. Ordered by section so a reader can check the table
+/// against the document in one pass, which is the only way a table like
+/// this stays honest. Each `section` is where the quoted sentence lives.
+const CRITICALITY_PREFERENCES: &[CriticalityPreference] = &[
+    // "When present, conforming CAs SHOULD mark this extension as
+    // critical."
+    CriticalityPreference {
+        oid: OID_KEY_USAGE,
+        section: "4.2.1.3",
+        prefer_critical: true,
+        name: "keyUsage",
+        applies: None,
+        condition: "",
+    },
+    // "Conforming CAs SHOULD mark this extension as critical." Stated
+    // without a condition, unlike the other five.
+    CriticalityPreference {
+        oid: OID_POLICY_MAPPINGS,
+        section: "4.2.1.5",
+        prefer_critical: true,
+        name: "policyMappings",
+        applies: None,
+        condition: "",
+    },
+    // "When including the subjectAltName extension in a certificate that
+    // has a non-empty subject distinguished name, conforming CAs SHOULD
+    // mark the subjectAltName extension as non-critical."
+    CriticalityPreference {
+        oid: OID_SUBJECT_ALT_NAME,
+        section: "4.2.1.6",
+        prefer_critical: false,
+        name: "subjectAltName",
+        applies: Some(san_preference_applies),
+        condition: " in a certificate whose subject distinguished name is non-empty",
+    },
+    // "Where present, conforming CAs SHOULD mark this extension as
+    // non-critical."
+    CriticalityPreference {
+        oid: OID_ISSUER_ALT_NAME,
+        section: "4.2.1.7",
+        prefer_critical: false,
+        name: "issuerAltName",
+        applies: None,
+        condition: "",
+    },
+    // "Conforming CAs SHOULD NOT mark this extension as critical if the
+    // anyExtendedKeyUsage KeyPurposeId is present."
+    CriticalityPreference {
+        oid: OID_EXTENDED_KEY_USAGE,
+        section: "4.2.1.12",
+        prefer_critical: false,
+        name: "extendedKeyUsage",
+        applies: Some(eku_preference_applies),
+        condition: " when the anyExtendedKeyUsage KeyPurposeId is asserted",
+    },
+    // "The extension SHOULD be non-critical". Phrased about the
+    // extension rather than about what a conforming CA marks, which is
+    // the only one of the six put that way; the effect is the same.
+    CriticalityPreference {
+        oid: OID_CRL_DISTRIBUTION_POINTS,
+        section: "4.2.1.13",
+        prefer_critical: false,
+        name: "cRLDistributionPoints",
+        applies: None,
+        condition: "",
+    },
+];
+
+/// [RFC 5280][rfc5280] §4.2: the six criticality markings the profile
+/// *prefers* but does not require.
+///
+/// RFC 5280 §4.2 states sixteen rules about whether a certificate
+/// extension is marked critical. Ten are MUSTs and belong to
+/// [`rfc5280.cert.extensions.criticality`][must-lint]. These are the
+/// other six, and they are a separate lint with a separate id because a
+/// SHOULD and a MUST are not the same finding: folding them together
+/// would make the Error lint's severity a lie for six of its sixteen
+/// rules, and an operator cannot deviate from one without deviating from
+/// the other.
+///
+/// | extension | preference | section |
+/// |---|---|---|
+/// | `keyUsage` | critical | §4.2.1.3 |
+/// | `policyMappings` | critical | §4.2.1.5 |
+/// | `subjectAltName` | non-critical, when the subject DN is non-empty | §4.2.1.6 |
+/// | `issuerAltName` | non-critical | §4.2.1.7 |
+/// | `extendedKeyUsage` | non-critical, when `anyExtendedKeyUsage` is asserted | §4.2.1.12 |
+/// | `cRLDistributionPoints` | non-critical | §4.2.1.13 |
+///
+/// # The Error/Warn split is the convention, not a local invention
+///
+/// Two other implementations partition §4.2's criticality rules the same
+/// way. `zlint` carries all sixteen, the six here as
+/// `ext_key_usage_not_critical`, `ext_policy_map_not_critical`,
+/// `ext_san_not_critical_without_subject`, `ext_ian_critical`,
+/// `eku_critical_improperly` and
+/// `ext_crl_distribution_marked_critical`. `pkilint` 0.13.4 reports
+/// §4.2's MUSTs at `ERROR` and four of these six at `WARNING` —
+/// `pkix.key_usage_extension_not_critical`,
+/// `pkix.issuer_alt_name_extension_critical`,
+/// `pkix.certificate_crldp_extension_critical` and
+/// `pkix.san_extension_is_critical_non_empty_subject`. It has no
+/// `policyMappings` criticality validation, so that one row has no
+/// second implementation to compare against.
+///
+/// # Two of the six are conditional, and the conditions are not alike
+///
+/// §4.2.1.6's turns on another field — the subject DN — and §4.2.1.12's
+/// on this extension's own contents. See [`san_preference_applies`] and
+/// [`eku_preference_applies`]; the first also explains why §4.2.1.6's
+/// *empty*-subject case is the other lint's and not this one's.
+///
+/// # Behavior
+///
+/// - No extensions → `Pass`.
+/// - Every extension in the table marked as §4.2 prefers, and every
+///   conditional rule whose condition does not hold → `Pass`.
+/// - An extension marked against the preference, with its condition
+///   holding → `Warn`, naming the extension, the marking found and the
+///   section.
+///
+/// Reports the first deviation rather than all of them, like the MUST
+/// lint: a `LintResult` carries one detail, and a certificate with two
+/// is reported again once the first is fixed.
+///
+/// [rfc5280]: https://www.rfc-editor.org/rfc/rfc5280#section-4.2
+/// [must-lint]: Rfc5280ExtensionCriticalityLint
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280ExtensionCriticalityPreferenceLint;
+
+impl Lint for Rfc5280ExtensionCriticalityPreferenceLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.extensions.criticality_preference"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Warn
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "extension criticality should follow RFC 5280 §4.2's preferences"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(extensions) = cert.tbs_certificate().extensions() else {
+            return LintResult::Pass;
+        };
+
+        for ext in extensions {
+            let Some(pref) = CRITICALITY_PREFERENCES
+                .iter()
+                .find(|p| p.oid == ext.extn_id)
+            else {
+                continue;
+            };
+            if let Some(applies) = pref.applies {
+                if !applies(cert, ext) {
+                    continue;
+                }
+            }
+            if ext.critical == pref.prefer_critical {
+                continue;
+            }
+            let preferred = if pref.prefer_critical {
+                "critical"
+            } else {
+                "non-critical"
+            };
+            let found = if ext.critical {
+                "critical"
+            } else {
+                "non-critical"
+            };
+            return LintResult::warn(format!(
+                "the {} extension is marked {found}; RFC 5280 §{} says a conforming \
+                 CA SHOULD mark it {preferred}{}",
+                pref.name, pref.section, pref.condition
+            ));
+        }
+
+        LintResult::Pass
+    }
+}
+
+// ---------------------------------------------------------------------------
 // rfc5280.cert.no_rev_avail.encoding and .exclusive
 // ---------------------------------------------------------------------------
 
@@ -4583,6 +4870,277 @@ mod tests {
                 LintResult::Pass
             );
         }
+    }
+
+    // --- rfc5280.cert.extensions.criticality_preference ----------------
+
+    /// The table is RFC 5280 §4.2's six criticality SHOULDs, pinned by
+    /// OID, section and preferred marking. Pinned rather than counted,
+    /// because "six" is also what a table with a duplicated row and a
+    /// missing one adds up to.
+    ///
+    /// Oracle: RFC 5280 §4.2, each sentence read from the RFC:
+    /// §4.2.1.3 "SHOULD mark this extension as critical";
+    /// §4.2.1.5 "SHOULD mark this extension as critical";
+    /// §4.2.1.6 "SHOULD mark the subjectAltName extension as
+    /// non-critical" (non-empty subject);
+    /// §4.2.1.7 "SHOULD mark this extension as non-critical";
+    /// §4.2.1.12 "SHOULD NOT mark this extension as critical if the
+    /// anyExtendedKeyUsage KeyPurposeId is present";
+    /// §4.2.1.13 "The extension SHOULD be non-critical".
+    #[test]
+    fn the_preference_table_is_rfc5280_4_2s_six_criticality_shoulds() {
+        let listed: Vec<(&str, String, bool)> = CRITICALITY_PREFERENCES
+            .iter()
+            .map(|p| (p.section, p.oid.to_string(), p.prefer_critical))
+            .collect();
+        let listed: Vec<(&str, &str, bool)> = listed
+            .iter()
+            .map(|(s, o, c)| (*s, o.as_str(), *c))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("4.2.1.3", "2.5.29.15", true),
+                ("4.2.1.5", "2.5.29.33", true),
+                ("4.2.1.6", "2.5.29.17", false),
+                ("4.2.1.7", "2.5.29.18", false),
+                ("4.2.1.12", "2.5.29.37", false),
+                ("4.2.1.13", "2.5.29.31", false),
+            ]
+        );
+    }
+
+    /// The two criticality tables are disjoint. A rule in both would be
+    /// reported twice at two severities, which is the exact confusion
+    /// splitting them was meant to prevent.
+    ///
+    /// §4.2.1.6 is the section that states both a MUST and a SHOULD
+    /// about `subjectAltName`'s criticality, and it is still not an
+    /// overlap: the MUST half is not in either table. It belongs to
+    /// `rfc5280.cert.san.required_when_subject_empty`, which owns
+    /// §4.2.1.6's empty-subject rule whole — present *and* critical.
+    /// Asserted here too, because "not in this table" is only reassuring
+    /// if the rule is somewhere.
+    #[test]
+    fn the_two_criticality_tables_are_disjoint() {
+        for pref in CRITICALITY_PREFERENCES {
+            assert!(
+                !CRITICALITY_RULES.iter().any(|r| r.oid == pref.oid),
+                "{} is in both tables; one rule cannot be both a MUST and a SHOULD",
+                pref.name
+            );
+        }
+
+        // And §4.2.1.6's MUST half is implemented, by the lint that owns
+        // the whole empty-subject rule.
+        let empty_non_critical = empty_subject_cert(|exts| {
+            exts.retain(|e| e.extn_id != OID_SUBJECT_ALT_NAME);
+            exts.push(Extension {
+                extn_id: OID_SUBJECT_ALT_NAME,
+                critical: false,
+                extn_value: der::asn1::OctetString::new([0x30, 0x00]).expect("wrap"),
+            });
+        });
+        assert!(
+            matches!(
+                Rfc5280SanRequiredWhenSubjectEmptyLint.check_cert(
+                    &empty_non_critical,
+                    SubjectKind::Leaf,
+                    0
+                ),
+                LintResult::Error(_)
+            ),
+            "§4.2.1.6's criticality MUST has to be reported by someone"
+        );
+    }
+
+    /// Each unconditional preference, in both directions: marked as §4.2
+    /// prefers → `Pass`, marked against it → `Warn`.
+    #[test]
+    fn each_unconditional_preference_is_reported_only_when_deviated_from() {
+        for (oid, name, prefer_critical) in [
+            (OID_KEY_USAGE, "keyUsage", true),
+            (OID_POLICY_MAPPINGS, "policyMappings", true),
+            (OID_ISSUER_ALT_NAME, "issuerAltName", false),
+            (OID_CRL_DISTRIBUTION_POINTS, "cRLDistributionPoints", false),
+        ] {
+            let base = load_cert("leaf-p256-365d-san-eku.der");
+
+            let conforming = with_ext(&base, oid, prefer_critical, &[0x30, 0x00]);
+            assert_eq!(
+                Rfc5280ExtensionCriticalityPreferenceLint.check_cert(
+                    &conforming,
+                    SubjectKind::Leaf,
+                    0
+                ),
+                LintResult::Pass,
+                "{name} marked as §4.2 prefers"
+            );
+
+            let deviating = with_ext(&base, oid, !prefer_critical, &[0x30, 0x00]);
+            let result = Rfc5280ExtensionCriticalityPreferenceLint.check_cert(
+                &deviating,
+                SubjectKind::Leaf,
+                0,
+            );
+            let LintResult::Warn(detail) = result else {
+                panic!("{name} marked against §4.2's preference must warn, got {result:?}");
+            };
+            assert!(detail.contains(name), "{name}: got {detail}");
+        }
+    }
+
+    /// RFC 5280 §4.2.1.6: the preference applies only when the subject
+    /// distinguished name is non-empty. With an empty subject the same
+    /// section states the opposite as a MUST, which is the other lint's.
+    ///
+    /// Both halves asserted, because getting the condition backwards
+    /// would report a certificate that is obeying a MUST.
+    #[test]
+    fn the_san_preference_applies_only_to_a_non_empty_subject() {
+        // Non-empty subject, critical SAN: against the preference.
+        let non_empty = load_cert("leaf-p256-365d-san-eku.der");
+        assert!(!non_empty.tbs_certificate().subject().is_empty());
+        let critical_san = with_ext(&non_empty, OID_SUBJECT_ALT_NAME, true, &[0x30, 0x00]);
+        assert!(matches!(
+            Rfc5280ExtensionCriticalityPreferenceLint.check_cert(
+                &critical_san,
+                SubjectKind::Leaf,
+                0
+            ),
+            LintResult::Warn(_)
+        ));
+
+        // Empty subject, critical SAN: §4.2.1.6 REQUIRES critical here,
+        // so this lint must be silent and the MUST lint must pass it.
+        let empty = empty_subject_cert(|exts| {
+            exts.retain(|e| e.extn_id != OID_SUBJECT_ALT_NAME);
+            exts.push(Extension {
+                extn_id: OID_SUBJECT_ALT_NAME,
+                critical: true,
+                extn_value: der::asn1::OctetString::new([0x30, 0x00]).expect("wrap"),
+            });
+        });
+        assert!(empty.tbs_certificate().subject().is_empty());
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.check_cert(&empty, SubjectKind::Leaf, 0),
+            LintResult::Pass,
+            "with an empty subject a critical SAN obeys §4.2.1.6's MUST; warning \
+             about it would contradict the other lint"
+        );
+        assert_eq!(
+            Rfc5280SanRequiredWhenSubjectEmptyLint.check_cert(&empty, SubjectKind::Leaf, 0),
+            LintResult::Pass,
+            "and the lint that owns §4.2.1.6's empty-subject rule agrees"
+        );
+    }
+
+    /// RFC 5280 §4.2.1.12: the preference applies only when
+    /// `anyExtendedKeyUsage` is asserted. A critical EKU without it is
+    /// explicitly permitted — "This extension MAY, at the option of the
+    /// certificate issuer, be either critical or non-critical."
+    #[test]
+    fn the_eku_preference_applies_only_when_any_extended_key_usage_is_asserted() {
+        use x509_cert::ext::pkix::ExtendedKeyUsage;
+
+        let base = load_cert("leaf-p256-365d-san-eku.der");
+        let eku = |oids: &[&str]| {
+            ExtendedKeyUsage(
+                oids.iter()
+                    .map(|o| ObjectIdentifier::new_unwrap(o))
+                    .collect(),
+            )
+            .to_der()
+            .expect("encode ExtendedKeyUsage")
+        };
+
+        // Critical EKU, no anyExtendedKeyUsage: §4.2.1.12 permits either
+        // marking, so nothing to report.
+        let serverauth_only = with_ext(
+            &base,
+            OID_EXTENDED_KEY_USAGE,
+            true,
+            &eku(&["1.3.6.1.5.5.7.3.1"]),
+        );
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.check_cert(
+                &serverauth_only,
+                SubjectKind::Leaf,
+                0
+            ),
+            LintResult::Pass,
+            "§4.2.1.12 leaves criticality to the issuer unless anyExtendedKeyUsage \
+             is present"
+        );
+
+        // Critical EKU asserting anyExtendedKeyUsage: against the
+        // preference.
+        let with_any = with_ext(
+            &base,
+            OID_EXTENDED_KEY_USAGE,
+            true,
+            &eku(&["1.3.6.1.5.5.7.3.1", "2.5.29.37.0"]),
+        );
+        let result =
+            Rfc5280ExtensionCriticalityPreferenceLint.check_cert(&with_any, SubjectKind::Leaf, 0);
+        let LintResult::Warn(detail) = result else {
+            panic!("got {result:?}");
+        };
+        assert!(detail.contains("anyExtendedKeyUsage"), "got {detail}");
+
+        // Non-critical and asserting it: conforming.
+        let non_critical_any =
+            with_ext(&base, OID_EXTENDED_KEY_USAGE, false, &eku(&["2.5.29.37.0"]));
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.check_cert(
+                &non_critical_any,
+                SubjectKind::Leaf,
+                0
+            ),
+            LintResult::Pass
+        );
+    }
+
+    /// An `extendedKeyUsage` that does not decode leaves the condition
+    /// unestablished, so this lint says nothing and
+    /// `rfc5280.cert.extensions.syntax` reports the decode (PKIX-64rb).
+    /// Fail-quiet is right for a SHOULD whose condition cannot be read.
+    #[test]
+    fn an_undecodable_eku_is_not_this_lints_finding() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_EXTENDED_KEY_USAGE,
+            true,
+            &[0xff, 0xfe],
+        );
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+        assert!(matches!(
+            Rfc5280ExtensionSyntaxLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Error(_)
+        ));
+    }
+
+    #[test]
+    fn criticality_preference_metadata_is_a_warn_lint() {
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.id(),
+            "rfc5280.cert.extensions.criticality_preference"
+        );
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.severity(),
+            Severity::Warn
+        );
+        assert_eq!(
+            Rfc5280ExtensionCriticalityPreferenceLint.citation(),
+            "RFC 5280 §4.2"
+        );
+        // The MUST lint stays an Error. Both ids are published config
+        // keys and the severities are what distinguish them.
+        assert_eq!(Rfc5280ExtensionCriticalityLint.severity(), Severity::Error);
     }
 
     // --- RFC 9925 unsigned certificates --------------------------------

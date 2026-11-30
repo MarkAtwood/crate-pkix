@@ -44,10 +44,10 @@ use pkix_lint::{
     rfc5280::{
         Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
         Rfc5280EkuServerAuthLint, Rfc5280ExplicitTextEncodingLint, Rfc5280ExtensionCriticalityLint,
-        Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint,
-        Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
-        Rfc5280NameConstraintsNonEmptyLint, Rfc5280NoRevAvailEncodingLint,
-        Rfc5280NoRevAvailExclusiveLint, Rfc5280SanDnsNameSyntaxLint,
+        Rfc5280ExtensionCriticalityPreferenceLint, Rfc5280ExtensionSyntaxLint,
+        Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
+        Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
+        Rfc5280NoRevAvailEncodingLint, Rfc5280NoRevAvailExclusiveLint, Rfc5280SanDnsNameSyntaxLint,
         Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
         Rfc5280SkiRequiredLint,
     },
@@ -95,6 +95,7 @@ impl PkixLintRfc5280Oracle {
             // silent pass.
             Box::new(Rfc5280ExtensionSyntaxLint),
             Box::new(Rfc5280ExtensionCriticalityLint),
+            Box::new(Rfc5280ExtensionCriticalityPreferenceLint),
             Box::new(Rfc5280ExplicitTextEncodingLint),
             Box::new(Rfc5280NoRevAvailEncodingLint),
             Box::new(Rfc5280NoRevAvailExclusiveLint),
@@ -173,6 +174,7 @@ mod tests {
                 "rfc5280.cert.bc.leaf_not_ca",
                 "rfc5280.cert.eku.server_auth",
                 "rfc5280.cert.extensions.criticality",
+                "rfc5280.cert.extensions.criticality_preference",
                 // rfc5280.crl.extensions.criticality and
                 // rfc5280.crl.signature.algorithm_match are deliberately
                 // not here. This oracle lints the certificates of a chain, and
