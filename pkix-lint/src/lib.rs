@@ -939,6 +939,44 @@ pub trait Lint: LintClone + Send + Sync {
     ///
     /// Format: `<regime>.<section>.<noun>` e.g. `"cabf.br.tls.validity.max"`.
     /// This string is part of the public API — never change it once published.
+    ///
+    /// # Why `&'static str`, and how a runtime-derived rule set supplies one
+    ///
+    /// The `'static` bound is what lets [`Finding::lint_id`] be a
+    /// `Cow::Borrowed` — no allocation per finding, on a path that at
+    /// batch scale produces findings in the millions. Relaxing it to
+    /// `&str` would make every `Finding` own a copy of its id, which
+    /// costs an allocation per finding to serve a caller who does not
+    /// have a literal.
+    ///
+    /// It does not stop an adapter whose rules arrive at runtime, such
+    /// as a bundle derived from another linter's rule list. The pattern
+    /// is to leak the ids once, when the adapter builds its lint set:
+    ///
+    /// ```ignore
+    /// // `rules` came from the upstream tool at startup.
+    /// let lints: Vec<Box<dyn Lint>> = rules
+    ///     .into_iter()
+    ///     .map(|r| {
+    ///         let id: &'static str = Box::leak(r.id.into_boxed_str());
+    ///         Box::new(AdaptedLint { id, /* ... */ }) as Box<dyn Lint>
+    ///     })
+    ///     .collect();
+    /// ```
+    ///
+    /// That is not a workaround for the bound; it is the bound being
+    /// true. A lint's id must not change while the lint exists, and the
+    /// lint lives in a [`LintRunner`] that lives as long as the process
+    /// configuration it implements — so the id is `'static` in fact
+    /// whether or not the type system is told. The leak is bounded by
+    /// the rule set, happens once, and is never repeated per
+    /// certificate or per finding.
+    ///
+    /// What this does rule out is a lint whose id varies across calls,
+    /// which [`LintRunner::new`] would reject anyway: it panics on
+    /// duplicate ids, and a changing id makes the deviation store, the
+    /// OSCAL Catalog and every audit trail that cites an id
+    /// meaningless.
     fn id(&self) -> &'static str;
 
     /// Human-readable citation: spec name, version, and section.
