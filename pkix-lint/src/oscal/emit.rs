@@ -306,7 +306,7 @@ impl EvidenceKey {
         match self.cert_index {
             Some(i) => {
                 buf.push(1);
-                buf.extend_from_slice(&i.to_le_bytes());
+                buf.extend_from_slice(&seed_index(i));
             }
             None => buf.push(0),
         }
@@ -890,17 +890,58 @@ pub(super) fn uuid_v8(namespace: &str, seed: &[u8]) -> String {
     )
 }
 
+/// One index or count, as exactly eight little-endian bytes.
+///
+/// `usize::to_le_bytes` would be four bytes on a 32-bit host and eight
+/// on a 64-bit one, so the same report produced different UUIDs
+/// depending on where it ran -- which defeats the whole point of
+/// deriving them deterministically. Widening to `u64` fixes the width
+/// on every target. `usize` is at most 64 bits on every platform this
+/// workspace supports, so the cast cannot lose a value.
+fn seed_index(n: usize) -> [u8; 8] {
+    (n as u64).to_le_bytes()
+}
+
+/// Append a length-prefixed field.
+///
+/// Concatenating variable-length fields without a separator makes
+/// distinct inputs produce identical seeds: `("ab", "c")` and
+/// `("a", "bc")` are the same bytes, so two different findings would
+/// derive the same UUID. A zero byte is not a usable separator here
+/// because the fields it separates -- a finding's detail string, an
+/// issuer DN -- may contain one.
+///
+/// The length goes first and is itself fixed-width, so the seed is
+/// unambiguously parseable in principle, which is the property that
+/// makes collisions impossible rather than merely unlikely.
+fn seed_field(buf: &mut Vec<u8>, bytes: &[u8]) {
+    buf.extend_from_slice(&seed_index(bytes.len()));
+    buf.extend_from_slice(bytes);
+}
+
+/// Append an optional field: a presence byte, then the value if any.
+///
+/// Without the marker, "absent" and "present but empty" are the same
+/// bytes, and so are "detail X with no cert index" and "detail X
+/// followed by bytes that happen to equal an index".
+fn seed_optional(buf: &mut Vec<u8>, value: Option<&[u8]>) {
+    match value {
+        Some(bytes) => {
+            buf.push(1);
+            seed_field(buf, bytes);
+        }
+        None => buf.push(0),
+    }
+}
+
 /// Seed bytes for the top-level report UUID. Includes the profile, rule
 /// bundle, chain length, and time so two distinct reports do not collide.
 fn report_seed(r: &EvaluationReport) -> Vec<u8> {
     let mut buf = Vec::with_capacity(128);
-    buf.extend_from_slice(r.profile_id.as_bytes());
-    buf.push(0);
-    buf.extend_from_slice(r.profile_version.as_bytes());
-    buf.push(0);
-    buf.extend_from_slice(r.rule_bundle_version.as_bytes());
-    buf.push(0);
-    buf.extend_from_slice(&r.chain_length.to_le_bytes());
+    seed_field(&mut buf, r.profile_id.as_bytes());
+    seed_field(&mut buf, r.profile_version.as_bytes());
+    seed_field(&mut buf, r.rule_bundle_version.as_bytes());
+    buf.extend_from_slice(&seed_index(r.chain_length));
     buf.extend_from_slice(&r.evaluated_at_unix.to_le_bytes());
     buf
 }
@@ -914,19 +955,15 @@ fn report_seed(r: &EvaluationReport) -> Vec<u8> {
 fn finding_seed(report_seed: &[u8], i: usize, f: &Finding) -> Vec<u8> {
     let mut buf = Vec::with_capacity(report_seed.len() + 64);
     buf.extend_from_slice(report_seed);
-    buf.extend_from_slice(&i.to_le_bytes());
-    buf.extend_from_slice(f.lint_id.as_bytes());
-    buf.push(0);
-    buf.push(lint_result_severity_label(&f.result).as_bytes()[0]);
-    if let Some(d) = result_detail(&f.result) {
-        buf.extend_from_slice(d.as_bytes());
-    }
-    if let Some(idx) = f.cert_index {
-        buf.extend_from_slice(&idx.to_le_bytes());
-    }
-    if let Some(h) = f.cert_sha256.as_ref() {
-        buf.extend_from_slice(h);
-    }
+    buf.extend_from_slice(&seed_index(i));
+    seed_field(&mut buf, f.lint_id.as_bytes());
+    seed_field(&mut buf, lint_result_severity_label(&f.result).as_bytes());
+    seed_optional(&mut buf, result_detail(&f.result).map(str::as_bytes));
+    seed_optional(
+        &mut buf,
+        f.cert_index.map(seed_index).as_ref().map(|b| &b[..]),
+    );
+    seed_optional(&mut buf, f.cert_sha256.as_ref().map(|h| &h[..]));
     buf
 }
 
@@ -935,12 +972,10 @@ fn finding_seed(report_seed: &[u8], i: usize, f: &Finding) -> Vec<u8> {
 fn risk_seed(report_seed: &[u8], i: usize, df: &DeviatedFinding) -> Vec<u8> {
     let mut buf = Vec::with_capacity(report_seed.len() + 64);
     buf.extend_from_slice(report_seed);
-    buf.extend_from_slice(&i.to_le_bytes());
-    buf.extend_from_slice(df.lint_id.as_bytes());
-    buf.push(0);
-    buf.extend_from_slice(df.deviation_id.as_bytes());
-    buf.push(0);
-    buf.extend_from_slice(deviation_action_label(&df.action).as_bytes());
+    buf.extend_from_slice(&seed_index(i));
+    seed_field(&mut buf, df.lint_id.as_bytes());
+    seed_field(&mut buf, df.deviation_id.as_bytes());
+    seed_field(&mut buf, deviation_action_label(&df.action).as_bytes());
     buf
 }
 
@@ -949,7 +984,7 @@ fn risk_seed(report_seed: &[u8], i: usize, df: &DeviatedFinding) -> Vec<u8> {
 fn subject_seed(report_seed: &[u8], cert_index: usize) -> Vec<u8> {
     let mut buf = Vec::with_capacity(report_seed.len() + 8);
     buf.extend_from_slice(report_seed);
-    buf.extend_from_slice(&cert_index.to_le_bytes());
+    buf.extend_from_slice(&seed_index(cert_index));
     buf
 }
 
@@ -1089,6 +1124,94 @@ mod tests {
         r.findings
             .push(warn_finding_with_hash("test.lint.warn", hash));
         r
+    }
+
+    // --- UUID seed construction ----------------------------------------
+
+    /// Indices and counts contribute a fixed eight bytes.
+    ///
+    /// `usize::to_le_bytes` is four bytes on a 32-bit host and eight on a
+    /// 64-bit one, so the same report derived different UUIDs depending
+    /// on where it ran — which defeats deriving them deterministically
+    /// at all. This test cannot run on two architectures at once, so it
+    /// pins the width directly: that is the property the portability
+    /// depends on.
+    ///
+    /// Oracle: eight bytes is `u64`'s width, by definition.
+    #[test]
+    fn seed_indices_are_eight_bytes_on_every_host() {
+        assert_eq!(seed_index(0).len(), 8);
+        assert_eq!(seed_index(usize::MAX).len(), 8);
+        assert_eq!(seed_index(1), 1u64.to_le_bytes());
+    }
+
+    /// Two different field splits must not produce the same seed.
+    ///
+    /// Plain concatenation makes `("ab", "c")` and `("a", "bc")`
+    /// identical, so two distinct findings would derive one UUID. A zero
+    /// separator does not fix it either, because a finding's detail
+    /// string may contain a zero byte. Length prefixes do.
+    #[test]
+    fn seed_fields_cannot_be_confused_by_regrouping() {
+        let mut a = Vec::new();
+        seed_field(&mut a, b"ab");
+        seed_field(&mut a, b"c");
+
+        let mut b = Vec::new();
+        seed_field(&mut b, b"a");
+        seed_field(&mut b, b"bc");
+
+        assert_ne!(a, b, "('ab','c') and ('a','bc') must seed differently");
+
+        // And a field containing the byte a naive separator would use.
+        let mut c = Vec::new();
+        seed_field(&mut c, b"a\0b");
+        let mut d = Vec::new();
+        seed_field(&mut d, b"a");
+        seed_field(&mut d, b"b");
+        assert_ne!(c, d, "a zero byte inside a field is not a separator");
+    }
+
+    /// Absent and present-but-empty must differ, and so must
+    /// "value then nothing" and "nothing then value".
+    #[test]
+    fn seed_optional_distinguishes_absent_from_empty() {
+        let mut absent = Vec::new();
+        seed_optional(&mut absent, None);
+        let mut empty = Vec::new();
+        seed_optional(&mut empty, Some(b""));
+        assert_ne!(absent, empty);
+
+        let mut first = Vec::new();
+        seed_optional(&mut first, Some(b"x"));
+        seed_optional(&mut first, None);
+        let mut second = Vec::new();
+        seed_optional(&mut second, None);
+        seed_optional(&mut second, Some(b"x"));
+        assert_ne!(first, second);
+    }
+
+    /// The case the finding seed was actually ambiguous about: a detail
+    /// string versus an optional cert index that followed it with no
+    /// marker between them.
+    #[test]
+    fn finding_seeds_distinguish_a_detail_from_a_following_cert_index() {
+        let report = b"report";
+        let base = pass_finding("test.lint", None);
+
+        let mut with_index = base.clone();
+        with_index.cert_index = Some(1);
+        with_index.result = LintResult::error("detail");
+
+        let mut without_index = base;
+        without_index.cert_index = None;
+        without_index.result = LintResult::error("detail");
+
+        assert_ne!(
+            finding_seed(report, 0, &with_index),
+            finding_seed(report, 0, &without_index),
+            "the presence of a cert index must change the seed"
+        );
     }
 
     // -------------------------------------------------------------------

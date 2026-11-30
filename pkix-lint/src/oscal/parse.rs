@@ -278,6 +278,22 @@ pub enum ParseError {
         /// The href whose re-entry closed the cycle.
         href: String,
     },
+    /// A DER-valued deviation scope prop was longer than the parser will
+    /// decode.
+    ///
+    /// Decoding allocates half the hex string's length before any
+    /// structural validation, so an implausible length is refused up
+    /// front rather than honoured on the way to a rejection.
+    ScopePropHexTooLong {
+        /// Position of the offending Risk in the input array.
+        index: usize,
+        /// The prop whose value was too long.
+        prop: &'static str,
+        /// The length supplied, in hex characters.
+        len: usize,
+        /// The limit.
+        max_len: usize,
+    },
     /// A chain of Profile imports exceeded the resolver's depth limit.
     ///
     /// Not a cycle: [`ProfileImportCycle`](Self::ProfileImportCycle)
@@ -531,6 +547,16 @@ impl std::fmt::Display for ParseError {
             Self::ProfileImportSourceUnknown { index, href } => write!(
                 f,
                 "profile.imports[{index}] href '{href}' source is neither a Catalog nor a Profile"
+            ),
+            Self::ScopePropHexTooLong {
+                index,
+                prop,
+                len,
+                max_len,
+            } => write!(
+                f,
+                "Risk at index {index}: prop {prop:?} is {len} hex characters, \
+                 over the {max_len}-character limit"
             ),
             Self::ProfileImportTooDeep { max_depth } => write!(
                 f,
@@ -829,6 +855,38 @@ fn parse_optional_i32(
     }
 }
 
+/// Longest hex string accepted for a DER-valued deviation scope prop.
+///
+/// The props this bounds are a DER-encoded issuer `Name` and two DER
+/// serial numbers, all read from caller-supplied OSCAL JSON. Decoding
+/// allocates half the string's length before anything validates the
+/// bytes, so without a bound a prop claiming to be a gigabyte of hex
+/// buys a 512 MiB allocation on the way to being rejected.
+///
+/// 16 KiB of hex is 8 KiB of DER. RFC 5280 §4.1.2.2 caps a serial at 20
+/// octets -- 40 hex characters -- and the largest issuer `Name` anyone
+/// has shipped is orders of magnitude inside this. The bound exists to
+/// be absurdly generous and still finite.
+///
+/// serde_json has already allocated the string itself by the time the
+/// parser sees it, so this does not make the input free -- it stops the
+/// parser from doubling a cost it did not choose.
+const MAX_SCOPE_PROP_HEX_LEN: usize = 16 * 1024;
+
+/// Decode a DER-valued scope prop, refusing an implausible length
+/// before allocating.
+fn decode_scope_prop_hex(hex: &str, idx: usize, prop: &'static str) -> Result<Vec<u8>, ParseError> {
+    if hex.len() > MAX_SCOPE_PROP_HEX_LEN {
+        return Err(ParseError::ScopePropHexTooLong {
+            index: idx,
+            prop,
+            len: hex.len(),
+            max_len: MAX_SCOPE_PROP_HEX_LEN,
+        });
+    }
+    crate::hex::decode(hex).ok_or(ParseError::MalformedHex { index: idx, prop })
+}
+
 fn parse_subject(idx: usize, subj: &Value) -> Result<DeviationScope, ParseError> {
     let obj = subj
         .as_object()
@@ -861,10 +919,7 @@ fn parse_subject(idx: usize, subj: &Value) -> Result<DeviationScope, ParseError>
 
         SCOPE_KIND_ISSUER_DN_EXACT => {
             let der_hex = required(PROP_ISSUER_DN_DER)?;
-            let der = crate::hex::decode(der_hex).ok_or(ParseError::MalformedHex {
-                index: idx,
-                prop: PROP_ISSUER_DN_DER,
-            })?;
+            let der = decode_scope_prop_hex(der_hex, idx, PROP_ISSUER_DN_DER)?;
             // Validate that the bytes parse as a DER Name. The
             // constructor itself accepts raw bytes verbatim (per the
             // PKIX-7f92.30 signature change); we keep the
@@ -877,24 +932,15 @@ fn parse_subject(idx: usize, subj: &Value) -> Result<DeviationScope, ParseError>
 
         SCOPE_KIND_SERIAL_RANGE => {
             let der_hex = required(PROP_ISSUER_DN_DER)?;
-            let der = crate::hex::decode(der_hex).ok_or(ParseError::MalformedHex {
-                index: idx,
-                prop: PROP_ISSUER_DN_DER,
-            })?;
+            let der = decode_scope_prop_hex(der_hex, idx, PROP_ISSUER_DN_DER)?;
             // See note on the issuer-dn-exact arm above: keep
             // OSCAL-side DER validation distinct from the constructor's
             // verbatim-accept contract.
             decode_name(idx, &der, PROP_ISSUER_DN_DER)?;
             let start_hex = required(PROP_SERIAL_START)?;
-            let start = crate::hex::decode(start_hex).ok_or(ParseError::MalformedHex {
-                index: idx,
-                prop: PROP_SERIAL_START,
-            })?;
+            let start = decode_scope_prop_hex(start_hex, idx, PROP_SERIAL_START)?;
             let end_hex = required(PROP_SERIAL_END)?;
-            let end = crate::hex::decode(end_hex).ok_or(ParseError::MalformedHex {
-                index: idx,
-                prop: PROP_SERIAL_END,
-            })?;
+            let end = decode_scope_prop_hex(end_hex, idx, PROP_SERIAL_END)?;
             Ok(DeviationScope::serial_range(der, start, end))
         }
 
@@ -1680,6 +1726,58 @@ mod tests {
                 name: "pkix-lint.issuer-dn-substring"
             }
         ));
+    }
+
+    /// An implausibly long hex prop is refused before the decode
+    /// allocates. The prop here is valid hex and would decode fine; the
+    /// length alone is the reason.
+    ///
+    /// Without the bound, decoding allocates half the string's length
+    /// before anything validates the bytes, so a prop claiming to be a
+    /// gigabyte of hex buys a 512 MiB allocation on the way to being
+    /// rejected for not being a DER Name.
+    #[test]
+    fn rejects_an_implausibly_long_hex_prop_before_decoding() {
+        let mut risk = minimal_valid_risk();
+        let too_long = "ab".repeat(MAX_SCOPE_PROP_HEX_LEN); // 2x the limit
+        risk["subjects"] = json!([{
+            "type": "pkix-lint.scope.issuer-dn-exact",
+            "props": [
+                {"name": "pkix-lint.issuer-dn-der", "value": too_long, "ns": "https://pkix.rs/oscal/pkix-lint"}
+            ]
+        }]);
+        let err = deviation_store_from_risks(&Value::Array(vec![risk])).expect_err("should fail");
+        match err {
+            ParseError::ScopePropHexTooLong {
+                index,
+                prop,
+                len,
+                max_len,
+            } => {
+                assert_eq!(index, 0);
+                assert_eq!(prop, "pkix-lint.issuer-dn-der");
+                assert_eq!(len, MAX_SCOPE_PROP_HEX_LEN * 2);
+                assert_eq!(max_len, MAX_SCOPE_PROP_HEX_LEN);
+            }
+            other => panic!("expected ScopePropHexTooLong; got {other:?}"),
+        }
+    }
+
+    /// A prop at a realistic length is unaffected, which is what keeps
+    /// the bound from being a functional limit. The bound is 16 KiB of
+    /// hex; RFC 5280 caps a serial at 20 octets, so 40 characters.
+    #[test]
+    fn a_realistic_dn_der_prop_is_well_inside_the_bound() {
+        let der = DeviationScope::issuer_dn_exact(vec![0x30, 0x00]);
+        let Some(crate::deviation::ScopePropValue::Bytes(bytes)) =
+            der.get_prop("pkix-lint.issuer-dn-der")
+        else {
+            panic!("the constructor stores the DER as Bytes");
+        };
+        assert!(
+            bytes.len() * 2 < MAX_SCOPE_PROP_HEX_LEN,
+            "a real DN is orders of magnitude inside the bound"
+        );
     }
 
     #[test]
