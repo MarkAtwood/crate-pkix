@@ -1612,7 +1612,7 @@ pub fn code_signing_policy(now_unix: u64) -> ValidationPolicy {
 pub fn check_web_pki_shape(
     cert: &x509_cert::Certificate,
     now_unix: u64,
-) -> Result<(), Vec<pkix_lint::Finding>> {
+) -> Result<Vec<pkix_lint::Finding>, Vec<pkix_lint::Finding>> {
     pkix_lint::check_shape(cert, pkix_lint::SubjectKind::Leaf, now_unix, &WebPkiProfile)
 }
 
@@ -1641,7 +1641,7 @@ pub fn check_web_pki_shape(
 pub fn check_smime_shape(
     cert: &x509_cert::Certificate,
     now_unix: u64,
-) -> Result<(), Vec<pkix_lint::Finding>> {
+) -> Result<Vec<pkix_lint::Finding>, Vec<pkix_lint::Finding>> {
     pkix_lint::check_shape(cert, pkix_lint::SubjectKind::Leaf, now_unix, &SmimeProfile)
 }
 
@@ -1667,7 +1667,7 @@ pub fn check_smime_shape(
 pub fn check_code_signing_shape(
     cert: &x509_cert::Certificate,
     now_unix: u64,
-) -> Result<(), Vec<pkix_lint::Finding>> {
+) -> Result<Vec<pkix_lint::Finding>, Vec<pkix_lint::Finding>> {
     pkix_lint::check_shape(
         cert,
         pkix_lint::SubjectKind::Leaf,

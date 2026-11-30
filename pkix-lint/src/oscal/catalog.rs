@@ -97,11 +97,46 @@ const NS_PARAM: &str = "pkix-lint.oscal.catalog.param";
 /// The Controls in the returned Catalog appear in the same order as the
 /// input slice, preserving the caller's lint ordering.
 #[must_use]
+/// # Panics
+///
+/// If two lints in `lints` share an [`Lint::id`]. One OSCAL Control is
+/// emitted per lint with the lint id as the Control id, and two Controls
+/// sharing an id is invalid OSCAL — so the alternative is emitting a
+/// document that fails validation somewhere else, long after the call
+/// that caused it. [`crate::LintRunner::new`] rejects the same input for
+/// the same reason.
 pub fn catalog_from_lints(
     lints: &[Box<dyn Lint>],
     catalog_id: &str,
     catalog_version: &str,
 ) -> Value {
+    // One Control per lint, keyed by lint id. Two Controls sharing an id
+    // is invalid OSCAL, so a duplicate here produces a document that a
+    // validator rejects -- and it would be produced silently, at the
+    // point furthest from the mistake.
+    //
+    // `LintRunner::new` already panics on the same input for the same
+    // kind of reason, so a caller who obtained these lints through a
+    // runner cannot reach this. A caller building a Catalog from a
+    // static array or a hand-built test fixture can, and used to get
+    // the invalid document instead of an answer. The two functions take
+    // the same slice and now agree about it.
+    {
+        let mut seen: std::collections::HashSet<&str> =
+            std::collections::HashSet::with_capacity(lints.len());
+        for lint in lints {
+            let id = lint.id();
+            assert!(
+                seen.insert(id),
+                "catalog_from_lints called with duplicate lint id {id:?}; two \
+                 OSCAL Controls sharing an id is invalid OSCAL, and emitting it \
+                 would move the error from this call to whichever validator \
+                 reads the document. Deduplicate the lint set -- \
+                 LintRunner::new rejects the same input."
+            );
+        }
+    }
+
     let catalog_seed = catalog_seed(catalog_id, catalog_version);
     let catalog_uuid = uuid_v8(NS_CATALOG, &catalog_seed);
 
@@ -821,6 +856,21 @@ mod tests {
     /// `pkix-lint.catalog-id` says the emitter was given none, while a
     /// present one with an empty value says the catalog is identified by
     /// the empty string.
+    /// Two lints with one id would emit two OSCAL Controls sharing a
+    /// Control id, which is invalid OSCAL. Panicking here puts the
+    /// error at the call that built the set; emitting the document
+    /// moves it to whichever validator eventually reads it.
+    ///
+    /// `LintRunner::new` already rejects the same input, so this closes
+    /// the gap between two functions that take the same slice.
+    #[test]
+    #[should_panic(expected = "duplicate lint id")]
+    fn catalog_from_lints_rejects_duplicate_lint_ids() {
+        let lints = sample_lints();
+        let doubled: Vec<Box<dyn Lint>> = sample_lints().into_iter().chain(lints).collect();
+        let _ = catalog_from_lints(&doubled, "rs.pkix.test", "0.1.0");
+    }
+
     #[test]
     fn catalog_metadata_props_omit_empty_id_and_version() {
         let catalog = catalog_from_lints(&sample_lints(), "", "");

@@ -1886,6 +1886,26 @@ impl LintRunner {
     /// `chain` must be the same slice passed to `pkix_path::validate_path`.
     /// `path` is the [`ValidatedPath`] returned by that call.
     ///
+    /// # Panics
+    ///
+    /// If `chain` is not the slice `path` was validated over, as far as
+    /// that can be established: `chain.len()` must equal
+    /// `path.depth + 1`, and `path.leaf_subject` must name `chain[0]`'s
+    /// subject.
+    ///
+    /// The precondition is a `MUST`, not a preference. Every path-scope
+    /// lint indexes `chain` by position and trusts `path` to describe
+    /// it, so a mismatched pair does not produce an error — it produces
+    /// findings naming the wrong certificates at the wrong indices,
+    /// which look plausible and are wrong. A panic at the call that
+    /// paired them is the only outcome a caller can act on.
+    ///
+    /// Neither check proves full correspondence; only a per-certificate
+    /// digest would, and [`ValidatedPath`] carries none. Together they
+    /// catch a chain of the wrong length — what a refactor separating
+    /// the two into different scopes produces — and a different chain of
+    /// the same length.
+    ///
     /// Evaluation stops early if any lint returns `Fatal`.
     #[must_use]
     pub fn run_path(
@@ -1894,6 +1914,48 @@ impl LintRunner {
         path: &ValidatedPath,
         now_unix: u64,
     ) -> Vec<Finding> {
+        // The precondition is that `chain` is the slice `path` was
+        // validated over. It is not decoration: every path-scope lint
+        // indexes `chain` by position and trusts `path` to describe it,
+        // so a mismatched pair does not fail — it produces findings that
+        // name the wrong certificates, at the wrong indices, and look
+        // entirely plausible. That is the worst failure mode available,
+        // so it is checked rather than documented.
+        //
+        // Two checks, because the cheap one alone is weak. `depth`
+        // counts every certificate but the anchor, so a correct pair
+        // satisfies `chain.len() == depth + 1`; that catches a chain of
+        // the wrong length, which is what a refactor that separates the
+        // two into different scopes produces. `leaf_subject` then
+        // catches a *different* chain of the same length, which length
+        // alone cannot.
+        //
+        // Neither proves full correspondence — only a per-certificate
+        // digest would, and `ValidatedPath` does not carry one. These
+        // two turn the most likely silent-wrong-answer bugs into a
+        // panic at the call that made the mistake.
+        assert_eq!(
+            chain.len(),
+            path.depth + 1,
+            "LintRunner::run_path requires `chain` to be the slice `path` was \
+             validated over: a ValidatedPath of depth {} describes {} \
+             certificates, but `chain` holds {}. Path-scope lints index \
+             `chain` by position, so a mismatched pair yields findings about \
+             the wrong certificates rather than an error.",
+            path.depth,
+            path.depth + 1,
+            chain.len(),
+        );
+        if let Some(leaf) = chain.first() {
+            assert!(
+                pkix_path::names_match(leaf.tbs_certificate().subject(), &path.leaf_subject),
+                "LintRunner::run_path requires `chain` to be the slice `path` was \
+                 validated over: `path.leaf_subject` does not name chain[0]'s \
+                 subject. The two are the same length, so this is a different \
+                 chain rather than a truncated one."
+            );
+        }
+
         let mut findings = Vec::new();
         for lint in &self.lints {
             if lint.scope() != Scope::Path {
@@ -2027,18 +2089,33 @@ pub trait LintProfile: Profile {
 ///
 /// # Contract
 ///
-/// * Returns `Ok(())` when no [`LintResult::Error`] or [`LintResult::Fatal`]
-///   findings are produced.
-/// * Returns `Err(findings)` with the **complete** `Vec<Finding>` from
-///   [`LintRunner::run_cert`] otherwise. The returned list may include
-///   [`LintResult::Warn`], [`LintResult::Pass`], and
-///   [`LintResult::NotApplicable`] findings alongside the failing ones —
-///   callers can filter as they need.
+/// * Returns `Ok(findings)` when no [`LintResult::Error`] or
+///   [`LintResult::Fatal`] finding is produced.
+/// * Returns `Err(findings)` otherwise.
 ///
-/// Findings on `Warn`-only certs are silently discarded by `check_shape`
-/// (the `Ok` variant carries no findings). Callers that need access to
-/// `Warn`-level findings even on pass should call [`LintRunner::run_cert`]
-/// directly via `profile.lint_runner()`.
+/// **Both arms carry the complete `Vec<Finding>`** from
+/// [`LintRunner::run_cert`], including [`LintResult::Warn`],
+/// [`LintResult::Pass`] and [`LintResult::NotApplicable`] entries. The
+/// `Result` answers one question — did anything fail — and the evidence
+/// is the same either way.
+///
+/// This used to return `Ok(())`, throwing the findings away on the
+/// passing path. Three things were wrong with that. A caller wanting to
+/// log `Warn` findings for compliance had to call `run_cert` as well,
+/// evaluating every lint twice. A caller could not tell "47 lints ran
+/// and 47 passed" from "47 ran and 47 were `NotApplicable` because this
+/// is not a TLS leaf" — both were `Ok(())`. And the documented
+/// workaround was to bypass this function entirely, which is a sign the
+/// function was not earning its place.
+///
+/// So the caller filters, which they were going to do anyway:
+///
+/// ```ignore
+/// let findings = check_shape(cert, kind, now, profile)?;
+/// for w in findings.iter().filter(|f| matches!(f.result, LintResult::Warn(_))) {
+///     log::warn!("{}: {}", w.lint_id, w.citation);
+/// }
+/// ```
 ///
 /// # Parameters
 ///
@@ -2063,7 +2140,7 @@ pub fn check_shape(
     kind: SubjectKind,
     now_unix: u64,
     profile: &dyn LintProfile,
-) -> Result<(), Vec<Finding>> {
+) -> Result<Vec<Finding>, Vec<Finding>> {
     let runner = profile.lint_runner();
     let findings = runner.run_cert(cert, kind, 0, now_unix);
     let failed = findings
@@ -2072,7 +2149,7 @@ pub fn check_shape(
     if failed {
         Err(findings)
     } else {
-        Ok(())
+        Ok(findings)
     }
 }
 
@@ -2757,6 +2834,45 @@ mod tests {
         )
         .expect("fixture cert must validate");
         (vec![cert], path)
+    }
+
+    /// A `ValidatedPath` paired with a chain of the wrong length is a
+    /// caller bug of the loud kind: path-scope lints index `chain` by
+    /// position, so the quiet outcome is findings about the wrong
+    /// certificates at the wrong indices.
+    #[test]
+    #[should_panic(expected = "requires `chain` to be the slice `path` was validated over")]
+    fn runner_run_path_panics_on_a_chain_of_the_wrong_length() {
+        let (chain, path) = validated_path_for_self_signed();
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass)]);
+        // The path describes one certificate; hand it two.
+        let doubled = vec![chain[0].clone(), chain[0].clone()];
+        let _ = runner.run_path(&doubled, &path, 0);
+    }
+
+    /// A different chain of the same length, which the length check
+    /// alone cannot catch. This is what comparing `leaf_subject` buys.
+    #[test]
+    #[should_panic(expected = "does not name chain[0]'s")]
+    fn runner_run_path_panics_on_a_different_chain_of_the_same_length() {
+        let (chain, path) = validated_path_for_self_signed();
+        let other = crate::raw_cert::edit_cert(&chain[0], |c| {
+            c.tbs_certificate.subject = x509_cert::name::Name::default();
+        });
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass)]);
+        let _ = runner.run_path(&[other], &path, 0);
+    }
+
+    /// The matching pair is accepted. Without this the two panics above
+    /// would be satisfied by a `run_path` that rejected everything.
+    #[test]
+    fn runner_run_path_accepts_the_matching_pair() {
+        let (chain, path) = validated_path_for_self_signed();
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass)]);
+        let findings = runner.run_path(&chain, &path, 0);
+        // AlwaysPass is a cert-scope lint, so no path findings — the
+        // point is that the call returns at all.
+        assert!(findings.is_empty());
     }
 
     /// A `Scope::Crl` lint for the runner tests, so the dispatch is
@@ -3520,6 +3636,56 @@ mod tests {
 
     fn build_pass_plus_error_runner() -> LintRunner {
         LintRunner::new(vec![Box::new(AlwaysPass), Box::new(AlwaysError)])
+    }
+
+    /// The `Ok` arm carries the findings, which is the whole point of
+    /// the contract change: a caller wanting `Warn` findings on a
+    /// passing certificate no longer has to run every lint a second
+    /// time through `run_cert`.
+    #[test]
+    fn check_shape_ok_carries_the_findings() {
+        fn pass_and_warn() -> LintRunner {
+            LintRunner::new(vec![Box::new(AlwaysPass), Box::new(AlwaysWarn)])
+        }
+
+        let cert = load_fixture_cert();
+        let profile = TestLintProfile::new(
+            vec![Box::new(AlwaysPass), Box::new(AlwaysWarn)],
+            pass_and_warn,
+        );
+        let findings = check_shape(&cert, SubjectKind::Leaf, 0, &profile)
+            .expect("a Warn-only certificate passes the shape check");
+        assert_eq!(
+            findings.len(),
+            2,
+            "the Ok arm must carry every finding, not only the failures"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| matches!(f.result, LintResult::Warn(_))),
+            "including the Warn one, which the old Ok(()) threw away"
+        );
+    }
+
+    /// And the `Err` arm still carries all of them, unchanged.
+    #[test]
+    fn check_shape_err_still_carries_every_finding() {
+        fn pass_and_error() -> LintRunner {
+            LintRunner::new(vec![Box::new(AlwaysPass), Box::new(AlwaysError)])
+        }
+
+        let cert = load_fixture_cert();
+        let profile = TestLintProfile::new(
+            vec![Box::new(AlwaysPass), Box::new(AlwaysError)],
+            pass_and_error,
+        );
+        let findings = check_shape(&cert, SubjectKind::Leaf, 0, &profile)
+            .expect_err("an Error finding fails the shape check");
+        assert_eq!(findings.len(), 2);
+        assert!(findings
+            .iter()
+            .any(|f| matches!(f.result, LintResult::Pass)));
     }
 
     #[test]

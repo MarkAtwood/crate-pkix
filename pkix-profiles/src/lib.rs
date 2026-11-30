@@ -783,13 +783,14 @@ pub fn basic_ocsp_responder_policy(now_unix: u64) -> ValidationPolicy {
 ///
 /// # Errors
 ///
-/// Returns `Err(Vec<Finding>)` containing the full lint runner output if
-/// any cert-scope lint records an `Error` or `Fatal` finding. The error
-/// vector may also include `Warn`, `Pass`, or `NotApplicable` findings.
+/// Both arms carry the complete lint runner output — `Err` when any
+/// cert-scope lint records an `Error` or `Fatal` finding, `Ok`
+/// otherwise — including `Warn`, `Pass` and `NotApplicable` entries. See
+/// [`pkix_lint::check_shape`] for why the passing arm carries them too.
 pub fn check_basic_tls_shape(
     cert: &x509_cert::Certificate,
     now_unix: u64,
-) -> Result<(), Vec<pkix_lint::Finding>> {
+) -> Result<Vec<pkix_lint::Finding>, Vec<pkix_lint::Finding>> {
     pkix_lint::check_shape(
         cert,
         pkix_lint::SubjectKind::Leaf,
@@ -827,12 +828,13 @@ pub fn check_basic_tls_shape(
 ///
 /// # Errors
 ///
-/// Returns `Err(Vec<Finding>)` containing the full lint runner output if
-/// any cert-scope lint records an `Error` or `Fatal` finding.
+/// Both arms carry the complete lint runner output — `Err` when any
+/// cert-scope lint records an `Error` or `Fatal` finding, `Ok`
+/// otherwise. See [`pkix_lint::check_shape`].
 pub fn check_basic_smime_shape(
     cert: &x509_cert::Certificate,
     now_unix: u64,
-) -> Result<(), Vec<pkix_lint::Finding>> {
+) -> Result<Vec<pkix_lint::Finding>, Vec<pkix_lint::Finding>> {
     pkix_lint::check_shape(
         cert,
         pkix_lint::SubjectKind::Leaf,
