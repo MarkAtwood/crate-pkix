@@ -278,6 +278,18 @@ pub enum ParseError {
         /// The href whose re-entry closed the cycle.
         href: String,
     },
+    /// A chain of Profile imports exceeded the resolver's depth limit.
+    ///
+    /// Not a cycle: [`ProfileImportCycle`](Self::ProfileImportCycle)
+    /// catches a chain that revisits an href, and this catches a chain
+    /// of *distinct* Profiles long enough to threaten the stack. An
+    /// OSCAL Profile source is caller-supplied, usually from a file, so
+    /// its import depth is an untrusted length and needs a bound like
+    /// any other.
+    ProfileImportTooDeep {
+        /// The limit that was exceeded.
+        max_depth: usize,
+    },
     /// `profile.imports[].include-controls` was present but not a JSON
     /// array.
     ProfileIncludeControlsNotArray {
@@ -519,6 +531,10 @@ impl std::fmt::Display for ParseError {
             Self::ProfileImportSourceUnknown { index, href } => write!(
                 f,
                 "profile.imports[{index}] href '{href}' source is neither a Catalog nor a Profile"
+            ),
+            Self::ProfileImportTooDeep { max_depth } => write!(
+                f,
+                "OSCAL Profile imports nested deeper than the {max_depth}-level limit"
             ),
             Self::ProfileImportCycle { href } => {
                 write!(f, "profile import cycle detected at href '{href}'")

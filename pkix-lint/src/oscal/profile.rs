@@ -205,14 +205,41 @@ pub fn resolve_profile(
     sources: &HashMap<String, Value>,
 ) -> Result<ResolvedProfile, ParseError> {
     let mut stack: HashSet<String> = HashSet::new();
-    resolve_profile_inner(profile, sources, &mut stack)
+    resolve_profile_inner(profile, sources, &mut stack, 0)
 }
+
+/// How deep a chain of Profile imports [`resolve_profile`] will follow.
+///
+/// OSCAL Profiles import other Profiles, and the resolver recurses once
+/// per level. Cycle detection already rejects a chain that revisits an
+/// href, but a chain of *distinct* Profiles is not a cycle and was
+/// bounded only by the thread's stack: a caller who controls `sources`
+/// could chain enough of them to exhaust it, and stack exhaustion is an
+/// abort rather than an error a caller can handle.
+///
+/// The limit is deliberately well above anything a real composition
+/// needs. OSCAL Profile inheritance is used to layer a site profile over
+/// an organisational one over a published baseline -- single digits.
+/// Sixty-four leaves room for a structure nobody has built yet while
+/// keeping the worst case to a few hundred kilobytes of stack.
+///
+/// This is a profile-composition bound, not a certificate-path bound;
+/// nothing here relates to RFC 5280 path length.
+const MAX_PROFILE_IMPORT_DEPTH: usize = 64;
 
 fn resolve_profile_inner(
     profile: &Value,
     sources: &HashMap<String, Value>,
     stack: &mut HashSet<String>,
+    depth: usize,
 ) -> Result<ResolvedProfile, ParseError> {
+    // Checked on entry rather than before the recursive call, so the
+    // bound holds however many call sites there eventually are.
+    if depth > MAX_PROFILE_IMPORT_DEPTH {
+        return Err(ParseError::ProfileImportTooDeep {
+            max_depth: MAX_PROFILE_IMPORT_DEPTH,
+        });
+    }
     let obj = profile.as_object().ok_or(ParseError::ProfileNotObject)?;
     let prof = obj
         .get("profile")
@@ -278,7 +305,7 @@ fn resolve_profile_inner(
                     href: href.to_owned(),
                 });
             }
-            let nested = resolve_profile_inner(source, sources, stack)?;
+            let nested = resolve_profile_inner(source, sources, stack, depth + 1)?;
             stack.remove(href);
             (nested.control_ids, nested.parameter_overrides)
         } else if source_obj.contains_key("catalog") {
@@ -1088,6 +1115,91 @@ mod tests {
             }
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    /// Build a chain of `n` distinct Profiles, each importing the next,
+    /// with the last importing a real Catalog. No cycle anywhere.
+    fn profile_chain(n: usize) -> (Value, HashMap<String, Value>) {
+        let mut sources = HashMap::new();
+        sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
+        for i in 0..n {
+            // The innermost Profile imports the Catalog and names the
+            // control explicitly, so a resolved chain carries an id and
+            // "it resolved" is distinguishable from "it resolved to
+            // nothing".
+            let import = if i + 1 == n {
+                json!({
+                    "href": "#rs.pkix.rfc5280",
+                    "include-controls": [ { "with-ids": [
+                        "rfc5280.cert.serial_number.max_octets"
+                    ] } ]
+                })
+            } else {
+                // `include-all` at every intermediate level: absent any
+                // include directive, OSCAL includes NOTHING from an
+                // import, so without this the chain resolves to an empty
+                // id list and "the depth limit let it through" would be
+                // indistinguishable from "it resolved to nothing".
+                json!({ "href": format!("#p{}", i + 1), "include-all": {} })
+            };
+            sources.insert(
+                format!("#p{i}"),
+                json!({ "profile": {
+                    "metadata": {"oscal-version": "1.1.2"},
+                    "imports": [ import ]
+                } }),
+            );
+        }
+        let outer = json!({ "profile": {
+            "metadata": {"oscal-version": "1.1.2"},
+            "imports": [ { "href": "#p0", "include-all": {} } ]
+        } });
+        (outer, sources)
+    }
+
+    /// A chain of distinct Profiles is not a cycle, so cycle detection
+    /// does not bound it. Without a depth limit the only bound is the
+    /// thread stack, and exhausting it aborts the process instead of
+    /// returning an error a caller can handle — on input that is
+    /// caller-supplied, usually from a file.
+    #[test]
+    fn err_import_chain_deeper_than_the_limit() {
+        let (outer, sources) = profile_chain(MAX_PROFILE_IMPORT_DEPTH + 5);
+        let err = resolve_profile(&outer, &sources).unwrap_err();
+        match err {
+            ParseError::ProfileImportTooDeep { max_depth } => {
+                assert_eq!(max_depth, MAX_PROFILE_IMPORT_DEPTH);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        // And it is reported as a depth problem, not mistaken for a
+        // cycle — the two have different remedies.
+        assert!(resolve_profile(&outer, &sources)
+            .unwrap_err()
+            .to_string()
+            .contains("nested deeper"));
+    }
+
+    /// A chain right at the limit still resolves. Without this the test
+    /// above would be satisfied by a limit of zero.
+    #[test]
+    fn an_import_chain_at_the_limit_still_resolves() {
+        let (outer, sources) = profile_chain(MAX_PROFILE_IMPORT_DEPTH);
+        let resolved = resolve_profile(&outer, &sources)
+            .expect("a chain at the limit is within it, not over it");
+        assert!(
+            !resolved.control_ids.is_empty(),
+            "the chain must actually reach the catalogue at the bottom"
+        );
+    }
+
+    /// The ordinary shallow case is untouched, which is the only depth
+    /// a real Profile composition uses — a site profile over an
+    /// organisational one over a published baseline.
+    #[test]
+    fn a_shallow_import_chain_is_unaffected() {
+        let (outer, sources) = profile_chain(3);
+        assert!(resolve_profile(&outer, &sources).is_ok());
     }
 
     #[test]
