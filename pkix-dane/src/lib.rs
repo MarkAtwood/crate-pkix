@@ -204,6 +204,7 @@ impl DnssecStatus {
 pub struct TlsaResponse {
     records: Vec<TlsaRecord>,
     dnssec: DnssecStatus,
+    ttl_secs: Option<u32>,
 }
 
 impl TlsaResponse {
@@ -216,7 +217,35 @@ impl TlsaResponse {
     /// on the network path rather than a verified signature.
     #[must_use]
     pub const fn new(records: Vec<TlsaRecord>, dnssec: DnssecStatus) -> Self {
-        Self { records, dnssec }
+        Self {
+            records,
+            dnssec,
+            ttl_secs: None,
+        }
+    }
+
+    /// Assembles a response that also carries the DNS TTL of the answer.
+    ///
+    /// Use this from a resolver that can report the TTL. [`new`](Self::new)
+    /// leaves it unknown, and unknown means *not cacheable* -- see
+    /// [`ttl_secs`](Self::ttl_secs) for why that is the safe direction
+    /// rather than a missing feature.
+    ///
+    /// `ttl_secs` is the TTL of the RRset as DNS reported it, in seconds.
+    /// For an answer assembled from several records, it is the smallest
+    /// of their TTLs: the RRset stops being usable when its first record
+    /// does.
+    #[must_use]
+    pub const fn new_with_ttl(
+        records: Vec<TlsaRecord>,
+        dnssec: DnssecStatus,
+        ttl_secs: u32,
+    ) -> Self {
+        Self {
+            records,
+            dnssec,
+            ttl_secs: Some(ttl_secs),
+        }
     }
 
     /// The records, in the order the resolver supplied them.
@@ -232,6 +261,41 @@ impl TlsaResponse {
     #[must_use]
     pub const fn dnssec(&self) -> DnssecStatus {
         self.dnssec
+    }
+
+    /// The DNS TTL of this answer in seconds, if the resolver reported one.
+    ///
+    /// `None` means the TTL is unknown, and a cache **must not** store a
+    /// response whose TTL it does not know. That is not a conservative
+    /// preference; it is what [RFC 6698 §8.2][c] requires of anything
+    /// that caches a TLSA lookup:
+    ///
+    /// > If implementations cache the results of domain name lookups in
+    /// > order to achieve a performance improvement, they MUST observe
+    /// > the TTL information reported by DNS. Implementations that fail
+    /// > to follow this rule could be spoofed or have access denied when
+    /// > a previously accessed server's TLSA record changes, such as
+    /// > during a certificate rollover.
+    ///
+    /// An entry with no TTL cannot have that MUST applied to it, so it
+    /// has no expiry a cache could honour. [`new`](Self::new) therefore
+    /// produces an uncacheable response and
+    /// [`new_with_ttl`](Self::new_with_ttl) a cacheable one, which makes
+    /// the fail-safe case the one a resolver gets by not thinking about
+    /// it.
+    ///
+    /// Note that the same section's preceding paragraph is a SHOULD
+    /// *against* caching at this layer at all -- "implementations SHOULD
+    /// rely on their DNS resolver for confirmation ... rather than
+    /// caching the result of previous domain name lookups" -- so a TTL
+    /// here enables a cache the RFC would rather a caller got from their
+    /// platform resolver. It is reported because a caller who has
+    /// decided otherwise needs it to comply with the MUST.
+    ///
+    /// [c]: https://www.rfc-editor.org/rfc/rfc6698#section-8.2
+    #[must_use]
+    pub const fn ttl_secs(&self) -> Option<u32> {
+        self.ttl_secs
     }
 
     /// Whether this is a signed statement that no TLSA record exists.

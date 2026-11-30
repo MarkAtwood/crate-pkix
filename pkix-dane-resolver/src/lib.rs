@@ -103,12 +103,15 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use pkix_dane::{DaneError, TlsaName, TlsaResponse};
 
+/// A TTL-honouring cache in front of any `AsyncTlsaResolver`.
+pub mod cache;
 pub mod config;
 
 mod hickory;
 /// Async SMTP DANE discovery (RFC 7672 §2.2).
 pub mod smtp;
 
+pub use cache::CachingTlsaResolver;
 pub use config::{UpstreamConfig, upstream_from_environment};
 pub use hickory::HickoryTlsaResolver;
 pub use smtp::{AsyncSmtpDiscovery, SmtpDiscovery, SmtpDiscoveryStep};

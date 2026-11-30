@@ -156,10 +156,35 @@ impl AsyncTlsaResolver for HickoryTlsaResolver {
             })
             .collect();
 
+        // The RRset's TTL is the smallest of its records': the set stops
+        // being usable when its first record does. `min` over the TLSA
+        // answers only -- an RRSIG's TTL is not the data's, and
+        // `answer_status` already excludes them from the status for the
+        // same reason.
+        //
+        // `None` when the answer carries no TLSA record, which includes
+        // every authenticated denial. An absence has no RRset and so no
+        // RRset TTL here; the denial's own lifetime lives in the SOA
+        // minimum of the negative response, which hickory does not
+        // surface through `Lookup`. A cache therefore cannot expire a
+        // denial correctly and must not store one -- see
+        // `TlsaResponse::ttl_secs` on why unknown means uncacheable.
+        let ttl_secs = lookup
+            .answers()
+            .iter()
+            .filter(|record| matches!(&record.data, RData::TLSA(_)))
+            // `ttl` is a public field on hickory's `Record`; the `ttl()`
+            // method belongs to `RecordRef`.
+            .map(|record| record.ttl)
+            .min();
+
         // No records at all: the DNSSEC state belongs to the authenticated
         // denial, which hickory reports on the lookup rather than on a record.
         let status = status.unwrap_or(DnssecStatus::Secure);
-        Ok(TlsaResponse::new(records, status))
+        Ok(match ttl_secs {
+            Some(ttl) => TlsaResponse::new_with_ttl(records, status, ttl),
+            None => TlsaResponse::new(records, status),
+        })
     }
 }
 
