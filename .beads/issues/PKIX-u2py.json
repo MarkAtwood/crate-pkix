@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-u2py",
+  "title": "cabf.br.tls.bc.subscriber_ca_flag checks one of BR 7.1.2.7.8's two rows",
+  "description": "BR 7.1.2.7.8 'Subscriber Certificate Basic Constraints' is a two-row table:\n\n  | cA                | MUST be FALSE       |\n  | pathLenConstraint | MUST NOT be present |\n\ncabf.br.tls.bc.subscriber_ca_flag checks the first row only. The second\nis unchecked anywhere in the workspace.\n\nIt is a separate id by AGENTS.md #8's rule segment guidance -- an id\nnames one rule -- so this would be cabf.br.tls.bc.subscriber_path_len\nor similar, Error, applies_to Leaf, citing the same section.\n\nCheap: BasicConstraints::path_len_constraint is already decoded at the\nsame site, so the check is 'is it Some'. The fixture question is the\nonly real work: a Subscriber certificate carrying a pathLenConstraint\nis not a shape any current fixture has, so it needs with_ext and a\nhand-built BasicConstraints, which pkix-lint's test helpers already do\nfor the malformed-extension table.\n\nFiled by the citation audit rather than found by it: the audit moved the\ncA lint here from pkix-lint and read the BR section while doing it, which\nis how the second row surfaced.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-30T04:03:59.393039086Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-30T04:03:59.393039086Z"
+}
