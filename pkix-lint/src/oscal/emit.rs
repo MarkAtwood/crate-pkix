@@ -60,6 +60,7 @@
 //! follow-up if a CI-grade conformance check is wanted; see the
 //! PKIX-9vnx.3 closing notes.
 
+use super::{NS_FINDING, NS_OBSERVATION, NS_REPORT, NS_RESULT, NS_RISK};
 use crate::deviation::{
     DeviatedFinding, Deviation, DeviationAction, DeviationScope, DeviationStore, ScopePropValue,
     PROP_ISSUER_DN_DER, PROP_ISSUER_DN_SUBSTRING, PROP_SERIAL_END, PROP_SERIAL_START,
@@ -80,11 +81,6 @@ const REPORT_TITLE: &str = "pkix-lint Assessment Results";
 
 /// UUID-v8 salt namespace strings. Each OSCAL object kind gets its own
 /// salt so two unrelated objects from the same source data cannot collide.
-const NS_REPORT: &str = "pkix-lint.oscal.report";
-const NS_RESULT: &str = "pkix-lint.oscal.result";
-const NS_OBSERVATION: &str = "pkix-lint.oscal.observation";
-const NS_FINDING: &str = "pkix-lint.oscal.finding";
-const NS_RISK: &str = "pkix-lint.oscal.risk";
 
 /// Options controlling fields of the emitted OSCAL Assessment Results
 /// document that are not derivable from the [`EvaluationReport`]

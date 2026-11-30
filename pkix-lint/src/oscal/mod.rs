@@ -92,3 +92,82 @@ pub(crate) const OSCAL_VERSION: &str = "1.1.2";
 /// callers wrapping it in a full OSCAL document are responsible for
 /// validating the enclosing document's version separately.
 pub(crate) const SUPPORTED_OSCAL_VERSIONS: &[&str] = &[OSCAL_VERSION];
+
+// ---------------------------------------------------------------------------
+// UUIDv8 derivation namespaces
+// ---------------------------------------------------------------------------
+
+/// The namespace strings that separate one derived UUID from another.
+///
+/// Every UUID this module emits is `uuid_v8(namespace, seed)`, so two
+/// object kinds that shared a namespace *and* a seed would derive the
+/// same UUID -- and the seeds do overlap by design: a Finding and the
+/// Observation it cites are both derived from the report seed plus the
+/// same evidence key.
+///
+/// They live here, in one block, rather than in the two modules that
+/// use them, because the property that matters is that all eight are
+/// distinct and that is not a property either module can check alone.
+/// `namespaces_are_all_distinct` below checks it.
+///
+/// The strings are part of the derivation, so changing one changes every
+/// UUID under it. They are stable by intent, not by accident.
+pub(crate) const NS_CATALOG: &str = "pkix-lint.oscal.catalog";
+pub(crate) const NS_CONTROL: &str = "pkix-lint.oscal.catalog.control";
+pub(crate) const NS_PARAM: &str = "pkix-lint.oscal.catalog.param";
+pub(crate) const NS_REPORT: &str = "pkix-lint.oscal.report";
+pub(crate) const NS_RESULT: &str = "pkix-lint.oscal.result";
+pub(crate) const NS_OBSERVATION: &str = "pkix-lint.oscal.observation";
+pub(crate) const NS_FINDING: &str = "pkix-lint.oscal.finding";
+pub(crate) const NS_RISK: &str = "pkix-lint.oscal.risk";
+
+/// Every namespace used anywhere in this module, for the distinctness
+/// check.
+///
+/// Test-only: the production code names each constant directly, and a
+/// list of them is useful precisely because something has to be able to
+/// see all eight at once.
+#[cfg(test)]
+const ALL_NAMESPACES: &[&str] = &[
+    NS_CATALOG,
+    NS_CONTROL,
+    NS_PARAM,
+    NS_REPORT,
+    NS_RESULT,
+    NS_OBSERVATION,
+    NS_FINDING,
+    NS_RISK,
+];
+
+#[cfg(test)]
+mod namespace_tests {
+    use super::ALL_NAMESPACES;
+
+    /// All eight namespaces are distinct.
+    ///
+    /// This is the one invariant the whole derivation scheme rests on,
+    /// and before these constants were collected here nothing checked
+    /// it: `catalog.rs` defined three and `emit.rs` five, so a
+    /// copy-paste that reused a string would have silently made two
+    /// object kinds derive one UUID from the same seed.
+    #[test]
+    fn namespaces_are_all_distinct() {
+        let mut seen = std::collections::HashSet::new();
+        for ns in ALL_NAMESPACES {
+            assert!(seen.insert(*ns), "namespace {ns:?} is used twice");
+        }
+        assert_eq!(seen.len(), 8, "the set must cover every namespace");
+    }
+
+    /// And all of them are under one prefix, so a stray namespace from
+    /// somewhere else is visible as such.
+    #[test]
+    fn namespaces_share_the_crate_prefix() {
+        for ns in ALL_NAMESPACES {
+            assert!(
+                ns.starts_with("pkix-lint.oscal."),
+                "namespace {ns:?} is outside the crate's prefix"
+            );
+        }
+    }
+}

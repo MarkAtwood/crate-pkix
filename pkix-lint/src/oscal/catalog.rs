@@ -68,6 +68,7 @@
 //! *overrides* parameter values at composition time, which is a distinct
 //! concern from declaring the parameter in the Catalog.
 
+use super::{NS_CATALOG, NS_CONTROL, NS_PARAM};
 use serde_json::{json, Value};
 
 use super::emit::{prop, scope_label, severity_label, subject_kind_label, uuid_v8};
@@ -82,9 +83,6 @@ use super::OSCAL_VERSION;
 /// UUID-v8 salt namespaces, parallel to those in `emit.rs`. Distinct
 /// namespaces keep Catalog UUIDs from colliding with Assessment Results
 /// UUIDs derived from the same seed bytes.
-const NS_CATALOG: &str = "pkix-lint.oscal.catalog";
-const NS_CONTROL: &str = "pkix-lint.oscal.catalog.control";
-const NS_PARAM: &str = "pkix-lint.oscal.catalog.param";
 
 /// Emit an OSCAL Catalog v1.1.2 JSON Value from a slice of `Box<dyn Lint>`.
 ///
