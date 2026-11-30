@@ -84,7 +84,7 @@
 //!
 //! # The S/MIME mailbox lint is a SHOULD, not a MUST
 //!
-//! [`Rfc9598SmimeSanLint`] used to report `Error` when an S/MIME leaf
+//! [`Rfc8550SmimeSanLint`] used to report `Error` when an S/MIME leaf
 //! carried no email identity at all, citing "RFC 8398 §3 (+ RFC 5280
 //! §4.2.1.6)". Neither section requires one; they say which name form to
 //! use *when* an address is present. The document that governs S/MIME
@@ -107,7 +107,7 @@
 //!
 //! | retired | now | why |
 //! |---|---|---|
-//! | `rfc8398.cert.san.mailbox` | `rfc9598.cert.san.mailbox` | document renamed; severity lowered to `Warn` |
+//! | `rfc8398.cert.san.mailbox` | `rfc8550.cert.san.mailbox` | document renamed; severity lowered to `Warn` |
 //! | `rfc8398.cert.san.mailbox_equivalence` | `rfc9598.cert.san.mailbox_local_part` | the rule it claimed does not exist; this is the nearest real one |
 //!
 //! Both aliases are in [`crate::ids::RETIRED_LINT_IDS`], so a
@@ -142,7 +142,7 @@ const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5
 const ID_ON_SMTP_UTF8_MAILBOX: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.8.9");
 
 // ---------------------------------------------------------------------------
-// rfc9598.cert.san.mailbox
+// rfc8550.cert.san.mailbox
 // ---------------------------------------------------------------------------
 
 /// RFC 8398 §3 + RFC 5280 §4.2.1.6: S/MIME certificates MUST carry a
@@ -185,11 +185,11 @@ const ID_ON_SMTP_UTF8_MAILBOX: ObjectIdentifier = ObjectIdentifier::new_unwrap("
 /// - `SubjectAltName` extension value is not decodable →
 ///   `NotApplicable`; `rfc5280.cert.extensions.syntax` reports the decode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Rfc9598SmimeSanLint;
+pub struct Rfc8550SmimeSanLint;
 
-impl Lint for Rfc9598SmimeSanLint {
+impl Lint for Rfc8550SmimeSanLint {
     fn id(&self) -> &'static str {
-        "rfc9598.cert.san.mailbox"
+        "rfc8550.cert.san.mailbox"
     }
 
     fn citation(&self) -> &'static str {
@@ -358,7 +358,7 @@ fn smtp_utf8_mailboxes(cert: &Certificate) -> Result<Vec<String>, LintResult> {
 ///
 /// # Use-case applicability — operator contract
 ///
-/// Unlike [`Rfc9598SmimeSanLint`], this lint is **not** use-case
+/// Unlike [`Rfc8550SmimeSanLint`], this lint is **not** use-case
 /// specific. It fires only on a certificate that already carries a
 /// `SmtpUTF8Mailbox`, and the prohibition applies wherever that name
 /// form appears — RFC 9598 §3 scopes it to "the subjectAltName of a
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn smime_san_lint_accepts_rfc822_san() {
-        let lint = Rfc9598SmimeSanLint;
+        let lint = Rfc8550SmimeSanLint;
         let cert = load_cert("smime-self-signed-365d.der");
         assert_eq!(
             lint.check_cert(&cert, SubjectKind::Leaf, 0),
@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn smime_san_lint_warns_on_missing_san() {
-        let lint = Rfc9598SmimeSanLint;
+        let lint = Rfc8550SmimeSanLint;
         let cert = load_cert("leaf-p256-365d-no-san.der");
         match lint.check_cert(&cert, SubjectKind::Leaf, 0) {
             LintResult::Warn(detail) => {
@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn smime_san_lint_warns_on_san_without_mailbox() {
-        let lint = Rfc9598SmimeSanLint;
+        let lint = Rfc8550SmimeSanLint;
         // leaf-p256-365d-san-eku.der has only DNS in SAN — no rfc822Name,
         // no otherName SmtpUTF8Mailbox.
         let cert = load_cert("leaf-p256-365d-san-eku.der");
@@ -703,7 +703,7 @@ mod tests {
     /// exactly the certificates the RFC exists to admit.
     #[test]
     fn smime_san_lint_accepts_smtputf8_mailbox_alone() {
-        let lint = Rfc9598SmimeSanLint;
+        let lint = Rfc8550SmimeSanLint;
         let cert = cert_with_san(vec![other_name(ID_ON_SMTP_UTF8_MAILBOX, "π@café.example")]);
         assert_eq!(
             lint.check_cert(&cert, SubjectKind::Leaf, 0),
@@ -718,7 +718,7 @@ mod tests {
     /// S/MIME certificate with no mailbox binding at all.
     #[test]
     fn smime_san_lint_warns_on_other_name_of_a_different_type() {
-        let lint = Rfc9598SmimeSanLint;
+        let lint = Rfc8550SmimeSanLint;
         let cert = cert_with_san(vec![other_name(ID_ON_UPN, "alice@example.com")]);
         match lint.check_cert(&cert, SubjectKind::Leaf, 0) {
             LintResult::Warn(detail) => assert!(
@@ -731,8 +731,8 @@ mod tests {
 
     #[test]
     fn smime_san_lint_metadata_matches_rfc_section() {
-        let lint = Rfc9598SmimeSanLint;
-        assert_eq!(lint.id(), "rfc9598.cert.san.mailbox");
+        let lint = Rfc8550SmimeSanLint;
+        assert_eq!(lint.id(), "rfc8550.cert.san.mailbox");
         assert_eq!(lint.citation(), "RFC 8550 §3");
         assert_eq!(
             lint.title(),
@@ -893,7 +893,7 @@ mod tests {
         );
         // And the S/MIME identity lint is satisfied by either form.
         assert_eq!(
-            Rfc9598SmimeSanLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            Rfc8550SmimeSanLint.check_cert(&cert, SubjectKind::Leaf, 0),
             LintResult::Pass
         );
     }
@@ -1003,8 +1003,8 @@ mod tests {
 
         // The S/MIME identity lint now cites the document that actually
         // governs it, at the severity that document uses.
-        let smime = Rfc9598SmimeSanLint;
-        assert_eq!(smime.id(), "rfc9598.cert.san.mailbox");
+        let smime = Rfc8550SmimeSanLint;
+        assert_eq!(smime.id(), "rfc8550.cert.san.mailbox");
         assert_eq!(smime.citation(), "RFC 8550 §3");
         assert_eq!(
             smime.severity(),

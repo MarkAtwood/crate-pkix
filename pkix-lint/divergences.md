@@ -33,26 +33,24 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.extensions.syntax` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.extensions.criticality` | RFC 5280 §4.2 | Error | Any |
 | `rfc5280.cert.policies.explicit_text_encoding` | RFC 5280 §4.2.1.4 (RFC 6818 §3) | Error | Any |
-| `rfc5280.cert.no_rev_avail.encoding` | RFC 9608 §2 | Error | Any |
-| `rfc5280.cert.no_rev_avail.exclusive` | RFC 9608 §3 | Error | Any |
+| `rfc9608.cert.no_rev_avail.encoding` | RFC 9608 §2 | Error | Any |
+| `rfc9608.cert.no_rev_avail.exclusive` | RFC 9608 §3 | Error | Any |
 | `rfc5280.crl.extensions.criticality` | RFC 5280 §5.2, §5.3 | Error | *(CRL)* |
 | `rfc5280.crl.signature.algorithm_match` | RFC 5280 §5.1.1.2 | Error | *(CRL)* |
 | `rfc5280.cert.aki.required` | RFC 5280 §4.2.1.1 | Error | Any |
 | `rfc5280.cert.ski.required` | RFC 5280 §4.2.1.2 | Error | `IntermediateCa` |
 | `rfc5280.cert.ku.keycertsign_ca_only` | RFC 5280 §4.2.1.9 | Error | Any |
-| `rfc5280.cert.bc.leaf_not_ca` | RFC 5280 §4.2.1.9 | Error | Leaf |
 | `rfc5280.cert.san.required_when_subject_empty` | RFC 5280 §4.2.1.6 | Error | Any |
 | `rfc5280.cert.san.dnsname_syntax` | RFC 5280 §4.2.1.6 | Error | Any |
 | `rfc5280.cert.nc.ca_only` | RFC 5280 §4.2.1.10 | Error | Leaf |
 | `rfc5280.cert.nc.non_empty` | RFC 5280 §4.2.1.10 | Error | Any |
-| `rfc5280.cert.nc.dnsname_syntax` | RFC 5280 §4.2.1.10 | Error | Any |
+| `rfc5280.cert.nc.dnsname_syntax` | RFC 5280 §4.2.1.6, applied to §4.2.1.10 bases | Warn | Any |
 | `rfc5280.cert.nc.rfc822_host_or_domain` | RFC 5280 §4.2.1.10 (RFC 9549 §2.2) | Error | Any |
-| `rfc5280.cert.eku.server_auth` | RFC 5280 §4.2.1.12 | Error | Leaf |
 | `rfc5280.cert.aia.non_empty` | RFC 5280 §4.2.2.1 | Error | Any |
 | `rfc8551.cert.eku.email_protection` | RFC 8551 §3.3 | Error | Leaf |
 | `rfc9525.cert.san.identifier_required` | RFC 9525 §4.1 rule 1 | Error | Leaf |
 | `rfc9525.cert.san.dns_id_baseline` | RFC 9525 §4.1 rule 2 | Warn | Leaf |
-| `rfc9598.cert.san.mailbox` | RFC 8550 §3 | Warn | Leaf |
+| `rfc8550.cert.san.mailbox` | RFC 8550 §3 | Warn | Leaf |
 | `rfc9598.cert.san.mailbox_local_part` | RFC 9598 §3 | Error | Leaf |
 | `rfc9598.cert.san.mailbox_domain_a_label` | RFC 9598 §3 | Error | Leaf |
 
@@ -135,7 +133,7 @@ rule 1) and `dns_id_baseline` (`Warn`, rule 2).
 Both retired ids alias in `pkix-lint/src/ids.rs`. Neither alias
 preserves the old verdict, because neither old verdict was correct.
 
-### `rfc9598.cert.san.mailbox` is a SHOULD, and was an Error
+### `rfc8550.cert.san.mailbox` is a SHOULD, and was an Error
 
 The same pass found this lint reporting `Error` when an S/MIME leaf
 carried no email identity, citing "RFC 8398 §3 (+ RFC 5280 §4.2.1.6)".
@@ -361,7 +359,7 @@ An implementation that did convert would need the flag. Recorded here so
 that if one is ever added, the requirement is already written down rather
 than rediscovered.
 
-### `rfc5280.cert.no_rev_avail.exclusive` reports a rule addressed to verifiers
+### `rfc9608.cert.no_rev_avail.exclusive` reports a rule addressed to verifiers
 
 RFC 9608 §3 lists four things a certificate carrying `noRevAvail` must
 not also contain, and ends: "If any of the above are violated in a
@@ -394,7 +392,7 @@ Everywhere else in this module an extension that does not decode is
 `rfc5280.cert.extensions.syntax`'s finding and the reading lint returns
 `NotApplicable` — PKIX-64rb settled that, so one lint owns every decode.
 
-`rfc5280.cert.no_rev_avail.exclusive` is the exception. RFC 9608 §3
+`rfc9608.cert.no_rev_avail.exclusive` is the exception. RFC 9608 §3
 permits an `authorityInfoAccess` alongside `noRevAvail` but forbids it
 from carrying an `id-ad-ocsp` accessMethod, and the consequence of a
 violation is that the certificate is invalid. A prohibition that cannot
@@ -536,11 +534,10 @@ enforced here at all, because an `Error` would assert a MUST the RFC
 does not contain. CA/B Forum BR §7.1.2.7.12 states it as a MUST NOT, and
 `pkix_lint_cabf::cabf_tls_br::SanCriticalityLint` enforces that.
 
-### Five lints are use-case specific and will produce false positives if misregistered
+### Four lints are use-case specific and will produce false positives if misregistered
 
-`rfc5280.cert.eku.server_auth`,
 `rfc9525.cert.san.identifier_required`,
-`rfc9525.cert.san.dns_id_baseline`, `rfc9598.cert.san.mailbox` and
+`rfc9525.cert.san.dns_id_baseline`, `rfc8550.cert.san.mailbox` and
 `rfc8551.cert.eku.email_protection` each assert a property their spec
 requires of one kind of end-entity certificate and only that kind. Registered against arbitrary leaves they
 report an `Error` on every certificate of another kind — an S/MIME cert

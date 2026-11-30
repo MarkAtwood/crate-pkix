@@ -237,7 +237,7 @@ pub trait LintOracle: Send + Sync {
     /// Lint a single certificate at a stated position in a chain.
     ///
     /// Position matters to a lint's applicability, not just to its
-    /// message: `rfc5280.cert.bc.leaf_not_ca` asks something of a
+    /// message: `rfc5280.cert.nc.ca_only` asks something of a
     /// leaf, and any lint about a CA's own extensions has to be run
     /// against a CA. An oracle that cannot tell one position from another
     /// can only answer for the position it assumes, which is how

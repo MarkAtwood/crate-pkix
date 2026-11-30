@@ -505,8 +505,12 @@ OWNING_LINT: dict[str, str] = {
     # worth catching are the ones where position and cA disagree, so the
     # lint is named and scoped for the rule as written.
     "rfc5280::leaf-ku-keycertsign": "rfc5280.cert.ku.keycertsign_ca_only",
-    "webpki::ca-as-leaf": "rfc5280.cert.bc.leaf_not_ca",
-    "webpki::ee-basicconstraints-ca": "rfc5280.cert.bc.leaf_not_ca",
+    # Both entries name "a leaf asserting cA". The citation audit found
+    # RFC 5280 §4.2.1.9 states no such prohibition -- only what follows
+    # when cA is *not* asserted -- so the owning lint is the forum's,
+    # against BR §7.1.2.7.8.
+    "webpki::ca-as-leaf": "cabf.br.tls.bc.subscriber_ca_flag",
+    "webpki::ee-basicconstraints-ca": "cabf.br.tls.bc.subscriber_ca_flag",
     # AKI content, and AIA syntax.
     #
     # All five AKI entries are one CABF lint, not the `rfc5280.cert.aki.
@@ -569,8 +573,14 @@ IMPLEMENTED_LINTS = frozenset(
         "rfc5280.cert.aia.non_empty",
         "rfc5280.cert.aki.required",
         "rfc5280.cert.extensions.syntax",
-        "rfc5280.cert.bc.leaf_not_ca",
-        "rfc5280.cert.eku.server_auth",
+        # The Warn half of the criticality split (PKIX-tl42): RFC 5280
+        # §4.2's six SHOULD-strength preferences, where
+        # `rfc5280.cert.extensions.criticality` carries the ten MUSTs.
+        # It was missing from this set although it is implemented and
+        # fires on every scope-classified entry; nothing depended on
+        # that, because it owns no entry, but a set that claims to be
+        # the implemented catalogue should hold it.
+        "rfc5280.cert.extensions.criticality_preference",
         "rfc5280.cert.ku.keycertsign_ca_only",
         "rfc5280.cert.nc.ca_only",
         "rfc5280.cert.nc.dnsname_syntax",
@@ -583,6 +593,11 @@ IMPLEMENTED_LINTS = frozenset(
         "cabf.br.tls.aki.root_profile",
         "cabf.br.tls.signature.sha1_prohibited",
         "cabf.br.tls.bc.ca_flag",
+        # Was rfc5280.cert.bc.leaf_not_ca until the citation audit; the
+        # rule is BR §7.1.2.7.8's. rfc5280.cert.eku.server_auth left the
+        # set entirely -- RFC 5280 §4.2.1.12 requires no EKU purpose, and
+        # cabf.br.tls.eku.server_auth below already carried the real rule.
+        "cabf.br.tls.bc.subscriber_ca_flag",
         "cabf.br.tls.cn.matches_san",
         "cabf.br.tls.eku.server_auth",
         "cabf.br.tls.spki.rsa_key_size",

@@ -148,12 +148,19 @@ const ID_KP_OCSP_SIGNING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6
 /// "all rfc-conformance lints" bundle.
 ///
 /// Also out, and this one is measured rather than reasoned:
-/// `rfc5280.cert.bc.leaf_not_ca` and
-/// `rfc5280.cert.san.required_when_subject_empty`. Both look
-/// use-case-neutral and both were in `BasicTlsProfile` and NOT in
-/// `BasicSmimeProfile` before this function existed. Adding them to the
-/// baseline fails `check_basic_smime_shape_ok_on_smime_leaf`, because
-/// the S/MIME fixture is self-signed and asserts `cA=TRUE`.
+/// `rfc5280.cert.san.required_when_subject_empty`. It looks
+/// use-case-neutral and was in `BasicTlsProfile` and NOT in
+/// `BasicSmimeProfile` before this function existed.
+///
+/// It had a companion in that category, `rfc5280.cert.bc.leaf_not_ca`,
+/// and the measurement is why: adding the pair to the baseline failed
+/// `check_basic_smime_shape_ok_on_smime_leaf`, because the S/MIME
+/// fixture is self-signed and asserts `cA=TRUE`. The citation audit has
+/// since moved that lint to `pkix-lint-cabf` as
+/// `cabf.br.tls.bc.subscriber_ca_flag` — RFC 5280 §4.2.1.9 states no
+/// prohibition on a leaf asserting `cA`, only what follows when it is
+/// not asserted — so it is out of the baseline for the stronger reason
+/// that it is not an RFC lint at all.
 ///
 /// So this function is the *measured* intersection of the two profiles
 /// that already had lint sets, not a judgement about which rules are
@@ -180,8 +187,8 @@ pub fn rfc5280_baseline_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
         Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
         Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
         Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
+        Box::new(pkix_lint::rfc5280::Rfc9608NoRevAvailEncodingLint),
+        Box::new(pkix_lint::rfc5280::Rfc9608NoRevAvailExclusiveLint),
         Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
         // RFC 5280 §4.1.2.2's own cap; the lint has no Default.
         Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::with_max_octets(20)),
@@ -243,16 +250,44 @@ impl pkix_lint::LintProfile for Rfc5280Profile {
     }
 }
 
-/// Basic TLS server-certificate profile (RFC 5280 + RFC 6125 + serverAuth EKU).
+/// Basic TLS server-certificate profile (RFC 5280 + RFC 9525).
 ///
-/// The minimum structural constraints that any TLS server certificate must
-/// satisfy across all deployment policies: RFC 5280 path validation, RFC 6125
-/// SAN-based identity verification, and the universally-required
-/// `id-kp-serverAuth` Extended Key Usage.
+/// The constraints an IETF document states for a TLS server certificate:
+/// RFC 5280 path validation and RFC 9525 SAN-based identity verification.
 ///
 /// **Not** a CA/B Forum profile: no validity caps, no key-size floors, no
 /// signature-algorithm whitelist. Those constraints are CA/B Forum overlay —
 /// see [`pkix-profiles-cabf::WebPkiProfile`][cabf-tls] for the BR overlay.
+///
+/// # What this profile does *not* check, and why
+///
+/// Two checks an operator might expect here are CA/B Forum rules rather
+/// than RFC ones, and the citation audit moved both to `pkix-lint-cabf`:
+///
+/// - **`id-kp-serverAuth` in the Extended Key Usage.** This profile used
+///   to describe that purpose as "universally required". It is not
+///   required by any RFC. RFC 5280 §4.2.1.12 makes the extension
+///   optional and governs only the processing of one already present;
+///   RFC 8446 defines how a certificate's EKU *matches a request*, not
+///   that a server certificate must carry a purpose; RFC 5246 does not
+///   mention the extension. The requirement is CA/B Forum BR
+///   §7.1.2.7.10's, and `cabf.br.tls.eku.server_auth` carries it.
+/// - **A leaf not asserting `BasicConstraints.cA=TRUE`.** RFC 5280
+///   §4.2.1.9 states the two consequences of *not* asserting `cA`, not a
+///   prohibition on a leaf asserting it. CA/B Forum BR §7.1.2.7.8 is
+///   where `cA` "MUST be FALSE" for a Subscriber certificate, and
+///   `cabf.br.tls.bc.subscriber_ca_flag` carries that.
+///
+/// A caller who wants either check has two options: use
+/// [`pkix-profiles-cabf::WebPkiProfile`][cabf-tls], which registers both,
+/// or extend this profile's [`lints`][LintProfile::lints] — it returns an
+/// owned `Vec`, so a caller can push the forum lints onto it without
+/// taking the rest of the BR overlay.
+///
+/// What remains here still catches the dangerous half of the
+/// `BasicConstraints` question: `rfc5280.cert.ku.keycertsign_ca_only` is
+/// §4.2.1.9's actual rule, and RFC 5280 §6.1 path validation already
+/// refuses an intermediate that does not assert `cA`.
 ///
 /// The free-function alias [`basic_tls_policy`] is equivalent to
 /// `BasicTlsProfile.policy(now_unix)`.
@@ -313,18 +348,11 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
         let mut lints = rfc5280_baseline_lints();
         lints.extend([
             // In BasicTlsProfile and not in the baseline: see
-            // `rfc5280_baseline_lints` on why these two are not shared.
-            Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint)
+            // `rfc5280_baseline_lints` on why this one is not shared.
+            Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint)
                 as Box<dyn pkix_lint::Lint>,
-            Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
             Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
             Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
-            // PKIX-s519: this one cites RFC 5280 §4.2.1.12 for a rule
-            // that section does not state -- the requirement to assert
-            // id-kp-serverAuth is CA/B Forum BR §7.1.2.7.10's. Kept
-            // registered because the rule is real and operators may
-            // have the id in a deviation file; see its rustdoc.
-            Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
         ]);
         lints
     }
@@ -493,10 +521,16 @@ impl Profile for BasicTlsClientProfile {
 /// ASN.1 definition.
 ///
 /// `rfc5280.cert.eku.server_auth` was written as if such a rule existed
-/// — PKIX-s519 — and writing three more siblings in that shape would be
-/// three more lints citing a document that does not support them. So
-/// this profile carries the baseline, and the EKU rule waits for a
-/// citation or for an id that admits it is a deployment rule.
+/// — PKIX-s519 — and writing three more siblings in that shape would
+/// have been three more lints citing a document that does not support
+/// them. That lint no longer exists: the citation audit deleted it, and
+/// the requirement it enforced is carried correctly by
+/// `cabf.br.tls.eku.server_auth` against CA/B Forum BR §7.1.2.7.10.
+///
+/// So this profile carries the baseline and no EKU rule. A TLS client
+/// profile's EKU requirement would have to come from a document that
+/// states one; if that document is the forum's, the lint belongs in
+/// `pkix-lint-cabf` beside its sibling rather than here.
 impl pkix_lint::LintProfile for BasicTlsClientProfile {
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
         rfc5280_baseline_lints()
@@ -573,7 +607,7 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
         let mut lints = rfc5280_baseline_lints();
         lints.extend([
-            Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint) as Box<dyn pkix_lint::Lint>,
+            Box::new(pkix_lint::email_identity::Rfc8550SmimeSanLint) as Box<dyn pkix_lint::Lint>,
             Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
             Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),
             Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8DomainALabelLint),

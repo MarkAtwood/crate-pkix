@@ -305,8 +305,21 @@ cargo run --release -p pkix-difftest --features lint-oracles -- \
 whether or not it exists — and the result is a table in
 `disagreement-classification.md`.
 
-**32 of 32 are covered**, out of a total implemented catalogue of 26
+**33 of 33 are covered**, out of a total implemented catalogue of 27
 lints.
+
+Both numbers moved with the citation audit, in opposite directions and
+for unrelated reasons. The entry count went to 33 because the
+`scope` group gained one. The catalogue went to 27 net of three changes:
+`rfc5280.cert.eku.server_auth` was deleted outright, since RFC 5280
+§4.2.1.12 requires no `extendedKeyUsage` purpose and
+`cabf.br.tls.eku.server_auth` already carried the real CA/B Forum rule;
+`rfc5280.cert.bc.leaf_not_ca` became
+`cabf.br.tls.bc.subscriber_ca_flag`, which still fires on
+`webpki::ca-as-leaf` and `webpki::ee-basicconstraints-ca`, so no
+coverage moved with it; and `rfc5280.cert.extensions.criticality_preference`
+was added to the set, having been implemented and firing but never
+listed.
 
 It was 4 of 32 when PKIX-x2gx first measured it: 27 entries named a
 rule no lint in this workspace implemented, and 1 named a lint that

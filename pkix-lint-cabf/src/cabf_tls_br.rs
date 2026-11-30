@@ -1373,6 +1373,108 @@ impl Lint for SanCriticalityLint {
 }
 
 // ---------------------------------------------------------------------------
+// Lint 10 — cabf.br.tls.bc.subscriber_ca_flag
+// ---------------------------------------------------------------------------
+
+/// A Subscriber certificate must not assert `BasicConstraints.cA=TRUE`.
+///
+/// TLS BR §7.1.2.7.8, *Subscriber Certificate Basic Constraints*, is a
+/// two-row table:
+///
+/// > | `cA`                | MUST be FALSE |
+/// > | `pathLenConstraint` | MUST NOT be present |
+///
+/// This lint checks the first row. The `pathLenConstraint` row is a
+/// separate requirement and would be a separate id; `PKIX-u2py` has it.
+///
+/// # Why this is a forum lint and not an RFC 5280 one
+///
+/// It was `rfc5280.cert.bc.leaf_not_ca` until the citation audit, and
+/// the citation was wrong. RFC 5280 §4.2.1.9 says what `cA` *means* and
+/// what follows when it is **not** asserted — `keyCertSign` must then
+/// not be asserted, and the key must not be used to verify certificate
+/// signatures — but it nowhere forbids an end-entity certificate from
+/// asserting `cA`. The old lint quoted that section directly beneath a
+/// headline claiming the prohibition, so the quote refuted the claim.
+///
+/// RFC 5280's actual rule in that section already has a lint, and a
+/// correct one: `rfc5280.cert.ku.keycertsign_ca_only`. The prohibition
+/// on a leaf asserting `cA` is the forum's, so the lint belongs here.
+///
+/// # Behavior
+///
+/// - No extensions, or `BasicConstraints` absent → `Pass`. An absent
+///   extension means `cA=FALSE` by the ASN.1 default, which is what the
+///   BR requires. (`cabf.br.tls.bc.ca_flag` errors on the absent case
+///   because a *CA* certificate owes the extension; a Subscriber
+///   certificate does not.)
+/// - `BasicConstraints` present with `cA=FALSE` → `Pass`.
+/// - `BasicConstraints` present with `cA=TRUE` → `Error`.
+/// - `BasicConstraints` value does not decode → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode (PKIX-64rb).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct BcSubscriberCaFlagLint;
+
+impl Lint for BcSubscriberCaFlagLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.bc.subscriber_ca_flag"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.1.2.7.8"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Leaf
+    }
+
+    fn title(&self) -> &str {
+        "Subscriber certificate must not assert BasicConstraints.cA=TRUE"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-tls-br-7.1.2.7.8")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        // No extensions at all is fine: BasicConstraints is implicitly
+        // absent and defaults to cA=FALSE.
+        let Some(extensions) = cert.tbs_certificate().extensions() else {
+            return LintResult::Pass;
+        };
+
+        let Some(bc_ext) = extensions
+            .iter()
+            .find(|e| e.extn_id == OID_BASIC_CONSTRAINTS)
+        else {
+            return LintResult::Pass;
+        };
+
+        x509_cert::ext::pkix::BasicConstraints::from_der(bc_ext.extn_value.as_bytes()).map_or(
+            LintResult::NotApplicable,
+            |bc| {
+                if bc.ca {
+                    LintResult::error(
+                        "Subscriber certificate asserts BasicConstraints.cA=TRUE; \
+                         TLS BR §7.1.2.7.8 requires it to be FALSE",
+                    )
+                } else {
+                    LintResult::Pass
+                }
+            },
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Canonical lint list — consumed by pkix_profiles_cabf::WebPkiProfile's
 // LintProfile impl
 // ---------------------------------------------------------------------------
@@ -1407,6 +1509,7 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
         Box::new(CnMatchesSanLint),
         Box::new(AkiRootProfileLint),
         Box::new(SanCriticalityLint),
+        Box::new(BcSubscriberCaFlagLint),
         // BR §7.2, Scope::Crl.
         Box::new(CabfCrlVersionLint),
         Box::new(CabfCrlExtensionCriticalityLint),

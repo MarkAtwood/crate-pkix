@@ -3,6 +3,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -17,13 +22,24 @@
           "id": "rfc5280.cert.aki.required",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
+        },
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
         }
       ],
       "role": "intermediate0",
       "subject_kind": "IntermediateCa"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -37,6 +53,11 @@
           "severity": "Error"
         },
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -46,7 +67,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -54,6 +81,11 @@
   "rfc5280::leaf-ku-keycertsign": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "rfc5280.cert.ku.keycertsign_ca_only",
           "oracle": "pkix-lint-rfc5280",
@@ -69,7 +101,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -77,6 +115,11 @@
   "rfc5280::nc::invalid-dnsname-leading-period": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
@@ -94,9 +137,14 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "rfc5280.cert.nc.dnsname_syntax",
           "oracle": "pkix-lint-rfc5280",
-          "severity": "Error"
+          "severity": "Warn"
         }
       ],
       "role": "trusted0",
@@ -106,6 +154,11 @@
   "rfc5280::nc::not-allowed-in-ee-critical": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "rfc5280.cert.nc.ca_only",
           "oracle": "pkix-lint-rfc5280",
@@ -121,7 +174,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -135,6 +194,11 @@
           "severity": "Error"
         },
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "rfc5280.cert.nc.ca_only",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
@@ -149,7 +213,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -157,6 +227,11 @@
   "rfc5280::pc::ica-noncritical-pc": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
@@ -172,13 +247,24 @@
           "id": "rfc5280.cert.extensions.criticality",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
+        },
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
         }
       ],
       "role": "intermediate0",
       "subject_kind": "IntermediateCa"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -186,6 +272,11 @@
   "rfc5280::san::noncritical-with-empty-subject": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "rfc5280.cert.san.required_when_subject_empty",
           "oracle": "pkix-lint-rfc5280",
@@ -206,7 +297,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -214,6 +311,11 @@
   "rfc5280::san::underscore-dns": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "rfc5280.cert.san.dnsname_syntax",
           "oracle": "pkix-lint-rfc5280",
@@ -234,7 +336,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -242,6 +350,11 @@
   "rfc5280::ski::intermediate-missing-ski": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
@@ -253,6 +366,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "rfc5280.cert.ski.required",
           "oracle": "pkix-lint-rfc5280",
@@ -263,7 +381,13 @@
       "subject_kind": "IntermediateCa"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -271,6 +395,11 @@
   "rfc5280::ski::root-missing-ski": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
@@ -282,6 +411,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "rfc5280.cert.ski.required",
           "oracle": "pkix-lint-rfc5280",
@@ -296,6 +430,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -306,6 +445,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
@@ -320,6 +464,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -330,6 +479,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
@@ -344,6 +498,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -354,6 +513,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
@@ -368,6 +532,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -378,6 +547,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
@@ -392,6 +566,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -402,6 +581,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.aki.root_profile",
           "oracle": "pkix-lint-cabf",
@@ -416,13 +600,13 @@
     {
       "findings": [
         {
-          "id": "rfc5280.cert.bc.leaf_not_ca",
+          "id": "rfc5280.cert.extensions.criticality_preference",
           "oracle": "pkix-lint-rfc5280",
-          "severity": "Error"
+          "severity": "Warn"
         },
         {
-          "id": "rfc5280.cert.eku.server_auth",
-          "oracle": "pkix-lint-rfc5280",
+          "id": "cabf.br.tls.bc.subscriber_ca_flag",
+          "oracle": "pkix-lint-cabf",
           "severity": "Error"
         },
         {
@@ -445,7 +629,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -454,6 +644,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -468,7 +663,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -477,6 +678,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -491,7 +697,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -500,6 +712,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -514,7 +731,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -523,6 +746,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -537,7 +765,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -546,6 +780,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -560,7 +799,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -569,6 +814,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -583,7 +833,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -592,6 +848,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -606,7 +867,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -615,6 +882,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -629,7 +901,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -638,6 +916,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -652,7 +935,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -661,8 +950,13 @@
     {
       "findings": [
         {
-          "id": "rfc5280.cert.bc.leaf_not_ca",
+          "id": "rfc5280.cert.extensions.criticality_preference",
           "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
+          "id": "cabf.br.tls.bc.subscriber_ca_flag",
+          "oracle": "pkix-lint-cabf",
           "severity": "Error"
         },
         {
@@ -675,7 +969,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -683,6 +983,11 @@
   "webpki::forbidden-rsa-not-divisible-by-8-in-root": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
@@ -694,6 +999,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.spki.rsa_key_size",
           "oracle": "pkix-lint-cabf",
@@ -708,6 +1018,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -718,6 +1033,11 @@
     },
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.spki.rsa_key_size",
           "oracle": "pkix-lint-cabf",
@@ -732,6 +1052,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "rfc5280.cert.extensions.syntax",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
@@ -751,7 +1076,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -760,6 +1091,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -771,6 +1107,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "rfc5280.cert.nc.non_empty",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
@@ -780,7 +1121,13 @@
       "subject_kind": "IntermediateCa"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -789,6 +1136,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "cabf.br.tls.validity.max",
           "oracle": "pkix-lint-cabf",
           "severity": "Error"
@@ -800,6 +1152,11 @@
     {
       "findings": [
         {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
           "id": "rfc5280.cert.nc.non_empty",
           "oracle": "pkix-lint-rfc5280",
           "severity": "Error"
@@ -809,7 +1166,13 @@
       "subject_kind": "IntermediateCa"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }
@@ -817,6 +1180,11 @@
   "webpki::san::san-critical-with-nonempty-subject": [
     {
       "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
         {
           "id": "cabf.br.tls.cn.matches_san",
           "oracle": "pkix-lint-cabf",
@@ -837,7 +1205,13 @@
       "subject_kind": "Leaf"
     },
     {
-      "findings": [],
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
       "role": "trusted0",
       "subject_kind": "IntermediateCa"
     }

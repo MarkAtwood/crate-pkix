@@ -66,21 +66,26 @@ the chain position the lint asks about; see `SubjectKind` and
 | `rfc5280.cert.aki.required` | `authorityKeyIdentifier` `keyIdentifier` present unless self-issued (§4.2.1.1) | Any |
 | `rfc5280.cert.ski.required` | `subjectKeyIdentifier` present on a `cA=TRUE` certificate (§4.2.1.2) | `IntermediateCa` |
 | `rfc5280.cert.ku.keycertsign_ca_only` | `keyCertSign` only with `cA=TRUE` (§4.2.1.9) | Any |
-| `rfc5280.cert.bc.leaf_not_ca` | End-entity must not assert `cA=TRUE` (§4.2.1.9) | Leaf |
 | `rfc5280.cert.san.required_when_subject_empty` | Critical `subjectAltName` when the subject is empty (§4.2.1.6) | Any |
 | `rfc5280.cert.san.dnsname_syntax` | `dNSName` SAN entries in the preferred name syntax (§4.2.1.6) | Any |
-| `rfc5280.cert.eku.server_auth` | `id-kp-serverAuth` on a TLS server leaf (§4.2.1.12) | Leaf |
 | `rfc5280.cert.nc.ca_only` | `nameConstraints` only in a CA certificate (§4.2.1.10) | Leaf |
 | `rfc5280.cert.nc.non_empty` | `nameConstraints` constrains something (§4.2.1.10) | Any |
-| `rfc5280.cert.nc.dnsname_syntax` | `dNSName` constraint bases in the preferred name syntax (§4.2.1.10) | Any |
+| `rfc5280.cert.nc.dnsname_syntax` | `dNSName` constraint bases in the preferred name syntax (**Warn**: §4.2.1.6 states the MUST and scopes it to `subjectAltName`; §4.2.1.10 states no syntax rule) | Any |
 | `rfc5280.cert.aia.non_empty` | `authorityInfoAccess` holds at least one `AccessDescription` (§4.2.2.1) | Any |
 | `rfc5280.cert.extensions.syntax` | Each standard extension's `extnValue` decodes as the type its `extnID` names (§4.2) | Any |
 
 Two notes the module documentation expands on.
 
-`rfc5280.cert.eku.server_auth` is use-case specific to TLS server
-certificates and must be registered through a profile that bundles it with
-other TLS-server lints, not against arbitrary leaves.
+Two lints left this crate in the citation audit, because the documents
+their ids named do not state the rules they enforced. RFC 5280 §4.2.1.12
+requires no `extendedKeyUsage` purpose of any certificate, and §4.2.1.9
+states what follows when `cA` is *not* asserted rather than forbidding a
+leaf from asserting it. Both rules are real and both are the CA/B
+Forum's, so both are now in `pkix-lint-cabf`:
+`cabf.br.tls.eku.server_auth` against BR §7.1.2.7.10, and
+`cabf.br.tls.bc.subscriber_ca_flag` against BR §7.1.2.7.8.
+`pkix_lint::ids::RETIRED_LINT_IDS` maps the old ids to them, so a
+deviation file written against either keeps working.
 
 And `rfc5280.cert.extensions.syntax` owns every extension decode. A lint whose
 rule is about an extension's *contents* returns `NotApplicable` when the

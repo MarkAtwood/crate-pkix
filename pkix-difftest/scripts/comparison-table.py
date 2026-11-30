@@ -163,7 +163,7 @@ WEBPKI_FAILS: list[Cause] = [
     Cause(r"CaUsedAsEndEntity", "a CA certificate as the leaf", "webpki, deliberately",
           "webpki refuses a CA certificate in the leaf position; pkix-path "
           "leaves that issuance rule to its lint layer as "
-          "rfc5280.cert.bc.leaf_not_ca (PKIX-148k)"),
+          "cabf.br.tls.bc.subscriber_ca_flag (PKIX-148k)"),
     Cause(r"UnsupportedCriticalExtension", "an unimplemented critical extension", "webpki, deliberately",
           "a critical extension webpki does not implement, which section 6.1 "
           "then requires it to reject -- correct, and the mechanism by which "

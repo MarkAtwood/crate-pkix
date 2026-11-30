@@ -136,22 +136,29 @@ and `pkix-identity`'s name matching.
 disposition = "normative"
 title = "Internationalized Email Addresses in X.509 Certificates"
 why = """
-`pkix-lint`'s email_identity module and the three published lint ids
-`rfc9598.cert.san.mailbox`, `rfc9598.cert.san.mailbox_local_part` and
+`pkix-lint`'s email_identity module and the two published lint ids
+`rfc9598.cert.san.mailbox_local_part` and
 `rfc9598.cert.san.mailbox_domain_a_label`. Also updates RFC 5280, which
 is why it appears in that entry's acknowledged list as well.
+
+The module's third lint is `rfc8550.cert.san.mailbox`, listed under the
+`rfc8550` entry below rather than here. It was `rfc9598.cert.san.mailbox`
+until the citation audit: the id had followed RFC 8398's obsoletion by
+RFC 9598, but 9598 defines the name form while the requirement to carry
+an address at all is RFC 8550 §3's, which is what the lint's citation,
+section id and URL had all said the whole time.
 """
 
 # S/MIME certificate handling, which is what actually governs whether an
 # S/MIME certificate must carry an email address. RFC 8551 is the
 # message specification and says nothing about subjectAltName; reading
 # 8550 under PKIX-vmur is what showed that
-# `rfc9598.cert.san.mailbox` had been an Error for a SHOULD.
+# `rfc8550.cert.san.mailbox` had been an Error for a SHOULD.
 [rfc8550]
 disposition = "normative"
 title = "S/MIME 4.0 Certificate Handling"
 why = """
-The citation for `rfc9598.cert.san.mailbox`. Section 3 makes the email
+The citation for `rfc8550.cert.san.mailbox`. Section 3 makes the email
 address a SHOULD in subjectAltName and puts a MUST on receiving agents
 to accept a certificate that carries none.
 """
@@ -218,8 +225,8 @@ pkix-lint/divergences.md.
 disposition = "normative"
 title = "No Revocation Available for X.509 Public Key Certificates"
 why = """
-`rfc5280.cert.no_rev_avail.encoding` (section 2: non-critical, NULL
-value) and `rfc5280.cert.no_rev_avail.exclusive` (section 3: not a CA, no
+`rfc9608.cert.no_rev_avail.encoding` (section 2: non-critical, NULL
+value) and `rfc9608.cert.no_rev_avail.exclusive` (section 3: not a CA, no
 cRLDistributionPoints, no freshestCRL, no id-ad-ocsp accessMethod), plus
 the extension's row in `rfc5280.cert.extensions.syntax`'s decoder table.
 

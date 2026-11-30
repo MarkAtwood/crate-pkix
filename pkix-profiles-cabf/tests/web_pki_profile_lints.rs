@@ -43,6 +43,12 @@ const T_2026_JAN_01: u64 = 1_767_225_600;
 const EXPECTED_IDS: &[&str] = &[
     "cabf.br.tls.aki.root_profile",
     "cabf.br.tls.bc.ca_flag",
+    // Relocated here by the citation audit. It was
+    // `rfc5280.cert.bc.leaf_not_ca`, whose rustdoc quoted RFC 5280
+    // §4.2.1.9 under a headline the quote refuted: that section gives
+    // the consequences of *not* asserting `cA`, not a prohibition on a
+    // leaf asserting it. BR §7.1.2.7.8 is where `cA` "MUST be FALSE".
+    "cabf.br.tls.bc.subscriber_ca_flag",
     "cabf.br.tls.cn.matches_san",
     // BR §7.2, Scope::Crl (PKIX-74lu). The bundle spans scopes now, so
     // the same runner serves run_cert and run_crl; a certificate run
@@ -195,5 +201,43 @@ fn web_pki_profile_run_chain_webpki_cert_all_pass() {
         errors.is_empty(),
         "a conforming leaf at pre-SC-081 time must produce no error \
          findings; got: {errors:?}"
+    );
+}
+
+/// The forum profile refuses a leaf carrying no Extended Key Usage.
+///
+/// This is the other half of `pkix-profiles`'
+/// `check_basic_tls_shape_ok_on_missing_eku`. That test asserts the
+/// RFC-only profile now *passes* such a leaf, because no IETF document
+/// requires an `id-kp-serverAuth` purpose — RFC 5280 §4.2.1.12 makes
+/// the extension optional and governs only the processing of one
+/// already present, RFC 8446 defines EKU *matching* rather than a
+/// carriage requirement, and RFC 5246 does not mention it. The rule is
+/// CA/B Forum BR §7.1.2.7.10's.
+///
+/// So the pair is the contract: the RFC profile is silent and the forum
+/// profile reports. Asserting only the first half would look like the
+/// citation audit deleted a check rather than moved it.
+#[test]
+fn the_profile_refuses_a_leaf_with_no_eku() {
+    let cert = Certificate::from_der(include_bytes!(
+        "../../pkix-path/tests/fixtures/policy-checks/leaf-p256-365d-no-eku.der"
+    ))
+    .expect("leaf-p256-365d-no-eku.der is valid DER");
+
+    let findings = WebPkiProfile
+        .lint_runner()
+        .run_cert(&cert, SubjectKind::Leaf, 0, T_2026_JAN_01);
+
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.lint_id == "cabf.br.tls.eku.server_auth" && f.result.is_finding()),
+        "cabf.br.tls.eku.server_auth must report it; got {:?}",
+        findings
+            .iter()
+            .filter(|f| f.result.is_finding())
+            .map(|f| &f.lint_id)
+            .collect::<Vec<_>>()
     );
 }

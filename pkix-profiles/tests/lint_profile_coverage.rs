@@ -126,8 +126,21 @@ fn the_tls_and_smime_use_case_lints_do_not_mix() {
     assert!(smime.iter().any(|i| i.starts_with("rfc8551.")));
     assert!(!smime.iter().any(|i| i.starts_with("rfc9525.")));
 
-    // And neither carries the other's EKU rule.
-    assert!(!smime.contains(&"rfc5280.cert.eku.server_auth".to_owned()));
+    // And neither carries the other's EKU rule. The S/MIME side is
+    // asserted above by the `rfc8551.` prefix check. The TLS side has no
+    // counterpart to name: `rfc5280.cert.eku.server_auth` used to be
+    // that lint, and the citation audit deleted it because RFC 5280
+    // §4.2.1.12 requires no EKU purpose -- the rule is CA/B Forum BR
+    // §7.1.2.7.10's, and `no_baseline_profile_registers_a_cabf_lint`
+    // above is what keeps it out of these profiles.
+    assert!(
+        !tls.iter().any(|i| i.contains(".eku.")),
+        "BasicTlsProfile must carry no EKU lint: there is no RFC rule to \
+         carry, and the forum's rule belongs to WebPkiProfile; got {:?}",
+        tls.iter()
+            .filter(|i| i.contains(".eku."))
+            .collect::<Vec<_>>()
+    );
 }
 
 /// `check_shape` is callable with every profile, which is the capability

@@ -936,10 +936,14 @@ impl Clone for Box<dyn Lint> {
 ///
 /// Concretely:
 ///
-/// - [`crate::rfc5280::Rfc5280EkuServerAuthLint`] and
-///   [`crate::service_identity::Rfc9525IdentifierRequiredLint`] assert TLS-server-only
-///   properties. They are bundled by `pkix_profiles::BasicTlsProfile`.
-/// - [`crate::email_identity::Rfc9598SmimeSanLint`] and
+/// - [`crate::service_identity::Rfc9525IdentifierRequiredLint`] asserts a
+///   TLS-server-only property. It is bundled by
+///   `pkix_profiles::BasicTlsProfile`. (It used to be named here
+///   alongside `Rfc5280EkuServerAuthLint`, which the citation audit
+///   deleted: RFC 5280 §4.2.1.12 requires no `extendedKeyUsage`
+///   purpose, so the TLS-server EKU rule is CA/B Forum BR
+///   §7.1.2.7.10's and lives in `pkix-lint-cabf`.)
+/// - [`crate::email_identity::Rfc8550SmimeSanLint`] and
 ///   [`crate::rfc8551::Rfc8551EkuEmailProtectionLint`] assert
 ///   S/MIME-only properties. They are bundled by
 ///   `pkix_profiles::BasicSmimeProfile`.
@@ -2635,7 +2639,7 @@ mod tests {
     #[test]
     fn finding_display_renders_id_severity_and_detail() {
         let base = Finding {
-            lint_id: Cow::Borrowed("rfc5280.cert.bc.leaf_not_ca"),
+            lint_id: Cow::Borrowed("rfc5280.cert.ku.keycertsign_ca_only"),
             citation: Cow::Borrowed("RFC 5280 §4.2.1.9"),
             rule_bundle_version: Cow::Borrowed(""),
             result: LintResult::Pass,
@@ -2650,23 +2654,23 @@ mod tests {
 
         assert_eq!(
             with(LintResult::Pass).to_string(),
-            "rfc5280.cert.bc.leaf_not_ca [pass]"
+            "rfc5280.cert.ku.keycertsign_ca_only [pass]"
         );
         assert_eq!(
             with(LintResult::NotApplicable).to_string(),
-            "rfc5280.cert.bc.leaf_not_ca [n/a]"
+            "rfc5280.cert.ku.keycertsign_ca_only [n/a]"
         );
         assert_eq!(
             with(LintResult::warn("advisory")).to_string(),
-            "rfc5280.cert.bc.leaf_not_ca [warn]: advisory"
+            "rfc5280.cert.ku.keycertsign_ca_only [warn]: advisory"
         );
         assert_eq!(
-            with(LintResult::error("cA=TRUE on a leaf")).to_string(),
-            "rfc5280.cert.bc.leaf_not_ca [error]: cA=TRUE on a leaf"
+            with(LintResult::error("keyCertSign without cA")).to_string(),
+            "rfc5280.cert.ku.keycertsign_ca_only [error]: keyCertSign without cA"
         );
         assert_eq!(
             with(LintResult::fatal("unparseable")).to_string(),
-            "rfc5280.cert.bc.leaf_not_ca [fatal]: unparseable"
+            "rfc5280.cert.ku.keycertsign_ca_only [fatal]: unparseable"
         );
     }
 
@@ -3909,11 +3913,19 @@ mod tests {
     // Use-case mutual-exclusion regression — operator contract on the Lint
     // trait rustdoc (PKIX-hy2e.1 + PKIX-hy2e.4)
     //
-    // The Lint trait rustdoc states that the TLS-server lints
-    // (Rfc5280EkuServerAuthLint, Rfc6125TlsServerSanLint) and the S/MIME
-    // lints (Rfc8398SmimeSanLint, Rfc8551EkuEmailProtectionLint) describe
-    // mutually-exclusive cert shapes — no single leaf certificate
-    // satisfies all four simultaneously. This test asserts the claim
+    // The Lint trait rustdoc states that the TLS-server lints and the
+    // S/MIME lints describe mutually-exclusive cert shapes — no single
+    // leaf certificate satisfies them all simultaneously. This test
+    // asserts the claim
+    //
+    // Three of the four type names this comment used to list are gone.
+    // Rfc6125TlsServerSanLint and Rfc8398SmimeSanLint were renamed when
+    // PKIX-vmur found RFC 6125 and RFC 8398 obsolete, and
+    // Rfc5280EkuServerAuthLint was deleted by the citation audit: RFC
+    // 5280 §4.2.1.12 requires no extendedKeyUsage purpose, so the rule
+    // was the CA/B Forum's all along. The contract is unchanged, so the
+    // current types are named in the test bodies instead of here, where
+    // they went stale three times without a compiler to catch it.
     // empirically on a real fixture so the rustdoc cannot drift.
     //
     // Independent oracle: openssl x509 -text on each fixture shows EKU
@@ -3932,9 +3944,14 @@ mod tests {
         ))
         .expect("fixture is valid DER");
         let runner = LintRunner::new(vec![
-            Box::new(crate::rfc5280::Rfc5280EkuServerAuthLint),
+            // The TLS side is RFC 9525's identity requirement. It used to
+            // also carry `Rfc5280EkuServerAuthLint`, which the citation
+            // audit deleted: RFC 5280 §4.2.1.12 requires no EKU purpose,
+            // and the real rule is CA/B Forum BR §7.1.2.7.10's. The
+            // mutual-exclusion contract this test covers does not depend
+            // on which TLS lint demonstrates it.
             Box::new(crate::service_identity::Rfc9525IdentifierRequiredLint),
-            Box::new(crate::email_identity::Rfc9598SmimeSanLint),
+            Box::new(crate::email_identity::Rfc8550SmimeSanLint),
             Box::new(crate::rfc8551::Rfc8551EkuEmailProtectionLint),
         ]);
         let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
@@ -3951,9 +3968,7 @@ mod tests {
              found error ids {errors_by_id:?}"
         );
         assert!(
-            !errors_by_id
-                .iter()
-                .any(|id| id.starts_with("rfc5280.cert.eku.") || id.starts_with("rfc9525.")),
+            !errors_by_id.iter().any(|id| id.starts_with("rfc9525.")),
             "TLS cert must NOT produce Error findings from the TLS lints: \
              found error ids {errors_by_id:?}"
         );
@@ -3968,9 +3983,14 @@ mod tests {
         ))
         .expect("fixture is valid DER");
         let runner = LintRunner::new(vec![
-            Box::new(crate::rfc5280::Rfc5280EkuServerAuthLint),
+            // The TLS side is RFC 9525's identity requirement. It used to
+            // also carry `Rfc5280EkuServerAuthLint`, which the citation
+            // audit deleted: RFC 5280 §4.2.1.12 requires no EKU purpose,
+            // and the real rule is CA/B Forum BR §7.1.2.7.10's. The
+            // mutual-exclusion contract this test covers does not depend
+            // on which TLS lint demonstrates it.
             Box::new(crate::service_identity::Rfc9525IdentifierRequiredLint),
-            Box::new(crate::email_identity::Rfc9598SmimeSanLint),
+            Box::new(crate::email_identity::Rfc8550SmimeSanLint),
             Box::new(crate::rfc8551::Rfc8551EkuEmailProtectionLint),
         ]);
         let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
@@ -3980,9 +4000,7 @@ mod tests {
             .map(|f| f.lint_id.as_ref())
             .collect();
         assert!(
-            errors_by_id
-                .iter()
-                .any(|id| id.starts_with("rfc5280.cert.eku.") || id.starts_with("rfc9525.")),
+            errors_by_id.iter().any(|id| id.starts_with("rfc9525.")),
             "S/MIME cert must produce Error findings from the TLS lints: \
              found error ids {errors_by_id:?}"
         );

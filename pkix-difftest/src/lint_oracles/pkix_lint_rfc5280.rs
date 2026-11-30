@@ -34,7 +34,7 @@
 //! Built via [`LintOracle::lint_cert_at`] so each certificate is linted
 //! at its real [`SubjectKind`]. [`LintOracle::lint_cert`] assumes
 //! `Leaf`, which is correct for a bare certificate with no chain context
-//! and wrong for an intermediate — `rfc5280.cert.bc.leaf_not_ca`
+//! and wrong for an intermediate — `rfc5280.cert.nc.ca_only`
 //! asks something of a leaf and must not be asked of a CA.
 //!
 //! [`SubjectKind`]: pkix_lint::SubjectKind
@@ -42,14 +42,13 @@
 use der::Decode as _;
 use pkix_lint::{
     rfc5280::{
-        Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280BasicConstraintsCaLeafLint,
-        Rfc5280EkuServerAuthLint, Rfc5280ExplicitTextEncodingLint, Rfc5280ExtensionCriticalityLint,
-        Rfc5280ExtensionCriticalityPreferenceLint, Rfc5280ExtensionSyntaxLint,
-        Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
-        Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
-        Rfc5280NoRevAvailEncodingLint, Rfc5280NoRevAvailExclusiveLint, Rfc5280SanDnsNameSyntaxLint,
+        Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280ExplicitTextEncodingLint,
+        Rfc5280ExtensionCriticalityLint, Rfc5280ExtensionCriticalityPreferenceLint,
+        Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint,
+        Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
+        Rfc5280NameConstraintsNonEmptyLint, Rfc5280SanDnsNameSyntaxLint,
         Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
-        Rfc5280SkiRequiredLint,
+        Rfc5280SkiRequiredLint, Rfc9608NoRevAvailEncodingLint, Rfc9608NoRevAvailExclusiveLint,
     },
     Lint, LintRunner, SubjectKind,
 };
@@ -74,8 +73,8 @@ impl PkixLintRfc5280Oracle {
     ///
     /// That is still not this set, and should not be. The baseline is
     /// the rules that hold for *any* certificate, so it deliberately
-    /// excludes the use-case-specific lints — `eku.server_auth`,
-    /// `bc.leaf_not_ca`, the name-constraints and SAN-syntax rules.
+    /// excludes the use-case-specific lints — the name-constraints and
+    /// SAN-syntax rules.
     /// This oracle's subject is every lint in `pkix-lint`'s `rfc5280`
     /// module, which is a module-scoped catalogue rather than a use
     /// case, and no profile is that: a profile mixing the TLS-server and
@@ -87,8 +86,6 @@ impl PkixLintRfc5280Oracle {
     #[must_use]
     pub fn new() -> Self {
         let lints: Vec<Box<dyn Lint>> = vec![
-            Box::new(Rfc5280BasicConstraintsCaLeafLint),
-            Box::new(Rfc5280EkuServerAuthLint),
             Box::new(Rfc5280SanRequiredWhenSubjectEmptyLint),
             // RFC 5280 4.1.2.2's own cap; the lint has no Default.
             Box::new(Rfc5280MaxSerialLengthLint::with_max_octets(20)),
@@ -110,8 +107,8 @@ impl PkixLintRfc5280Oracle {
             Box::new(Rfc5280ExtensionCriticalityLint),
             Box::new(Rfc5280ExtensionCriticalityPreferenceLint),
             Box::new(Rfc5280ExplicitTextEncodingLint),
-            Box::new(Rfc5280NoRevAvailEncodingLint),
-            Box::new(Rfc5280NoRevAvailExclusiveLint),
+            Box::new(Rfc9608NoRevAvailEncodingLint),
+            Box::new(Rfc9608NoRevAvailExclusiveLint),
         ];
         Self {
             runner: LintRunner::new(lints),
@@ -184,8 +181,6 @@ mod tests {
             [
                 "rfc5280.cert.aia.non_empty",
                 "rfc5280.cert.aki.required",
-                "rfc5280.cert.bc.leaf_not_ca",
-                "rfc5280.cert.eku.server_auth",
                 "rfc5280.cert.extensions.criticality",
                 "rfc5280.cert.extensions.criticality_preference",
                 // rfc5280.crl.extensions.criticality and
@@ -200,30 +195,44 @@ mod tests {
                 "rfc5280.cert.nc.ca_only",
                 "rfc5280.cert.nc.dnsname_syntax",
                 "rfc5280.cert.nc.non_empty",
-                "rfc5280.cert.no_rev_avail.encoding",
-                "rfc5280.cert.no_rev_avail.exclusive",
                 "rfc5280.cert.policies.explicit_text_encoding",
                 "rfc5280.cert.san.dnsname_syntax",
                 "rfc5280.cert.san.required_when_subject_empty",
                 "rfc5280.cert.serial_number.max_octets",
                 "rfc5280.cert.signature.algorithm_match",
                 "rfc5280.cert.ski.required",
+                // These two sort last now. The ids were
+                // `rfc5280.cert.no_rev_avail.*` until the citation audit
+                // moved them to the document that defines the extension
+                // and states both rules; RFC 9608 sorts after RFC 5280,
+                // and this pin is what caught the move.
+                "rfc9608.cert.no_rev_avail.encoding",
+                "rfc9608.cert.no_rev_avail.exclusive",
             ]
         );
     }
 
     /// Position changes applicability, which is the whole reason
-    /// `lint_cert_at` exists. `rfc5280.cert.bc.leaf_not_ca` asks
-    /// something of a leaf; asked of a CA it must not fire, or every
-    /// intermediate in every chain reports a finding and the coverage
-    /// measurement this oracle was built for reads as 32 of 32.
+    /// `lint_cert_at` exists. `rfc5280.cert.nc.ca_only` asks something
+    /// of a leaf — RFC 5280 §4.2.1.10's "the name constraints
+    /// extension, which MUST be used only in a CA certificate" — and
+    /// asked of a CA it must not fire, or every constrained anchor in
+    /// every chain reports a finding and the coverage measurement this
+    /// oracle was built for is wrong.
+    ///
+    /// This used to be anchored on `rfc5280.cert.bc.leaf_not_ca`. The
+    /// citation audit moved that lint to `pkix-lint-cabf`, because RFC
+    /// 5280 §4.2.1.9 states no prohibition on a leaf asserting `cA`;
+    /// the same assertion now lives in that crate's oracle tests
+    /// against `cabf.br.tls.bc.subscriber_ca_flag`. `nc.ca_only` is the
+    /// `rfc5280` module's remaining leaf-only lint, so it is what keeps
+    /// the position contract covered here.
     #[test]
     fn a_ca_is_not_asked_a_leafs_questions() {
-        // A CA:TRUE certificate: the `ca-eku` fixture root, which is a
-        // generated self-signed CA with no EKU.
+        // A certificate carrying nameConstraints, which only a CA may.
         let der = std::fs::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../pkix-path/tests/fixtures/ca-eku/none-root.der"),
+                .join("../pkix-path/tests/fixtures/anchor-nc/anchor_permitted_dns.der"),
         )
         .expect("fixture present");
 
@@ -235,16 +244,16 @@ mod tests {
             as_leaf
                 .findings
                 .iter()
-                .any(|f| f.id == "rfc5280.cert.bc.leaf_not_ca"),
-            "a cA=TRUE certificate asked a leaf's question should fail it; \
-             got {:?}",
+                .any(|f| f.id == "rfc5280.cert.nc.ca_only"),
+            "a certificate with nameConstraints asked a leaf's question \
+             should fail it; got {:?}",
             as_leaf.findings
         );
         assert!(
             !as_ca
                 .findings
                 .iter()
-                .any(|f| f.id == "rfc5280.cert.bc.leaf_not_ca"),
+                .any(|f| f.id == "rfc5280.cert.nc.ca_only"),
             "the same certificate at its real position must not; got {:?}",
             as_ca.findings
         );

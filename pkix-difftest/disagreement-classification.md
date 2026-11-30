@@ -242,7 +242,7 @@ entry it applies to.
 | `webpki::aki::root-with-aki-authoritycertserialnumber` | `cabf.br.tls.aki.root_profile` | fires |
 | `webpki::aki::root-with-aki-missing-keyidentifier` | `cabf.br.tls.aki.root_profile` | fires |
 | `webpki::aki::root-with-aki-ski-mismatch` | `cabf.br.tls.aki.root_profile` | fires |
-| `webpki::ca-as-leaf` | `rfc5280.cert.bc.leaf_not_ca` | fires |
+| `webpki::ca-as-leaf` | `cabf.br.tls.bc.subscriber_ca_flag` | fires |
 | `webpki::cn::case-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::ipv4-hex-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::ipv4-leading-zeros-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
@@ -252,7 +252,7 @@ entry it applies to.
 | `webpki::cn::not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::punycode-not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::utf8-vs-punycode-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
-| `webpki::ee-basicconstraints-ca` | `rfc5280.cert.bc.leaf_not_ca` | fires |
+| `webpki::ee-basicconstraints-ca` | `cabf.br.tls.bc.subscriber_ca_flag` | fires |
 | `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.spki.rsa_key_size` | fires |
 | `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.spki.rsa_key_size` | fires |
 | `webpki::malformed-aia` | `rfc5280.cert.extensions.syntax` | fires |

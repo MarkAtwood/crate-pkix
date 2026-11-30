@@ -67,17 +67,43 @@ pub static RETIRED_LINT_IDS: &[(&str, &str)] = &[
         "cabf.br.tls.rsa.min_key_size",
         "cabf.br.tls.spki.rsa_key_size",
     ),
+    // Retired twice. PKIX-9kag renamed it to `rfc5280.cert.bc.leaf_not_ca`;
+    // the citation audit then found RFC 5280 states no such rule and moved
+    // the lint to `pkix-lint-cabf`. Points at the final id, not the
+    // intermediate one, because `canonical_lint_id` resolves one hop.
     (
         "rfc5280.cert.bc.ca_false_for_leaf",
+        "cabf.br.tls.bc.subscriber_ca_flag",
+    ),
+    (
         "rfc5280.cert.bc.leaf_not_ca",
+        "cabf.br.tls.bc.subscriber_ca_flag",
+    ),
+    // Also retired twice, same audit. RFC 5280 §4.2.1.12 requires no EKU
+    // purpose, so this aliases to the CA/B Forum lint that always carried
+    // the real citation.
+    (
+        "rfc5280.cert.eku.server_auth",
+        "cabf.br.tls.eku.server_auth",
     ),
     (
         "rfc5280.cert.eku.server_auth_required",
-        "rfc5280.cert.eku.server_auth",
+        "cabf.br.tls.eku.server_auth",
     ),
     (
         "rfc5280.cert.keyusage.keycertsign_requires_ca",
         "rfc5280.cert.ku.keycertsign_ca_only",
+    ),
+    // The ids said RFC 5280; every other spec field on both lints said
+    // RFC 9608, which is the document that defines the extension and
+    // states both rules.
+    (
+        "rfc5280.cert.no_rev_avail.encoding",
+        "rfc9608.cert.no_rev_avail.encoding",
+    ),
+    (
+        "rfc5280.cert.no_rev_avail.exclusive",
+        "rfc9608.cert.no_rev_avail.exclusive",
     ),
     (
         "rfc5280.cert.signature_algorithm_match",
@@ -102,7 +128,7 @@ pub static RETIRED_LINT_IDS: &[(&str, &str)] = &[
     // They alias to the nearest real requirement on the same name form
     // -- a non-ASCII Local-part -- which is the `Error` verdict an
     // operator's recorded deviation was most likely suppressing.
-    ("rfc8398.cert.san.mailbox", "rfc9598.cert.san.mailbox"),
+    ("rfc8398.cert.san.mailbox", "rfc8550.cert.san.mailbox"),
     (
         "rfc8398.cert.san.mailbox_equivalence",
         "rfc9598.cert.san.mailbox_local_part",
@@ -113,12 +139,18 @@ pub static RETIRED_LINT_IDS: &[(&str, &str)] = &[
     ),
     (
         "rfc8398.cert.san.smime_mailbox_required",
-        "rfc9598.cert.san.mailbox",
+        "rfc8550.cert.san.mailbox",
     ),
     (
         "rfc8551.cert.eku.email_protection_required",
         "rfc8551.cert.eku.email_protection",
     ),
+    // The rule is RFC 8550 §3's -- "the email address SHOULD be in the
+    // subjectAltName extension" -- which is what this lint's citation,
+    // section id and URL all already named. The id had followed RFC 8398's
+    // obsoletion by RFC 9598 instead, but 9598 defines the name form, not
+    // the requirement to carry one.
+    ("rfc9598.cert.san.mailbox", "rfc8550.cert.san.mailbox"),
 ];
 
 /// Resolve `id` to the current id for the lint it names.

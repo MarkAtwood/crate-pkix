@@ -47,8 +47,16 @@ const ID_KP_EMAIL_PROTECTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1
 ///
 /// RFC 8551 §3.3 ("Identifying the Originator and Recipients of S/MIME
 /// Messages") cites the RFC 5280 EKU mechanism for binding a cert to
-/// S/MIME usage. This lint is the RFC-conformance analog of
-/// [`crate::rfc5280::Rfc5280EkuServerAuthLint`] for the S/MIME use case.
+/// S/MIME usage.
+///
+/// There is no TLS-server counterpart in this crate, and the asymmetry
+/// is not an oversight. This lint has a document behind it: RFC 8551
+/// §3.3 states the requirement. The TLS-server equivalent did not —
+/// `rfc5280.cert.eku.server_auth` cited RFC 5280 §4.2.1.12, which makes
+/// `extendedKeyUsage` optional and governs only the processing of one
+/// already present — so the citation audit deleted it. The TLS rule is
+/// CA/B Forum BR §7.1.2.7.10's and lives in
+/// `pkix_lint_cabf::cabf_tls_br::EkuServerAuthLint`.
 ///
 /// # Use-case applicability — operator contract
 ///

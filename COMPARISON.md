@@ -105,7 +105,7 @@ libraries being deliberately different rather than one being wrong.
 |---:|---|---|---|
 | 9 | undetermined revocation status | harness | pkix-path could not determine a status and fails closed; the harness runs webpki with UnknownStatusPolicy::Allow. Two shapes reach this row and only one is about coverage. A chain's CRLs need not cover every certificate in it. Separately, pkix-path refuses a CRL outright for an RFC 5280 chapter 5 profile violation webpki does not check -- a CRL issuer not certified to sign CRLs (6.3.3(f), as amended by RFC 10007), a missing or critical cRLNumber (5.2.3), a duplicate entry for the serial under test -- and a refused CRL leaves the status undetermined rather than clear |
 | 8 | the trust anchor itself | pkix-path, deliberately | pkix-path validates the trust anchor's own certificate (PKIX-2mof); webpki keeps only an anchor's SPKI, subject and name constraints, so it structurally cannot see an expired or malformed root |
-| 4 | a CA certificate as the leaf | webpki, deliberately | webpki refuses a CA certificate in the leaf position; pkix-path leaves that issuance rule to its lint layer as rfc5280.cert.bc.leaf_not_ca (PKIX-148k) |
+| 4 | a CA certificate as the leaf | webpki, deliberately | webpki refuses a CA certificate in the leaf position; pkix-path leaves that issuance rule to its lint layer as cabf.br.tls.bc.subscriber_ca_flag (PKIX-148k) |
 | 3 | a key below webpki's floor | webpki, deliberately | webpki's algorithm statics carry key-size and curve floors, so a weak key is a signature failure rather than a policy one |
 | 1 | an empty EKU | webpki, deliberately | an empty EKU SEQUENCE; pkix-path leaves it to the lint layer |
 | 1 | name constraints | both, differently | name constraints, which both implement and read differently |
@@ -128,7 +128,7 @@ libraries being deliberately different rather than one being wrong.
 | 13 | a CRL webpki declines to parse | webpki, deliberately | pkix-path read a revocation from a CRL whose features webpki declines to parse -- see the CRL support table |
 | 5 | path building | both, differently | path building: which candidate chain each verifier settled on |
 | 4 | a sibling CRL-signing certificate | webpki, deliberately | several PKITS vectors ship a CA's dedicated CRL-signing certificate as a sibling of the chain; pkix-path discovers it, webpki takes anchors and intermediates only |
-| 4 | a CA certificate as the leaf | webpki, deliberately | webpki refuses a CA certificate in the leaf position; pkix-path leaves that issuance rule to its lint layer as rfc5280.cert.bc.leaf_not_ca (PKIX-148k) |
+| 4 | a CA certificate as the leaf | webpki, deliberately | webpki refuses a CA certificate in the leaf position; pkix-path leaves that issuance rule to its lint layer as cabf.br.tls.bc.subscriber_ca_flag (PKIX-148k) |
 | 4 | certificate policies | pkix-path, deliberately | certificate policy processing, which webpki does not implement |
 | 2 | a key below webpki's floor | webpki, deliberately | webpki's algorithm statics carry key-size and curve floors, so a weak key is a signature failure rather than a policy one |
 | 2 | a CA's keyUsage | pkix-path, deliberately | RFC 5280 section 6.1.4 keyUsage check on a CA |

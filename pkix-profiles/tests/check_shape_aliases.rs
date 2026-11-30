@@ -53,26 +53,46 @@ fn check_basic_tls_shape_ok_on_proper_leaf() {
     }
 }
 
+/// A leaf with no EKU at all passes the basic TLS shape check, and that
+/// is correct rather than a gap.
+///
+/// This test asserted the opposite until the citation audit, on the
+/// premise that a TLS server certificate owes an `id-kp-serverAuth`
+/// purpose. No IETF document says so. RFC 5280 §4.2.1.12 makes the
+/// extension optional and governs only the processing of one already
+/// present; RFC 8446 §4.4.2.2 defines how a certificate's EKU *matches
+/// a request*, not that a server certificate must carry a purpose; RFC
+/// 5246 does not mention the extension at all. The requirement belongs
+/// to CA/B Forum BR §7.1.2.7.10, so it belongs to the forum profile.
+///
+/// `BasicTlsProfile` is the RFC-stated constraints and nothing else, so
+/// the lint it used to carry is gone and this fixture passes. An
+/// operator who wants the EKU enforced wants
+/// `pkix_profiles_cabf::WebPkiProfile`, which has always carried
+/// `cabf.br.tls.eku.server_auth` with the correct citation.
 #[test]
-fn check_basic_tls_shape_err_on_missing_eku() {
-    // leaf-p256-365d-no-eku.der: P-256, DNS SAN, NO EKU extension. Must fire
-    // Rfc5280EkuServerAuthLint Error.
+fn check_basic_tls_shape_ok_on_missing_eku() {
+    // leaf-p256-365d-no-eku.der: P-256, DNS SAN, NO EKU extension.
     let cert = load_cert!("leaf-p256-365d-no-eku.der");
     let result = check_basic_tls_shape(&cert, NOW_2026_JUN_01);
-    assert!(
-        result.is_err(),
-        "leaf without serverAuth EKU must fail basic TLS shape check"
-    );
-    let findings = result.unwrap_err();
-    assert!(
-        findings
+    if let Err(findings) = &result {
+        let actionable: Vec<_> = findings
             .iter()
-            .any(|f| f.lint_id.starts_with("rfc5280.cert.eku.")),
-        "expected an rfc5280.cert.eku.* finding among: {:?}",
-        findings.iter().map(|f| &f.lint_id).collect::<Vec<_>>()
-    );
+            .filter(|f| f.result.is_finding())
+            .map(|f| format!("{}: {:?}", f.lint_id, f.result))
+            .collect();
+        panic!(
+            "a missing EKU is not an RFC defect, so this must pass the \
+             basic TLS shape check; actionable findings: {actionable:?}"
+        );
+    }
 }
 
+/// The counterpart lives in `pkix-profiles-cabf`, which is the crate
+/// that holds the rule:
+/// `the_profile_refuses_a_leaf_with_no_eku` in
+/// `tests/web_pki_profile_lints.rs`. Without it, the test above would
+/// read as coverage quietly deleted rather than coverage relocated.
 #[test]
 fn check_basic_tls_shape_err_on_missing_san() {
     // leaf-p256-365d-no-san.der: P-256, serverAuth EKU, NO SAN extension. Must
@@ -110,7 +130,7 @@ fn check_basic_smime_shape_ok_on_smime_leaf() {
 #[test]
 fn check_basic_smime_shape_err_on_tls_leaf() {
     // webpki-self-signed-365d.der: has serverAuth EKU, NOT emailProtection.
-    // Must fire Rfc8551EkuEmailProtectionLint Error. Rfc9598SmimeSanLint also
+    // Must fire Rfc8551EkuEmailProtectionLint Error. Rfc8550SmimeSanLint also
     // fires (the cert's SAN is dNSName, not rfc822Name/SmtpUTF8Mailbox) but is
     // only a Warn since PKIX-vmur: RFC 8550 §3 makes the address a SHOULD, so
     // the EKU lint is what makes this an Err.

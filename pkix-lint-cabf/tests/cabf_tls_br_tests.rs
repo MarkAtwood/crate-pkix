@@ -26,8 +26,8 @@
 use der::Decode as _;
 use pkix_lint::{Lint, LintResult, SubjectKind};
 use pkix_lint_cabf::cabf_tls_br::{
-    BcCaFlagLint, EkuServerAuthLint, RsaKeySizeLint, SanRequiredLint, Sha1ProhibitedLint,
-    ValidityMaxLint,
+    BcCaFlagLint, BcSubscriberCaFlagLint, EkuServerAuthLint, RsaKeySizeLint, SanRequiredLint,
+    Sha1ProhibitedLint, ValidityMaxLint,
 };
 use x509_cert::Certificate;
 
@@ -1230,6 +1230,84 @@ fn rsa_min_key_size_distinguishes_the_two_bullets_of_6_1_5() {
     );
 }
 
+// --- cabf.br.tls.bc.subscriber_ca_flag ------------------------------------
+//
+// These three moved here with the lint. They were
+// `Rfc5280BasicConstraintsCaLeafLint`'s in `pkix-lint`, and the citation
+// audit found RFC 5280 §4.2.1.9 states no prohibition on an end-entity
+// certificate asserting `cA` -- only what follows when it is *not*
+// asserted. BR §7.1.2.7.8 is where `cA` "MUST be FALSE" for a
+// Subscriber certificate, so this is the crate that can cite the rule.
+//
+// Oracle: `openssl x509 -text` reports the cA flag for each fixture
+// (verified 2026-05-12):
+//
+// | fixture                      | BC.cA | cert role |
+// |------------------------------|-------|-----------|
+// | leaf-p256-365d-san-eku.der   | FALSE | leaf      |
+// | webpki-self-signed-365d.der  | TRUE  | self-CA   |
+//
+// The cA=TRUE fixture is deliberately a self-signed CA passed with
+// `SubjectKind::Leaf`: no all-extensions-set leaf-with-cA fixture
+// exists, and `check_cert` does not consult `kind` beyond the runner's
+// own `applies_to` filter, so this exercises the lint's logic faithfully.
+
+#[test]
+fn bc_subscriber_ca_flag_accepts_a_normal_leaf() {
+    let lint = BcSubscriberCaFlagLint;
+    let cert = load_cert!("leaf-p256-365d-san-eku.der");
+    assert_eq!(
+        lint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Pass
+    );
+}
+
+#[test]
+fn bc_subscriber_ca_flag_rejects_ca_true() {
+    let lint = BcSubscriberCaFlagLint;
+    let cert = load_cert!("webpki-self-signed-365d.der");
+    match lint.check_cert(&cert, SubjectKind::Leaf, 0) {
+        LintResult::Error(detail) => assert!(
+            detail.contains("cA=TRUE"),
+            "error detail must mention cA=TRUE; got: {detail}"
+        ),
+        other => panic!("expected Error, got: {other:?}"),
+    }
+}
+
+#[test]
+fn bc_subscriber_ca_flag_metadata_matches_the_br_section() {
+    let lint = BcSubscriberCaFlagLint;
+    assert_eq!(lint.id(), "cabf.br.tls.bc.subscriber_ca_flag");
+    assert_eq!(lint.citation(), "CA/B Forum TLS BR §7.1.2.7.8");
+    assert_eq!(
+        lint.title(),
+        "Subscriber certificate must not assert BasicConstraints.cA=TRUE"
+    );
+    assert_eq!(lint.severity(), Severity::Error);
+    assert_eq!(lint.scope(), Scope::Certificate);
+    assert_eq!(lint.applies_to(), SubjectKind::Leaf);
+    assert_eq!(lint.spec_section_id(), Some("cabf-tls-br-7.1.2.7.8"));
+}
+
+/// A leaf with no `BasicConstraints` at all passes.
+///
+/// The ASN.1 default for `cA` is FALSE, so an absent extension already
+/// satisfies "MUST be FALSE". This is the one place the two
+/// `BasicConstraints` lints differ in kind rather than in target:
+/// `cabf.br.tls.bc.ca_flag` *errors* on the absent case, because a CA
+/// certificate owes the extension, while a Subscriber certificate does
+/// not. A single lint keyed on `applies_to` could not express both.
+#[test]
+fn bc_subscriber_ca_flag_accepts_an_absent_extension() {
+    let lint = BcSubscriberCaFlagLint;
+    let cert = load_cert!("leaf-p256-365d-no-eku.der");
+    assert_eq!(
+        lint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Pass
+    );
+}
+
 // --- the bundle -----------------------------------------------------------
 
 /// `all_lints` is what `pkix_profiles_cabf::WebPkiProfile` returns, so
@@ -1248,6 +1326,14 @@ fn all_lints_holds_the_whole_bundle() {
         [
             "cabf.br.tls.aki.root_profile",
             "cabf.br.tls.bc.ca_flag",
+            // Arrived with the citation audit. It was
+            // `rfc5280.cert.bc.leaf_not_ca` in `pkix-lint`, where its own
+            // rustdoc quoted RFC 5280 §4.2.1.9 directly beneath a
+            // headline the quote refuted: that section states the two
+            // consequences of *not* asserting `cA`, not a prohibition on
+            // a leaf asserting it. BR §7.1.2.7.8 is where `cA` "MUST be
+            // FALSE" for a Subscriber certificate.
+            "cabf.br.tls.bc.subscriber_ca_flag",
             "cabf.br.tls.cn.matches_san",
             // BR §7.2, Scope::Crl (PKIX-74lu). The bundle now spans
             // scopes, so one runner serves run_cert and run_crl.
