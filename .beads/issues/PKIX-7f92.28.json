@@ -1,29 +1,26 @@
 {
-  "compaction_level": 0,
-  "content_hash": "fc9c152be0d7f181e88987903fe13057674ada72cdbc61a3139e863f9552b87d",
+  "id": "PKIX-7f92.28",
+  "title": "Finding.cert_sha256 hardcodes SHA-256 in the field name and type; algorithm-agility via CertDigest enum is foreclosed",
+  "description": "pkix-lint/src/lib.rs:1047 (field) + lib.rs:1097 (with_cert_sha256 builder) — Finding has:\n\n  pub struct Finding {\n      ...\n      #[cfg_attr(feature = \"serde\", serde(with = \"serde_helpers::cert_sha256_hex\"))]\n      pub cert_sha256: Option\u003c[u8; 32]\u003e,\n  }\n\n  impl Finding {\n      pub fn with_cert_sha256(mut self, cert_sha256: [u8; 32]) -\u003e Self { ... }\n  }\n\nThe field name and the [u8; 32] type bake SHA-256-specifically into the public evidence-pack provenance API. Once 1.0 ships:\n\n- Switching to SHA-384, SHA-3-256, or BLAKE3 requires a breaking change to the field name (cert_sha256 → cert_digest) AND the type.\n- Algorithm agility — letting different deployments stamp different digests — requires a tagged-enum field type, which is also a breaking change.\n\nCALLER IMPACT: Callers writing JSON ingest code key off the literal field name `cert_sha256` in serialized Findings. The OSCAL emitter at oscal/emit.rs uses `pkix-lint.cert-sha256` as a prop name. All of this is forever-stable on the day the crate hits 1.0.\n\nThis is not theoretical:\n- NIST SP 800-131A deprecates SHA-1 for digital signatures; SHA-256 is on a similar (longer) trajectory.\n- BR-style root-program ingestion is moving toward SHA-256 minimum, with some forums considering SHA-384.\n- Post-quantum cert profiles may want a wider digest.\n\nREMEDIATION OPTIONS:\n\n1. Rename field and type to an enum:\n   pub struct Finding { ..., pub cert_digest: Option\u003cCertDigest\u003e, ... }\n   #[non_exhaustive] pub enum CertDigest {\n       Sha256([u8; 32]),\n       // Future: Sha384([u8; 48]), Blake3([u8; 32]), ...\n   }\n   Update serde adapter to emit { \"alg\": \"sha-256\", \"hex\": \"...\" }.\n\n2. Keep the field name and type but document the SHA-256-only forever commitment explicitly in rustdoc so callers can plan around it. This is acceptable if SHA-256 is genuinely the workspace's permanent choice; document the decision so it is not later contested.\n\nOption 1 is more flexible and pre-1.0 has zero cost. Option 2 is simpler if SHA-256 is the deliberate choice — but the current rustdoc does not state this as a stability commitment, which leaves the field's evolution unstated.\n\nPKIX-7f92.1 already flags the cert_sha256_hex DESERIALIZER as panic-prone (non-ASCII hex). That is orthogonal to this finding. Both should be resolved before 1.0.",
+  "notes": "Bounded, and the half that is hard to change later is ALREADY\nself-describing. Closing with that recorded rather than reshaping the\ntype for a contingency with no driver.\n\nThe bead's worry is that `cert_sha256: Option\u003c[u8; 32]\u003e` hardcodes\nSHA-256 in a field name and a fixed-width type, foreclosing a\nCertDigest enum. True of the Rust type. Not true of the wire format,\nwhich is the part that outlives a decision:\n\n  OSCAL: the Observation prop is named `pkix-lint.cert-sha256`\n         (emit.rs), so the algorithm is in the KEY. A future digest is\n         a different prop name, and a consumer reading props by name\n         simply does not match the old one. Already forward-compatible.\n  serde: the field serialises under its own name for the same reason.\n\nSo the foreclosure is confined to the Rust struct, which is changeable\npre-1.0 and, after 1.0, extensible by adding a field rather than\nreplacing one -- a `cert_digest: Option\u003cCertDigest\u003e` can land alongside\n`cert_sha256` and the old field be deprecated, with no document-format\nbreak at all.\n\nWhat would trigger it: SHA-256 is used here for IDENTIFICATION, not\nsigning -- it answers \"which certificate is this finding about\". The\nproperty that matters is collision resistance, and a collision would let\ntwo certificates share provenance in an evidence pack. That is a real\nhazard and a distant one; there is no current driver, and no second\ndigest this workspace computes over a certificate.\n\nDoing it now would add an enum match to every Finding construction, the\nOSCAL emitter, the parser and the serde helpers, to represent one\nvariant. The cost is paid immediately and the benefit is contingent.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T16:01:04Z",
   "created_by": "Mark Atwood",
-  "description": "pkix-lint/src/lib.rs:1047 (field) + lib.rs:1097 (with_cert_sha256 builder) \u2014 Finding has:\n\n  pub struct Finding {\n      ...\n      #[cfg_attr(feature = \"serde\", serde(with = \"serde_helpers::cert_sha256_hex\"))]\n      pub cert_sha256: Option<[u8; 32]>,\n  }\n\n  impl Finding {\n      pub fn with_cert_sha256(mut self, cert_sha256: [u8; 32]) -> Self { ... }\n  }\n\nThe field name and the [u8; 32] type bake SHA-256-specifically into the public evidence-pack provenance API. Once 1.0 ships:\n\n- Switching to SHA-384, SHA-3-256, or BLAKE3 requires a breaking change to the field name (cert_sha256 \u2192 cert_digest) AND the type.\n- Algorithm agility \u2014 letting different deployments stamp different digests \u2014 requires a tagged-enum field type, which is also a breaking change.\n\nCALLER IMPACT: Callers writing JSON ingest code key off the literal field name `cert_sha256` in serialized Findings. The OSCAL emitter at oscal/emit.rs uses `pkix-lint.cert-sha256` as a prop name. All of this is forever-stable on the day the crate hits 1.0.\n\nThis is not theoretical:\n- NIST SP 800-131A deprecates SHA-1 for digital signatures; SHA-256 is on a similar (longer) trajectory.\n- BR-style root-program ingestion is moving toward SHA-256 minimum, with some forums considering SHA-384.\n- Post-quantum cert profiles may want a wider digest.\n\nREMEDIATION OPTIONS:\n\n1. Rename field and type to an enum:\n   pub struct Finding { ..., pub cert_digest: Option<CertDigest>, ... }\n   #[non_exhaustive] pub enum CertDigest {\n       Sha256([u8; 32]),\n       // Future: Sha384([u8; 48]), Blake3([u8; 32]), ...\n   }\n   Update serde adapter to emit { \"alg\": \"sha-256\", \"hex\": \"...\" }.\n\n2. Keep the field name and type but document the SHA-256-only forever commitment explicitly in rustdoc so callers can plan around it. This is acceptable if SHA-256 is genuinely the workspace's permanent choice; document the decision so it is not later contested.\n\nOption 1 is more flexible and pre-1.0 has zero cost. Option 2 is simpler if SHA-256 is the deliberate choice \u2014 but the current rustdoc does not state this as a stability commitment, which leaves the field's evolution unstated.\n\nPKIX-7f92.1 already flags the cert_sha256_hex DESERIALIZER as panic-prone (non-ASCII hex). That is orthogonal to this finding. Both should be resolved before 1.0.",
-  "ephemeral": 0,
-  "id": "PKIX-7f92.28",
-  "is_template": 0,
-  "issue_type": "task",
+  "updated_at": "2026-11-30T01:21:24.90742452Z",
+  "closed_at": "2026-11-30T01:21:24.90742452Z",
+  "close_reason": "Closed",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 2,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "Finding.cert_sha256 hardcodes SHA-256 in the field name and type; algorithm-agility via CertDigest enum is foreclosed",
-  "updated_at": "2026-05-14T16:01:04Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-7f92",
+      "type": "parent-child",
       "created_at": "2026-05-14T09:01:04Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-7f92",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }
