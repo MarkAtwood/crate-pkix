@@ -65,6 +65,11 @@ const STORES: &[(&str, usize)] = &[
     ("codesign-microsoft", 306),
     ("codesign-sigstore", 4),
     ("uefi-secureboot", 13),
+    // Germany's own CSCA archive: eight generations of national root,
+    // the seven link certificates joining them, and eight document
+    // signers. The point of it is the key rollover -- see
+    // third_party/trust-stores/de-csca/gen.py.
+    ("de-csca", 23),
     ("dod", 49),
     ("eca", 10),
     ("eu-eidas", 510),
@@ -1351,6 +1356,63 @@ const REFUSED: &[(&str, &str, AnchorDefect)] = &[
         "fido-mds",
         "f711869279abcff7",
         AnchorDefect::BasicConstraintsNotCritical,
+    ),
+    // de-csca's eight refusals are its eight document signers, and the
+    // refusal is correct rather than a finding. These are end-entity
+    // certificates the German CSCA issued for specific documents -- the
+    // Ankunftsnachweis, a barcode address sticker, a visa sticker --
+    // with no BasicConstraints extension, because an end entity owes
+    // none. A trust-anchor profile refusing them is the profile
+    // working: they were never anchors.
+    //
+    // What makes them worth vendoring anyway is the EKU. Each asserts
+    // `0.4.0.127.0.7.3.5.1.1`, in BSI's own private arc, which is the
+    // shape a verifier gets wrong by reading an unrecognised EKU as
+    // "not permitted" rather than "not mine to judge".
+    //
+    // Every root and link certificate in that store is accepted, which
+    // is the half worth noticing: eight generations of national root
+    // and the seven link certificates joining them all pass the anchor
+    // profile unchanged.
+    (
+        "de-csca",
+        "14268161b24cf1c0",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "413bf0e878ecff5c",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "67259eda64d55f68",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "cae96fd31c89acb5",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "cd5bcaa62d5b6139",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "cdcea47ab13a774f",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "e2321e0b263be25c",
+        AnchorDefect::BasicConstraintsMissing,
+    ),
+    (
+        "de-csca",
+        "ea416b266ae44dc3",
+        AnchorDefect::BasicConstraintsMissing,
     ),
     (
         "fido-mds",

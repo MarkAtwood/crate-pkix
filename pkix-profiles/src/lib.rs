@@ -125,7 +125,6 @@ pub use x509_cert::Certificate;
 // from pkix-profiles-cabf because these are standards-body identifiers that
 // the RFC-baseline profiles depend on; coupling them to a CA/B Forum crate
 // would invert the dependency direction.
-const ID_KP_SERVER_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
 const ID_KP_CLIENT_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.2");
 const ID_KP_CODE_SIGNING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.3");
 const ID_KP_EMAIL_PROTECTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.4");
@@ -341,13 +340,21 @@ impl Profile for BasicTlsProfile {
 
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
-        // RFC 6125 §6: hostname matching against SAN dNSName entries is the
-        // standard for TLS server identity verification. Require a non-empty
-        // SAN so leaves declare their identity in the standard way.
+        // RFC 9525 §4.1 rule 1: "The certificate MUST include at least
+        // one identifier". Requiring a non-empty SAN is that rule at the
+        // policy layer. (RFC 6125, which this comment used to cite, was
+        // obsoleted by RFC 9525.)
         p.require_subject_alt_name = true;
-        // RFC 5280 §4.2.1.12: id-kp-serverAuth is the universally-required
-        // EKU for any certificate intended for TLS server use.
-        p.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
+        // No `required_leaf_eku`. This used to set `id-kp-serverAuth`
+        // and cite "RFC 5280 §4.2.1.12: the universally-required EKU",
+        // which is false twice over: §4.2.1.12 makes the extension
+        // optional and governs only the processing of one already
+        // present, and no IETF document requires any purpose of a TLS
+        // server certificate. The citation audit removed the matching
+        // lint and this crate's prose, and missed this -- so the false
+        // claim went on being *enforced* here after it stopped being
+        // documented. The rule is CA/B Forum BR §7.1.2.7.10's; see
+        // `pkix_profiles_cabf::WebPkiProfile`. (PKIX-s519)
         p
     }
 
@@ -1315,17 +1322,33 @@ mod tests {
         let p = basic_tls_policy(NOW);
         assert!(
             p.require_subject_alt_name,
-            "basic_tls_policy: require_subject_alt_name must be true (RFC 6125 §6)"
+            "basic_tls_policy: require_subject_alt_name must be true (RFC 9525 §4.1 rule 1)"
         );
     }
 
+    /// `basic_tls_policy` requires no EKU, and the absence is the point.
+    ///
+    /// This asserted the opposite until the citation audit. No IETF
+    /// document requires a TLS server certificate to carry any
+    /// `extendedKeyUsage` purpose: RFC 5280 §4.2.1.12 makes the
+    /// extension optional and governs only the processing of one
+    /// already present, RFC 8446 defines EKU *matching* against a
+    /// request rather than a carriage requirement, and RFC 5246 does
+    /// not mention it. The rule belongs to CA/B Forum BR §7.1.2.7.10
+    /// and so to `pkix_profiles_cabf::WebPkiProfile`.
+    ///
+    /// The audit caught the lint and this crate's prose and missed the
+    /// policy, so the claim went on being enforced after it stopped
+    /// being documented -- which is why this test now pins the absence
+    /// rather than leaving it unasserted. (PKIX-s519)
     #[test]
-    fn basic_tls_policy_requires_server_auth_eku() {
+    fn basic_tls_policy_requires_no_eku() {
         let p = basic_tls_policy(NOW);
-        let ekus = p.required_leaf_eku.as_deref().unwrap_or(&[]);
         assert!(
-            ekus.contains(&ID_KP_SERVER_AUTH),
-            "basic_tls_policy: required_leaf_eku must contain id-kp-serverAuth"
+            p.required_leaf_eku.is_none(),
+            "basic_tls_policy must require no EKU: no RFC states one, and \
+             the forum's rule belongs to WebPkiProfile; got {:?}",
+            p.required_leaf_eku
         );
     }
 
@@ -1459,6 +1482,12 @@ mod tests {
         let mut policy = basic_smime_policy(NOW);
         // webpki-self-signed-365d has serverAuth EKU; override required EKU to serverAuth
         // so the EKU check passes and the rfc822Name SAN type check fires.
+        // Declared here rather than at module scope: no profile in this
+        // crate requires an EKU any more, so a module-level constant
+        // would be dead code. This test overrides the policy to make a
+        // different check fire, which is the only remaining use.
+        const ID_KP_SERVER_AUTH: ObjectIdentifier =
+            ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
         policy.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
         assert!(
             matches!(
@@ -1539,10 +1568,24 @@ mod tests {
         );
     }
 
-    /// Likewise for a missing EKU, which `required_leaf_eku` does not treat as
-    /// unrestricted even though RFC 5280 §4.2.1.12 does.
+    /// An EKU-less leaf validates under BOTH RFC profiles now, and the
+    /// contrast this test was built on is gone.
+    ///
+    /// It used to assert that `basic_smtp_mta_policy` accepted such a
+    /// leaf while `basic_tls_policy` refused it with `MissingEku`. That
+    /// refusal came from `required_leaf_eku = [id-kp-serverAuth]`,
+    /// citing "RFC 5280 §4.2.1.12: the universally-required EKU" --
+    /// which that section does not say. It makes the extension optional
+    /// and governs only the processing of one already present, and no
+    /// IETF document requires a purpose of a TLS server certificate.
+    /// `WebPkiProfile` carries the real rule, CA/B Forum BR
+    /// §7.1.2.7.10.
+    ///
+    /// So the test keeps its subject by changing what it asserts: an
+    /// EKU-less leaf is not a defect under either RFC-only profile, and
+    /// the profile that refuses it is the forum one. (PKIX-s519)
     #[test]
-    fn a_leaf_without_an_eku_passes_here_and_fails_the_tls_profile() {
+    fn a_leaf_without_an_eku_passes_both_rfc_profiles() {
         let leaf = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/leaf-p256-365d-no-eku.der"
         ));
@@ -1563,19 +1606,11 @@ mod tests {
         )
         .expect("an EKU-less MTA certificate must validate under the SMTP profile");
 
-        assert!(
-            matches!(
-                pkix_path::validate_path(
-                    &chain,
-                    &anchors,
-                    &basic_tls_policy(NOW),
-                    &EcdsaP256Verifier
-                ),
-                Err(pkix_path::Error::MissingEku)
-            ),
-            "an absent EKU fails BasicTlsProfile, which is why this profile omits \
-             the requirement rather than relying on RFC 5280's unrestricted reading"
-        );
+        pkix_path::validate_path(&chain, &anchors, &basic_tls_policy(NOW), &EcdsaP256Verifier)
+            .expect(
+                "and under the TLS profile too: no RFC requires an EKU, so an \
+                 EKU-less leaf is not an RFC defect",
+            );
     }
 
     /// Dates are **not** relaxed. RFC 7671 §5.2 grants DANE-TA(2) no

@@ -143,7 +143,7 @@ pub use der::asn1::ObjectIdentifier;
 #[derive(Debug, Clone)]
 pub struct PkixServerCertVerifier<
     V = DefaultVerifier,
-    P = pkix_profiles::BasicTlsProfile,
+    P = RustlsTlsProfile,
     R = NoRevocation,
     A = NoAiaFetcher,
 > {
@@ -154,10 +154,73 @@ pub struct PkixServerCertVerifier<
     aia: A,
 }
 
+/// The profile this verifier defaults to: RFC 5280 plus the one CA/B
+/// Forum rule a rustls drop-in cannot omit.
+///
+/// # Why not `pkix_profiles::BasicTlsProfile` alone
+///
+/// That profile is RFC-only by intent, and no IETF document requires a
+/// TLS server certificate to assert `id-kp-serverAuth`. RFC 5280
+/// §4.2.1.12 makes `extendedKeyUsage` optional and governs only the
+/// processing of one already present; RFC 8446 defines how a
+/// certificate's EKU *matches a request* rather than a carriage
+/// requirement; RFC 5246 does not mention the extension. The rule is
+/// CA/B Forum BR §7.1.2.7.10's.
+///
+/// But this crate is a drop-in [`rustls::client::danger::ServerCertVerifier`],
+/// and the verifier it replaces **does** require the purpose:
+/// `rustls-webpki`'s `verify_is_valid_tls_server_cert` is per-purpose by
+/// construction. A replacement that accepted a code-signing certificate
+/// for TLS where the original refused it would be a silent weakening of
+/// the thing it was dropped into, which is the worst shape a
+/// compatibility shim can have.
+///
+/// So the rule is applied here, at the deployment, with the citation it
+/// actually has. That is the three-policy-classes split in
+/// AGENTS.md non-negotiable #5 working as intended: the framework stays
+/// RFC-only, and a deployment adds its own requirement under its own
+/// authority rather than having one invented for it.
+///
+/// A caller wanting the rest of the CA/B Forum overlay -- validity
+/// caps, key-size floors, the SHA-1 prohibition -- wants
+/// `pkix_profiles_cabf::WebPkiProfile`, which
+/// [`builder`](PkixServerCertVerifier::builder) accepts.
+///
+/// Until the citation audit (`PKIX-s519`) this requirement arrived
+/// through `BasicTlsProfile`, which set it citing RFC 5280 §4.2.1.12 --
+/// a rule that section does not state. The behaviour here is unchanged;
+/// only the authority for it is now correct.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RustlsTlsProfile;
+
+impl Profile for RustlsTlsProfile {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.rustls-dropin"
+    }
+
+    fn version(&self) -> &'static str {
+        "RFC 5280 + RFC 9525 + CA/B Forum BR §7.1.2.7.10"
+    }
+
+    fn policy(&self, now_unix: u64) -> pkix_path::ValidationPolicy {
+        let mut p = pkix_profiles::BasicTlsProfile.policy(now_unix);
+        // id-kp-serverAuth, 1.3.6.1.5.5.7.3.1. CA/B Forum BR
+        // §7.1.2.7.10's Subscriber EKU table lists it as MUST.
+        p.required_leaf_eku = Some(vec![der::asn1::ObjectIdentifier::new_unwrap(
+            "1.3.6.1.5.5.7.3.1",
+        )]);
+        p
+    }
+
+    fn policy_oids(&self) -> &[der::asn1::ObjectIdentifier] {
+        pkix_profiles::BasicTlsProfile.policy_oids()
+    }
+}
+
 impl PkixServerCertVerifier {
     /// Build a verifier over `anchors` with this workspace's defaults:
     /// [`DefaultVerifier`] for signatures,
-    /// [`pkix_profiles::BasicTlsProfile`] for the certificate profile
+    /// [`RustlsTlsProfile`] for the certificate profile
     /// (RFC 5280 plus RFC 6125 plus the serverAuth EKU), and no
     /// revocation or AIA fetching.
     ///
@@ -175,7 +238,7 @@ impl PkixServerCertVerifier {
         Self {
             anchors,
             verifier: DefaultVerifier,
-            profile: pkix_profiles::BasicTlsProfile,
+            profile: RustlsTlsProfile,
             revocation: NoRevocation,
             aia: NoAiaFetcher,
         }

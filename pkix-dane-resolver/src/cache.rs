@@ -11,7 +11,7 @@
 //! > they SHOULD be configured to do so.
 //!
 //! A platform resolver already caches, and hickory's own response cache
-//! applies underneath [`HickoryTlsaResolver`][super::HickoryTlsaResolver].
+//! applies underneath [`HickoryTlsaResolver`](crate::HickoryTlsaResolver).
 //! So this wrapper is not here to make DANE work; it is here because a
 //! caller who wants a cache at the [`TlsaResponse`] layer -- one they can
 //! inspect, persist, or share between resolvers -- should not have to

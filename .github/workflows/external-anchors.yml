@@ -415,6 +415,12 @@ jobs:
           # watched.
           - adobe-aatl
           - af-national
+          # de-csca drifts for three different reasons and the issue body
+          # says so: a new generation adds a root AND a link certificate
+          # (a real CSCA roll), the CRL reissues roughly quarterly with no
+          # certificate change behind it, and a shrunk corpus is a short
+          # fetch across 24 requests.
+          - de-csca
           - android-attest
           - apple-attest
           - attest-tee

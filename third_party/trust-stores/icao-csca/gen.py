@@ -470,6 +470,85 @@ def is_self_signed(pem: str) -> bool:
         return proc.returncode == 0
 
 
+def key_params(text: str) -> str:
+    """`explicit`, `named` or `rsa`, for the TSV's `key_params` column.
+
+    The one column here that records a *profile layering* rather than a
+    property, so it is worth saying what it is for -- and worth not
+    overstating, which the first draft of this docstring did.
+
+    Almost every EC certificate in this store carries explicit domain
+    parameters: 172 of 176, with 4 named curves. That is required of
+    them, which makes the 4 the anomaly rather than the 172 -- they are
+    the certificates whose issuer did not follow the profile it was
+    issued under, and they are identifiable here by fingerprint for
+    exactly that reason. ICAO Doc 9303 Part 12 section 4.1.6.3: "The
+    elliptic curve domain parameters used to generate the ECDSA key pair
+    MUST be described explicitly in the parameters of the public key,
+    i.e. parameters MUST be of type ECParameters (no named curves, no
+    implicit parameters) and MUST include the optional co-factor."
+
+    OpenSSL refuses to verify such a certificate at all, with "error 94
+    ... Certificate public key has explicit ECC parameters", and RFC 5480
+    section 2.1.1 says `specifiedCurve` "MUST NOT be used". So it is
+    tempting to record 176 violations of a MUST NOT. That would be true
+    as stated and wrong in substance.
+
+    The two specifications are layered, not opposed, and each knows
+    where the other sits:
+
+      * RFC 5480 section 5 says it "contains a conformant subset of the
+        ASN.1 module defined in [X9.62]", and that "if an implementation
+        needs to use these options, then use the [X9.62] ASN.1 module".
+        Its ASN.1 comment scopes the prohibition out loud: "implicitCurve
+        and specifiedCurve MUST NOT be used *in PKIX*".
+      * Doc 9303 Part 12 section 4.1.6.3 cites X9.62 as its normative
+        base -- "SHALL use [X9.62] or [ISO/IEC 15946]" -- and requires
+        the option RFC 5480's subset leaves out.
+      * RFC 3279, which RFC 5480 updates, permitted all three forms in
+        2002. The narrowing came in 2009, after this PKI was specified.
+
+    So these certificates are conformant to the module they cite, and
+    outside the subset PKIX profiles. Nothing here is broken. What is
+    true, and worth measuring rather than arguing, is that a verifier
+    applying RFC 5480's subset cannot validate 172 of the 609 roots
+    here, 28 percent of them -- which is a question about whose profile is being
+    enforced, not a defect in the certificates. See non-negotiable #5 on
+    the three policy classes and their different owners.
+
+    AND THE COLUMN INVERTS THE FINDING, which is why it is worth a
+    column rather than a sentence in this header. The four named-curve
+    certificates are the non-conformant ones -- Doc 9303 says named
+    curves MUST NOT be used, and these four use them. They are three
+    Algerian (`C = DZ, O = Gov, OU = MICL, CN = CSCA-ALGERIA`: two roots
+    and a link certificate) and one Israeli (`CN = EPPCSCA, C = IL,
+    O = State of Israel, OU = PIBA` link certificate).
+
+    So a verifier enforcing RFC 5480's subset against this corpus would
+    accept exactly the four certificates that break their own profile
+    and reject the 172 that honour it. That is not a hypothetical about
+    profile layering; it is what `openssl verify` does to this file
+    today, and it is the single best argument in this directory for
+    keeping the question "whose profile?" separate from the question
+    "is this certificate well-formed?".
+
+    Per-certificate rather than counted, because that inversion is only
+    actionable with fingerprints: `vendored_stores.rs` pins every
+    certificate the profile refuses, and these four are the ones whose
+    refusal would mean something different from the other 172's.
+
+    Detected by the absence of openssl's `ASN1 OID:` line, which it
+    prints only for a named curve. Explicit parameters print `Field
+    Type`, `Prime`, `A`, `B`, `Generator`, `Order` and `Cofactor`
+    instead.
+    """
+    if "rsaEncryption" in text:
+        return "rsa"
+    if "id-ecPublicKey" not in text and "ecPublicKey" not in text:
+        return "other"
+    return "named" if "ASN1 OID:" in text else "explicit"
+
+
 def country_of(subject: str) -> str:
     for part in subject.split(","):
         k, _, v = part.partition("=")
@@ -499,7 +578,7 @@ def build() -> tuple[str, str]:
 
     pem_blocks: list[str] = []
     rows: list[str] = []
-    header = COLUMNS + ["country", "kind"]
+    header = COLUMNS + ["country", "kind", "key_params"]
     rows.append("\t".join(header))
 
     for index, der in enumerate(unique):
@@ -528,6 +607,7 @@ def build() -> tuple[str, str]:
                     field(pem, "-issuer"),
                     country_of(subject),
                     "root" if root else "link",
+                    key_params(text),
                 ]
             )
         )
@@ -601,7 +681,13 @@ def main() -> None:
     pem_path.write_text(pem)
     tsv_path.write_text(tsv)
     n = pem.count("BEGIN CERTIFICATE")
-    roots = sum(1 for line in tsv.splitlines()[1:] if line.endswith("\troot"))
+    # By column name, not by position. This counted `line.endswith("\troot")`
+    # until `key_params` was appended after `kind`, at which point it
+    # reported 0 roots while the data stayed correct -- a summary that
+    # lied about a file it had just written.
+    lines = tsv.splitlines()
+    kind_at = lines[0].split("\t").index("kind")
+    roots = sum(1 for line in lines[1:] if line.split("\t")[kind_at] == "root")
     print(f"{pem_path.name}  {n} certificates ({roots} roots, {n - roots} link)")
     print(f"{tsv_path.name}  {len(tsv.splitlines()) - 1} rows")
 

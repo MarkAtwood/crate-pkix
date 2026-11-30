@@ -426,10 +426,35 @@ fn basictls_profile_rejects_a_matching_san_without_serverauth() {
     let name = ServerName::dns_name("foo.example.com").unwrap();
     let anchors = anchors();
 
-    // Control: under Rfc5280Profile, which requires no EKU, this very
-    // certificate and target validate. So the rejection below is the
-    // profile's doing and not a defect in the fixture.
-    let permissive = verify_tls_server(
+    // A code-signing leaf with a matching DNS SAN validates under BOTH
+    // RFC-only profiles, and that is the correct answer however much it
+    // reads like a gap.
+    //
+    // This test asserted the opposite: `Rfc5280Profile` accepts (no EKU
+    // required) while `BasicTlsProfile` rejects. The rejection came from
+    // `required_leaf_eku = [id-kp-serverAuth]`, which cited RFC 5280
+    // §4.2.1.12 for a rule that section does not contain -- it makes the
+    // extension optional and governs only the processing of one already
+    // present, and no IETF document requires a purpose of a TLS server
+    // certificate. The citation audit deleted the matching lint and the
+    // prose, and missed three enforcement sites: `BasicTlsProfile::policy`,
+    // a `pkix-profiles` unit test, and this one.
+    //
+    // The concern is real -- a certificate issued for code signing should
+    // not serve TLS -- but the rule that forbids it is CA/B Forum BR
+    // §7.1.2.7.10's, enforced by `pkix_profiles_cabf::WebPkiProfile` and
+    // by `cabf.br.tls.eku.server_auth`. `pkix-chain` does not depend on
+    // that crate, so the contrast cannot be drawn here; it is drawn in
+    // `pkix-profiles-cabf/tests/web_pki_profile_lints.rs`
+    // (`the_profile_refuses_a_leaf_with_no_eku`).
+    //
+    // What this test still earns its place for: proving that the EKU is
+    // the ONLY thing distinguishing these two profiles on this fixture.
+    // Both accept, so a future change that makes `BasicTlsProfile` reject
+    // a code-signing leaf has either re-added an uncited requirement or
+    // found a real RFC rule, and either way it should fail here and be
+    // explained. (PKIX-s519)
+    let under_rfc5280 = verify_tls_server(
         &chain,
         &anchors,
         &name,
@@ -440,11 +465,12 @@ fn basictls_profile_rejects_a_matching_san_without_serverauth() {
         &NoAiaFetcher,
     );
     assert!(
-        permissive.is_ok(),
-        "the fixture must be valid under a profile that requires no EKU; got {permissive:?}"
+        under_rfc5280.is_ok(),
+        "Rfc5280Profile must accept a codeSigning leaf with a matching DNS \
+         SAN; got {under_rfc5280:?}"
     );
 
-    let result = verify_tls_server(
+    let under_basic_tls = verify_tls_server(
         &chain,
         &anchors,
         &name,
@@ -455,9 +481,11 @@ fn basictls_profile_rejects_a_matching_san_without_serverauth() {
         &NoAiaFetcher,
     );
     assert!(
-        result.is_err(),
-        "BasicTlsProfile requires id-kp-serverAuth; a codeSigning leaf with a \
-         matching DNS SAN must still be rejected, but it was accepted"
+        under_basic_tls.is_ok(),
+        "BasicTlsProfile must accept it too: no RFC requires a TLS server \
+         certificate to assert id-kp-serverAuth, so refusing it would be an \
+         uncited rule. The forum's rule lives in WebPkiProfile. Got \
+         {under_basic_tls:?}"
     );
 }
 
