@@ -1,10 +1,108 @@
-# `typos` configuration.
+# typos configuration.
 #
-# Only for identifiers that are fixed by a specification and would be WRONG if
-# "corrected". Nothing here is a spelling preference.
+# The CI gate (.github/workflows/quality-gates.yml) used to name a
+# subset of crates because the repository was not typos-clean as a
+# whole, with a comment noting that a gate allowed to fail is not a
+# gate. This file is what lets the gate cover everything: the findings
+# outside that subset were almost entirely false positives of three
+# kinds, and each is handled here rather than by narrowing the gate.
+
+[files]
+# Binary fixtures. These are DER, DNS wire format and signature blobs;
+# scanning them as text finds "words" inside certificate contents and
+# inside the random bytes of a signature. `cn-csca-mixed-string-types.der`
+# alone yields several, from a German CA's name.
+extend-exclude = [
+    # Vendored upstream code and corpora. 8,986 of the 9,020 findings
+    # before this entry were here; none of them are ours to fix, and a
+    # gate that reports them is a gate nobody reads.
+    "third_party/",
+    "*.der",
+    "*.pem",
+    "*.crt",
+    "*.cer",
+    "*.crl",
+    "*.p7b",
+    "*.p12",
+    "*.bin",
+    "*.wire",
+]
+
+# Data files whose content is other people's names. CCADB's root list
+# carries CA organisation names in Spanish, German and Catalan
+# ("Certificacion", "Instituto", "ANF", "Ges"); "correcting" any of them
+# would make the fixture stop describing the store it was exported from.
+[type.tsv]
+extend-glob = ["*.tsv"]
+check-file = false
 
 [default.extend-words]
-# RFC 8460 §4.4's field name is "receiving-mx-helo", and HELO is the SMTP
-# command (RFC 5321 §4.1.1.1). Renaming it would change the wire format and
-# break every receiver.
+# --- real words typos does not know -------------------------------------
+#
+# GOST is the Russian federal cryptographic standard family (GOST
+# R 34.10-2012 signatures, GOST R 34.11-2012 Streebog hashes), named
+# throughout the algorithm registries this workspace reads. Not "ghost".
+GOST = "GOST"
+gost = "gost"
+# Both spellings are current English; this workspace uses the -eable
+# form consistently, in prose and in one LintResult detail string.
+unparseable = "unparseable"
+UNPARSEABLE = "UNPARSEABLE"
+# "mis-encoded", "mis-ordered": the hyphenated prefix, not "miss".
+mis = "mis"
+
+# --- fragments of identifiers and encoded data --------------------------
+#
+# `xn--caf-dma.example` is the A-label of `café.example`, used as the
+# IDN test domain throughout the RFC 9598 SmtpUTF8Mailbox lints. The
+# punycode is the point: the lints exist to require this form.
+caf = "caf"
+# Inside `aki-subordinate-aci`, a CA/B Forum profile fixture name.
+aci = "aci"
+# Inside hex digest prefixes quoted in test documentation, e.g.
+# `d0f68d2ba5454d25`.
+ba = "ba"
+# Inside "SHOULDs" and "SEQUENCEs" -- RFC vocabulary pluralised.
+SHOUL = "SHOUL"
+SEQUENC = "SEQUENC"
+Certi = "Certi"
+
+# --- deliberate, and load-bearing ---------------------------------------
+#
+# `O=Chinese Governmant` in pkix-path/tests/names_match_mixed_string_types.rs
+# is a COUNTER-name: the fixture certificate's real subject reads
+# `O=Chinese Government`, and the test asserts the two do not match. The
+# single changed character is the whole test. Correcting the spelling
+# would make the names identical and invert the assertion.
+Governmant = "Governmant"
+
+# --- SMTP and DNS protocol vocabulary -----------------------------------
+#
+# HELO is the SMTP greeting verb (RFC 5321 §4.1.1.1), named in TLSRPT's
+# `receiving-mx-helo` field. Not "hello".
 helo = "helo"
+HELO = "HELO"
+
+# --- fragments of hex digests quoted in test documentation --------------
+#
+# `vendored_stores.rs` cites SHA-256 prefixes for the roots it pins;
+# three-letter runs inside them collide with dictionary words.
+ded = "ded"
+ede = "ede"
+dbe = "dbe"
+
+# --- deliberate coinages and possessives --------------------------------
+#
+# A test named `a_ca_is_not_asked_a_leafs_questions`: "a leaf's
+# questions", and an identifier cannot carry the apostrophe.
+leafs = "leafs"
+# "std-ful", i.e. not no_std. pkix-difftest's crate docs.
+ful = "ful"
+# Truncated with an ellipsis inside a results table.
+Certificat = "Certificat"
+
+# --- test vectors quoted verbatim ---------------------------------------
+#
+# RFC 4648 section 10's base64 vectors are "", "f", "fo", "foo", "foob",
+# "fooba", "foobar". The two-letter one is the vector, not a word.
+fo = "fo"

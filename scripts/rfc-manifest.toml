@@ -523,9 +523,9 @@ why = """
 Email address and message syntax, cited by the S/MIME and MTA-STS paths for what a mailbox is.
 """
 
-# Algorithm and key identifiers. The OIDs and encodings are pinned by cons
-# t-oid and the RustCrypto crates; these are cited for which OID means wha
-# t.
+# Algorithm and key identifiers. The OIDs and encodings are pinned by
+# const-oid and the RustCrypto crates; these are cited for which OID
+# means what.
 [rfc3174]
 disposition = "context"
 why = """

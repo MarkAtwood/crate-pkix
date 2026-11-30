@@ -117,26 +117,21 @@ jobs:
       - name: Install typos
         uses: taiki-e/install-action@v2
         with:
-          tool: typos-cli
+          # Pinned. typos ships a dictionary, and an unpinned install
+          # turns this gate red on a dictionary update with no change to
+          # the repository -- which is how it came to be failing on its
+          # own path list: `helo`, the SMTP greeting verb, became a
+          # dictionary entry. A gate that can fail without anyone
+          # touching the code teaches people to ignore it.
+          tool: typos-cli@1.52.2
 
       - name: typos
-        # The repository is not yet typos-clean as a whole, so this checks the
-        # crates that are. Remove the path list once the rest is cleaned up —
-        # tracked separately; a gate that is allowed to fail is not a gate.
-        run: |
-          typos \
-            pkix-dane \
-            pkix-dane-resolver \
-            pkix-dnssec-anchor \
-            pkix-aia-http \
-            pkix-chain \
-            pkix-mta-sts \
-            pkix-mta-sts-http \
-            pkix-mta-sts-resolver \
-            pkix-net-guard \
-            pkix-revocation-http \
-            pkix-tlsrpt \
-            pkix-truststore-system
+        # The whole workspace, with no path list. `_typos.toml` carries
+        # the allowlist that makes that possible, and says why for each
+        # entry -- GOST, the SMTP HELO verb, CCADB's Spanish and German
+        # CA names, RFC 4648's base64 vectors, and one deliberate
+        # misspelling that a names-matching test depends on.
+        run: typos
 
       - name: OS surface
         # Fails when a crate's production code acquires a dependency on an

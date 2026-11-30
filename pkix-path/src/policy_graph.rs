@@ -282,22 +282,22 @@ impl PolicyGraph {
         // it into one node per user policy not already in valid_policy_node_set.
         if let Some(pos) = self.levels[n]
             .iter()
-            .position(|nd| nd.valid_policy == OID_ANY_POLICY)
+            .position(|node| node.valid_policy == OID_ANY_POLICY)
         {
             let any_leaf = self.levels[n].remove(pos);
             let vpns: BTreeSet<ObjectIdentifier> = self
                 .levels
                 .iter()
                 .flatten()
-                .filter(|nd| nd.has_any_policy_parent())
-                .map(|nd| nd.valid_policy)
+                .filter(|node| node.has_any_policy_parent())
+                .map(|node| node.valid_policy)
                 .collect();
             for p in user_set {
                 if vpns.contains(p) {
                     continue;
                 }
                 let level = &mut self.levels[n];
-                if let Some(existing) = level.iter_mut().find(|nd| nd.valid_policy == *p) {
+                if let Some(existing) = level.iter_mut().find(|node| node.valid_policy == *p) {
                     // Already present under non-anyPolicy parents: unique
                     // per level, so add the anyPolicy parent to that node.
                     existing.parents.push(OID_ANY_POLICY);
@@ -510,7 +510,7 @@ mod tests {
     /// §6.1.5(g)(iii)(3) attaches the `anyPolicy` parent to the node that
     /// already carries that user policy.
     ///
-    /// The lookup is `find(|nd| nd.valid_policy == *p)`: present, the
+    /// The lookup is `find(|node| node.valid_policy == *p)`: present, the
     /// `anyPolicy` parent joins that node's parent list; absent, a new node
     /// is created. Read as `!=` it matches any *other* node, so for a leaf
     /// holding exactly the sought policy it finds nothing and takes the
