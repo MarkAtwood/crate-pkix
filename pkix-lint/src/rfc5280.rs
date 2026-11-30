@@ -78,7 +78,7 @@ use der::{asn1::ObjectIdentifier, Decode as _};
 use x509_cert::Certificate;
 
 use crate::{
-    cert::{asserts_ca, find_extension, is_self_issued},
+    cert::{asserts_ca, find_extension, is_self_issued, is_unsigned_certificate},
     truncate_for_detail, Lint, LintParameter, LintResult, ParameterError, Scope, Severity,
     SubjectKind,
 };
@@ -965,6 +965,16 @@ fn decode_name_constraints(cert: &Certificate) -> Option<x509_cert::ext::pkix::N
 ///   certificate-scope lint cannot check the signature, and why
 ///   erring toward `NotApplicable` is the right direction for a lint
 ///   whose finding would otherwise be unfalsifiable.
+/// - The certificate is unsigned in the [RFC 9925][rfc9925] §3.1 sense
+///   → `NotApplicable`. §3.3 amends RFC 5280 §4.2.1.1 itself: "This
+///   document updates \[RFC5280\] to also permit omitting the authority
+///   key identifier in unsigned certificates." This is a second
+///   exception and not a reading of the first — RFC 9925 §3.2 says an
+///   unsigned certificate "is not considered self-signed or
+///   self-issued", and its short placeholder-issuer form is not even
+///   structurally self-issued, so without §3.3 this lint would report a
+///   certificate for omitting an extension the document defining it
+///   says to omit. See [`is_unsigned_certificate`].
 /// - `authorityKeyIdentifier` absent → `Error`.
 /// - Present, decodable, `keyIdentifier` absent → `Error`.
 /// - Present, not decodable → `NotApplicable`;
@@ -980,6 +990,8 @@ fn decode_name_constraints(cert: &Certificate) -> Option<x509_cert::ext::pkix::N
 /// a self-issued CA, where the issuer is the certificate itself; CA/B
 /// Forum BR §7.1.2.1.3 states that case as its own requirement and
 /// `pkix_lint_cabf::cabf_tls_br::AkiRootProfileLint` checks it.
+///
+/// [rfc9925]: https://www.rfc-editor.org/rfc/rfc9925#section-3.3
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rfc5280AkiRequiredLint;
 
@@ -1017,7 +1029,13 @@ impl Lint for Rfc5280AkiRequiredLint {
     }
 
     fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
-        if is_self_issued(cert) {
+        // RFC 5280 §4.2.1.1's own exception, and RFC 9925 §3.3's
+        // amendment to it. The second is not a reading of the first: an
+        // unsigned certificate is explicitly "not considered
+        // self-signed or self-issued" (RFC 9925 §3.2), so without the
+        // amendment the placeholder-issuer form would be reported for
+        // omitting an extension the RFC that defines it says to omit.
+        if is_self_issued(cert) || is_unsigned_certificate(cert) {
             return LintResult::NotApplicable;
         }
 
@@ -1025,7 +1043,8 @@ impl Lint for Rfc5280AkiRequiredLint {
             return LintResult::error(
                 "certificate has no authorityKeyIdentifier extension; RFC 5280 \
                  §4.2.1.1 requires the keyIdentifier field in every certificate \
-                 a conforming CA issues, and this certificate is not self-issued",
+                 a conforming CA issues, and this certificate is neither \
+                 self-issued nor unsigned",
             );
         };
 
@@ -4557,6 +4576,130 @@ mod tests {
                 LintResult::Pass
             );
         }
+    }
+
+    // --- RFC 9925 unsigned certificates --------------------------------
+
+    /// Turn a certificate into a conforming RFC 9925 §3.1 unsigned one:
+    /// both `AlgorithmIdentifier`s set to `id-alg-unsigned` with
+    /// parameters omitted, and a zero-length `signatureValue`.
+    ///
+    /// `placeholder_issuer` picks between §3.2's two permitted forms.
+    /// `true` gives the single-RDN `id-rdna-unsigned` name, which is the
+    /// form that is *not* structurally self-issued and so the one that
+    /// reaches the lint's RFC 9925 §3.3 exception rather than RFC 5280
+    /// §4.2.1.1's.
+    fn make_unsigned(base: &Certificate, placeholder_issuer: bool) -> Certificate {
+        let unsigned_alg = x509_cert::spki::AlgorithmIdentifierOwned {
+            oid: ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.6.36"),
+            parameters: None,
+        };
+        crate::raw_cert::edit_cert(base, |c| {
+            c.tbs_certificate.signature = unsigned_alg.clone();
+            c.signature_algorithm = unsigned_alg;
+            c.signature = der::asn1::BitString::new(0, []).expect("empty BIT STRING");
+            if placeholder_issuer {
+                // 1.3.6.1.5.5.7.25.1=#0C00 — RFC 9925 §3.2's
+                // id-rdna-unsigned with a zero-length UTF8String.
+                c.tbs_certificate.issuer = x509_cert::name::Name::from_der(&[
+                    0x30, 0x10, 0x31, 0x0e, 0x30, 0x0c, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05,
+                    0x07, 0x19, 0x01, 0x0c, 0x00,
+                ])
+                .expect("decode the id-rdna-unsigned placeholder name");
+            }
+        })
+    }
+
+    /// The predicate reads the inner `signature` field, and an ordinary
+    /// certificate is not unsigned.
+    #[test]
+    fn is_unsigned_certificate_reads_the_tbs_signature_field() {
+        let plain = load_cert("leaf-p256-365d-san-eku.der");
+        assert!(!is_unsigned_certificate(&plain));
+        assert!(is_unsigned_certificate(&make_unsigned(&plain, false)));
+        assert!(is_unsigned_certificate(&make_unsigned(&plain, true)));
+    }
+
+    /// The placeholder-issuer form is the case RFC 9925 §3.3 exists for.
+    /// Its issuer is not its subject, so RFC 5280 §4.2.1.1's self-issued
+    /// exception does not reach it, and before §3.3 was honoured the lint
+    /// reported a conforming certificate for omitting an extension the
+    /// RFC that defines it says to omit.
+    ///
+    /// Oracle: RFC 9925 §3.3, "This document updates \[RFC5280\] to also
+    /// permit omitting the authority key identifier in unsigned
+    /// certificates."
+    #[test]
+    fn aki_required_honours_rfc9925_for_the_placeholder_issuer_form() {
+        let base = load_cert("leaf-p256-365d-san-eku.der");
+        let unsigned = make_unsigned(&base, true);
+
+        assert!(
+            !is_self_issued(&unsigned),
+            "the placeholder-issuer form must not be structurally self-issued, \
+             or this test proves nothing about the RFC 9925 exception"
+        );
+        assert!(
+            find_extension(&unsigned, OID_AUTHORITY_KEY_IDENTIFIER).is_none(),
+            "fixture must carry no AKI"
+        );
+        assert_eq!(
+            Rfc5280AkiRequiredLint.check_cert(&unsigned, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+
+        // The control: the same certificate still signed, same missing
+        // AKI, is still reported. Without this the test above would pass
+        // on a lint that had stopped checking anything.
+        assert!(matches!(
+            Rfc5280AkiRequiredLint.check_cert(&base, SubjectKind::Leaf, 0),
+            LintResult::Error(_)
+        ));
+    }
+
+    /// RFC 9925 §3.2's other form sets issuer = subject, so RFC 5280
+    /// §4.2.1.1's own exception already covers it. Pinned because §3.2
+    /// says such a certificate "is not considered self-signed or
+    /// self-issued" while `is_self_issued` answers `true` for it — the
+    /// outcome is right and the route is the one the scope note on that
+    /// predicate describes.
+    #[test]
+    fn aki_required_reaches_the_same_answer_for_the_issuer_equals_subject_form() {
+        let unsigned = make_unsigned(&load_cert("root-p256.der"), false);
+        assert!(is_self_issued(&unsigned));
+        assert!(is_unsigned_certificate(&unsigned));
+        assert_eq!(
+            Rfc5280AkiRequiredLint.check_cert(&unsigned, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// RFC 9925 §3.1 sets both algorithm fields to `id-alg-unsigned`, so
+    /// a conforming unsigned certificate satisfies the match lint. Worth
+    /// pinning: the predicate reads only the inner field, and this is
+    /// what keeps that from being a gap — a certificate claiming
+    /// `id-alg-unsigned` in one field only is still reported.
+    #[test]
+    fn an_unsigned_certificate_satisfies_the_signature_algorithm_match_lint() {
+        let unsigned = make_unsigned(&load_cert("leaf-p256-365d-san-eku.der"), true);
+        assert_eq!(
+            Rfc5280SignatureAlgorithmMatchLint.check_cert(&unsigned, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
+
+        // Inner field only: the two no longer agree, and the match lint
+        // is what says so.
+        let half = crate::raw_cert::edit_cert(&load_cert("leaf-p256-365d-san-eku.der"), |c| {
+            c.tbs_certificate.signature = x509_cert::spki::AlgorithmIdentifierOwned {
+                oid: ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.6.36"),
+                parameters: None,
+            };
+        });
+        assert!(is_unsigned_certificate(&half));
+        assert!(matches!(
+            Rfc5280SignatureAlgorithmMatchLint.check_cert(&half, SubjectKind::Leaf, 0),
+            LintResult::Error(_)
+        ));
     }
 
     // --- rfc5280.cert.no_rev_avail.encoding and .exclusive -------------

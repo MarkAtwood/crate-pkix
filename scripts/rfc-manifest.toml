@@ -57,11 +57,23 @@ The document this workspace exists to implement. `pkix-path` is its section 6.1 
 # 9618  policy validation, already cited by pkix-path
 # 10007 the cRLSign presence check in 6.3.3(f); implemented -- see
 #       [rfc10007] below
-acknowledged_updates = ["6818", "8398", "8399", "9549", "9598", "9608", "9618", "10007"]
+# 9925  unsigned certificates; the amendment to 4.2.1.1 is implemented and
+#       section 4 holds by construction -- see [rfc9925] below
+acknowledged_updates = [
+    "6818",
+    "8398",
+    "8399",
+    "9549",
+    "9598",
+    "9608",
+    "9618",
+    "9925",
+    "10007",
+]
 
 [rfc5280.tracked_updates]
-# Read, needs work here, and a bead says what.
-9925  = "PKIX-z1ii"   # placeholder signature algorithm, unsigned certificates
+# Read, needs work here, and a bead says what. Empty: every update to RFC
+# 5280 this workspace watches has been read and dealt with.
 
 [rfc6960]
 disposition = "normative"
@@ -239,6 +251,29 @@ Obsoleted by RFC 9654. Capped the OCSP nonce at 32 octets; RFC 9654
 raised the ceiling to 128 and made 32 the requester's minimum instead.
 Named at pkix-revocation-http's OCSP request builder so the retired cap
 is not reintroduced.
+"""
+
+# Updates RFC 5280 twice over: section 3.3 amends 4.2.1.1's authority key
+# identifier requirement, and section 4 constrains what a verifier may
+# accept as a signature algorithm.
+[rfc9925]
+disposition = "normative"
+title = "Unsigned X.509 Certificates"
+why = """
+`pkix_lint::cert::is_unsigned_certificate`, and section 3.3's amendment
+to RFC 5280 section 4.2.1.1 honoured by `rfc5280.cert.aki.required`.
+
+Section 4's "receivers MUST reject id-alg-unsigned" is satisfied by
+construction, which is what section 4 recommends ("ignoring this document
+and instead treating id-alg-unsigned as the same as an unrecognized
+signature algorithm"): no verifier here recognises the OID.
+`pkix-path/tests/unsigned_certificates.rs` pins it, because it is a claim
+about an absence and section 5 names what losing it would be -- the
+`alg: none` class of flaw.
+
+Section 3's construction rules are requirements on a sender and this
+workspace produces no certificates, so they are not linted. The
+predicate is public for a downstream crate that does.
 """
 
 [rfc4985]

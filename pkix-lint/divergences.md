@@ -402,6 +402,49 @@ be shown to hold has not been met, so an AIA that does not decode is
 reported here rather than passed over. The syntax lint reports the decode
 as well, and both findings are correct about the same certificate.
 
+### `rfc5280.cert.aki.required` has a second exception, from RFC 9925
+
+RFC 5280 §4.2.1.1 requires the `keyIdentifier` field in every certificate
+a conforming CA issues, with one exception for a self-signed certificate
+distributing a public key. This lint applies that exception on the weaker
+self-*issued* test, for the reason recorded on `is_self_issued`.
+
+RFC 9925 §3.3 adds a second exception by amending §4.2.1.1 directly:
+"This document updates [RFC5280] to also permit omitting the authority
+key identifier in unsigned certificates." The lint honours it.
+
+It is not a widening of the first exception. RFC 9925 §3.2 says an
+unsigned certificate "is not considered self-signed or self-issued", and
+§3.2's short placeholder-issuer form — one RDN holding `id-rdna-unsigned`
+with a zero-length `UTF8String` — is not structurally self-issued either,
+since that name is not the subject. Before this exception the lint
+reported that form for omitting an extension the document defining it
+says to omit.
+
+### Nothing in this workspace implements the rest of RFC 9925, deliberately
+
+RFC 9925 §4 says how an X.509 validator should comply with it, and the
+answer is to do nothing:
+
+> X.509 applications are thus RECOMMENDED to satisfy these requirements
+> by ignoring this document and instead treating id-alg-unsigned as the
+> same as an unrecognized signature algorithm.
+
+`pkix-path` recognises no such algorithm, so §4's "receivers MUST reject
+id-alg-unsigned" holds by construction. `pkix-path/tests/unsigned_certificates.rs`
+pins that rather than assuming it, because it is a claim about an absence
+and §5 names what reintroducing it would be: "vulnerabilities analogous
+to those described in [JWT]", which is `alg: none`.
+
+There is no lint for §3's construction rules — parameters omitted, a
+zero-length `signatureValue`, `issuerUniqueID` omitted, authority key
+identifier and issuer alternative name omitted, key usage and basic
+constraints reflecting the subject. Those are requirements on a sender,
+and the one that interacts with an existing RFC 5280 lint is handled
+above. `is_unsigned_certificate` is public, so a downstream crate that
+produces unsigned certificates can lint its own output against §3
+without re-deriving the predicate.
+
 ## Interpretations
 
 ### `rfc5280.cert.serial_number.max_octets` reads "20 octets" as encoded content
