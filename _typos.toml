@@ -76,6 +76,16 @@ Certi = "Certi"
 # would make the names identical and invert the assertion.
 Governmant = "Governmant"
 
+# Portuguese, from the real title of the normative document that
+# specifies Ed521: "Padrões e Algoritmos Criptográficos da ICP-Brasil"
+# (DOC-ICP-01.01), cited throughout pkix-path/src/ed521.rs. Translating a
+# document's title would make the citation unfindable.
+Algoritmos = "Algoritmos"
+
+# Inside "BIT STRINGs" -- the ASN.1 type pluralised, same as the SHOULs
+# and SEQUENCs above.
+STRIN = "STRIN"
+
 # `1:PN` is part of the actual common name of the German
 # qualified-signature root CAs: `CN=3R-CA 1:PN` through `CN=11R-CA 1:PN`,
 # nine self-issued roots in third_party/trust-stores/eu-eidas/ cited by

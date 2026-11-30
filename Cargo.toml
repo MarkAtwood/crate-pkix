@@ -258,6 +258,22 @@ sm3            = { version = "0.5",  default-features = false, features = ["oid"
 # implemented in pkix-path; see src/gost_r3410.rs.
 streebog       = { version = "0.11", default-features = false }
 gost94         = { version = "0.11", default-features = false }
+# Ed448 (RFC 8032 EdDSA, RFC 8410 X.509 encoding). Four certificates in
+# third_party/trust-stores/br-icpbrasil/ are signed with it, the AC Raiz
+# v6 among them; no browser root program ships an Ed448 CA.
+# ML-DSA (FIPS 204). Caliptra 2.x DICE chains are signed with ML-DSA-87,
+# OID 2.16.840.1.101.3.4.3.19 -- confirmed by the certificates naming it
+# in their own subjects and by the 2592-byte key / 4627-byte signature.
+ml-dsa         = { version = "0.1",  default-features = false, features = ["alloc"] }
+# Ed521 arithmetic, for src/ed521.rs. Both are already in the tree as
+# transitive dependencies of the brainpool and ML-DSA crates.
+crypto-bigint  = { version = "0.7",  default-features = false }
+shake          = { version = "0.1",  default-features = false }
+# Ed448 (RFC 8032 / RFC 8410). `ed448` itself is a types-only crate, like
+# `ed25519`; the arithmetic comes from here. `ed448_goldilocks_plus` is
+# chosen over RustCrypto's `ed448-goldilocks` because the latter has
+# never published a stable release -- every version is 0.14.0-pre.*.
+ed448-goldilocks = { version = "0.14.0-pre.15", default-features = false, features = ["signing"] }
 sha2           = { version = "0.11", default-features = false, features = ["oid"] }
 
 # Revocation (pkix-revocation). x509-ocsp has no stable 0.3 release yet; the

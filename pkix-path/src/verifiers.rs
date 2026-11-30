@@ -1001,6 +1001,231 @@ ecdsa_sha1_curve_verify!(
     crate::brainpool_p512r1::BrainpoolP512r1
 );
 
+/// `id-Ed448` (RFC 8410 §3) — 1.3.101.113.
+#[cfg(feature = "ed448")]
+const OID_ED448: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.101.113");
+
+/// Verifies Ed448 signatures (RFC 8032 EdDSA, RFC 8410 encoding).
+///
+/// # Scope
+///
+/// Four certificates in `third_party/trust-stores/br-icpbrasil/` are
+/// signed with it, ICP-Brasil's `AC Raiz Brasileira v6` among them. No
+/// browser root program ships an Ed448 CA, which is why a validator
+/// built only against the web PKI never meets one.
+///
+/// # Encoding
+///
+/// RFC 8410 §4: the key is the raw 57-octet encoding in the
+/// `subjectPublicKey` BIT STRING with no encapsulating `OCTET STRING`,
+/// and the signature is the raw 114 octets. Both follow from RFC 8032's
+/// `b = 456` for Ed448.
+///
+/// # The context string
+///
+/// RFC 8032 Ed448 signs over a context, and RFC 8410 §6 requires it to
+/// be **empty** for X.509. `signature::Verifier::verify` is the
+/// empty-context path; `verify_ctx` would be wrong here.
+///
+/// Verification only.
+#[cfg(feature = "ed448")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ed448")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Ed448Verifier;
+
+#[cfg(feature = "ed448")]
+impl SignatureVerifier for Ed448Verifier {
+    fn verify_signature(
+        &self,
+        algorithm: AlgorithmIdentifierRef<'_>,
+        issuer_spki: SubjectPublicKeyInfoRef<'_>,
+        message: &[u8],
+        signature: &[u8],
+    ) -> VerifyResult {
+        use ed448_goldilocks::{Signature, VerifyingKey};
+        use signature::Verifier as _;
+
+        if algorithm.oid != OID_ED448 {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // RFC 8410 §3: "the parameters field MUST be absent". NULL is
+        // tolerated as elsewhere in this file, for producers carrying
+        // the RSA habit across.
+        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        let key_bytes = issuer_spki
+            .subject_public_key
+            .as_bytes()
+            .ok_or_else(VerificationError::malformed_key)?;
+        let key: &[u8; 57] = key_bytes
+            .try_into()
+            .map_err(|_| VerificationError::malformed_key())?;
+        let vk = VerifyingKey::from_bytes(key).map_err(|_| VerificationError::malformed_key())?;
+        let sig: &[u8; 114] = signature
+            .try_into()
+            .map_err(|_| VerificationError::invalid_signature())?;
+        let sig =
+            Signature::try_from(&sig[..]).map_err(|_| VerificationError::invalid_signature())?;
+        vk.verify(message, &sig)
+            .map_err(|e| VerificationError::with_source(VerificationErrorKind::InvalidSignature, e))
+    }
+}
+
+/// `id-Ed521` as ICP-Brasil assigns it — 1.3.6.1.4.1.44588.2.1.
+///
+/// DOC-ICP-01.01 names the algorithm symbolically and never gives this
+/// number; the binding rests on the `AC Raiz Brasileira v7` certificate
+/// declaring it and then verifying as Ed521. See
+/// [`crate::ed521`].
+#[cfg(feature = "ed521")]
+const OID_ED521: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.4.1.44588.2.1");
+
+/// Verifies Ed521 signatures (EdDSA over E-521, per ICP-Brasil).
+///
+/// # ⚠ One certificate, and not for general use
+///
+/// **Read [`crate::ed521`] before enabling the `ed521` feature.** That
+/// module has no published test vectors, no second implementation to
+/// compare against, and exactly one real signature exercising it. Its
+/// edge cases are untested.
+///
+/// This verifier exists so that no certificate in
+/// `third_party/trust-stores/` is refused for an algorithm nobody
+/// looked at. The certificate in question is ICP-Brasil's `AC Raiz
+/// Brasileira v7`, and it is the only place this will appear.
+///
+/// # Encoding
+///
+/// Both the key and the signature are raw in their BIT STRINGs, with no
+/// encapsulating `OCTET STRING` -- like Ed25519 and Ed448 under RFC
+/// 8410, and unlike GOST. The key is 66 octets and the signature 132,
+/// which follows from `b = 528` in DOC-ICP-01.01.
+///
+/// Verification only.
+#[cfg(feature = "ed521")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ed521")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Ed521Verifier;
+
+#[cfg(feature = "ed521")]
+impl SignatureVerifier for Ed521Verifier {
+    fn verify_signature(
+        &self,
+        algorithm: AlgorithmIdentifierRef<'_>,
+        issuer_spki: SubjectPublicKeyInfoRef<'_>,
+        message: &[u8],
+        signature: &[u8],
+    ) -> VerifyResult {
+        if algorithm.oid != OID_ED521 {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // The AC Raiz v7 certificate carries no parameters at all, which
+        // matches RFC 8410's treatment of the EdDSA algorithms. NULL is
+        // tolerated as elsewhere in this file.
+        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        let key_bytes = issuer_spki
+            .subject_public_key
+            .as_bytes()
+            .ok_or_else(VerificationError::malformed_key)?;
+        let key: &[u8; 66] = key_bytes
+            .try_into()
+            .map_err(|_| VerificationError::malformed_key())?;
+        let sig: &[u8; 132] = signature
+            .try_into()
+            .map_err(|_| VerificationError::invalid_signature())?;
+        if crate::ed521::verify(key, sig, message) {
+            Ok(())
+        } else {
+            Err(VerificationError::invalid_signature())
+        }
+    }
+}
+
+/// `id-ml-dsa-87` (FIPS 204) — 2.16.840.1.101.3.4.3.19, on NIST's CSOR
+/// signature arc.
+///
+/// Identified from the certificates rather than from the registry: the
+/// Caliptra chain names the algorithm in its own subjects
+/// (`CN=Caliptra 2.0 MlDsa87 FMC Alias`), and the sizes agree -- a
+/// 2592-octet key and a 4627-octet signature are exactly
+/// `VerifyingKeySize::<MlDsa87>` and `SignatureSize::<MlDsa87>`, which
+/// the `ml-dsa` crate asserts for itself.
+#[cfg(feature = "ml-dsa")]
+const OID_ML_DSA_87: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.3.19");
+
+/// Verifies ML-DSA-87 signatures (FIPS 204).
+///
+/// # Scope
+///
+/// ML-DSA-87 only, which is what the Caliptra 2.x DICE chains in
+/// `third_party/trust-stores/caliptra-dice/` use. ML-DSA-44 and -65 are
+/// not wired up because nothing in any vendored corpus uses them; adding
+/// either is a parameter-set constant and a dispatch arm.
+///
+/// # On by default
+///
+/// In the `rustcrypto` umbrella, for the same reason as
+/// [`Sm2WithSm3Verifier`]: a current standard with a maintained
+/// implementation is not a legacy primitive. Post-quantum signatures are
+/// the newest thing here, not the oldest, and a silicon root of trust
+/// shipping them is exactly the deployment a validator should not refuse
+/// by default.
+///
+/// # The empty context string
+///
+/// FIPS 204 signs over a context string as well as the message, and
+/// X.509 ML-DSA uses an **empty** one. `signature::Verifier::verify`
+/// passes `&[]`, which is why it is used here rather than
+/// `verify_with_context`: getting that wrong would fail every signature
+/// while looking like a key or encoding problem.
+///
+/// Verification only.
+#[cfg(feature = "ml-dsa")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ml-dsa")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MlDsa87Verifier;
+
+#[cfg(feature = "ml-dsa")]
+impl SignatureVerifier for MlDsa87Verifier {
+    fn verify_signature(
+        &self,
+        algorithm: AlgorithmIdentifierRef<'_>,
+        issuer_spki: SubjectPublicKeyInfoRef<'_>,
+        message: &[u8],
+        signature: &[u8],
+    ) -> VerifyResult {
+        use ml_dsa::signature::Verifier as _;
+        use ml_dsa::{EncodedVerifyingKey, MlDsa87, Signature, VerifyingKey};
+
+        if algorithm.oid != OID_ML_DSA_87 {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // FIPS 204 and the LAMPS certificate profile give ML-DSA no
+        // AlgorithmIdentifier parameters at all. NULL is accepted as
+        // elsewhere in this file, for producers that carry the RSA habit
+        // across.
+        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // The key is the raw FIPS 204 encoding in the BIT STRING, with no
+        // encapsulating OCTET STRING -- unlike GOST, and like Ed25519.
+        let key_bytes = issuer_spki
+            .subject_public_key
+            .as_bytes()
+            .ok_or_else(VerificationError::malformed_key)?;
+        let encoded = EncodedVerifyingKey::<MlDsa87>::try_from(key_bytes)
+            .map_err(|_| VerificationError::malformed_key())?;
+        let vk = VerifyingKey::<MlDsa87>::decode(&encoded);
+        let sig = Signature::<MlDsa87>::try_from(signature)
+            .map_err(|_| VerificationError::invalid_signature())?;
+        vk.verify(message, &sig)
+            .map_err(|e| VerificationError::with_source(VerificationErrorKind::InvalidSignature, e))
+    }
+}
+
 /// `GOST R 34.10-2012 with GOST R 34.11-2012 (256-bit)` —
 /// 1.2.643.7.1.1.3.2.
 #[cfg(feature = "gost")]
@@ -1562,6 +1787,18 @@ impl SignatureVerifier for DefaultVerifier {
                 message,
                 signature,
             );
+        }
+        #[cfg(feature = "ed448")]
+        if oid == OID_ED448 {
+            return Ed448Verifier.verify_signature(algorithm, issuer_spki, message, signature);
+        }
+        #[cfg(feature = "ed521")]
+        if oid == OID_ED521 {
+            return Ed521Verifier.verify_signature(algorithm, issuer_spki, message, signature);
+        }
+        #[cfg(feature = "ml-dsa")]
+        if oid == OID_ML_DSA_87 {
+            return MlDsa87Verifier.verify_signature(algorithm, issuer_spki, message, signature);
         }
         #[cfg(feature = "gost")]
         if oid == OID_GOST_2012_256 || oid == OID_GOST_2001 {

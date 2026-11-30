@@ -318,6 +318,15 @@ pub mod brainpool_p224r1;
 #[cfg_attr(docsrs, doc(cfg(feature = "gost")))]
 pub mod gost_r3410;
 
+/// Ed521 (EdDSA over E-521), for one ICP-Brasil certificate.
+///
+/// **Read the module docs before enabling `ed521`.** It has no test
+/// vectors, no second implementation to check against, and one real
+/// signature exercising it. Not for general use.
+#[cfg(feature = "ed521")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ed521")))]
+pub mod ed521;
+
 mod verification_error;
 pub use verification_error::{VerificationError, VerificationErrorKind};
 
@@ -339,11 +348,20 @@ pub use verifiers::EcdsaP521Verifier;
 #[cfg(feature = "ecdsa-sha1")]
 #[cfg_attr(docsrs, doc(cfg(feature = "ecdsa-sha1")))]
 pub use verifiers::EcdsaSha1Verifier;
+#[cfg(feature = "ed448")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ed448")))]
+pub use verifiers::Ed448Verifier;
+#[cfg(feature = "ed521")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ed521")))]
+pub use verifiers::Ed521Verifier;
 #[cfg(feature = "ed25519")]
 pub use verifiers::Ed25519Verifier;
 #[cfg(feature = "gost")]
 #[cfg_attr(docsrs, doc(cfg(feature = "gost")))]
 pub use verifiers::GostR3410Verifier;
+#[cfg(feature = "ml-dsa")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ml-dsa")))]
+pub use verifiers::MlDsa87Verifier;
 #[cfg(feature = "rsa-ripemd160")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rsa-ripemd160")))]
 pub use verifiers::RsaPkcs1v15Ripemd160Verifier;

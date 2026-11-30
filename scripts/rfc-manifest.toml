@@ -570,6 +570,13 @@ why = """
 Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
 """
 
+[rfc4357]
+disposition = "normative"
+title = "Additional Cryptographic Algorithms for Use with GOST 28147-89, GOST R 34.10-94, GOST R 34.10-2001, and GOST R 34.11-94 Algorithms"
+why = """
+Section 11.4 gives the domain parameters for `id-GostR3410-2001-CryptoPro-A-ParamSet`, which `pkix-path`'s `gost_r3410` module implements as a curve: all six Russian national roots in `third_party/trust-stores/ru-national/` use that one parameter set, which is what made implementing GOST tractable at all. The parameters are taken from this document's own hex dump rather than transcribed from elsewhere, and the module's tests recompute that the generator lies on the curve.
+"""
+
 [rfc4491]
 disposition = "normative"
 title = "Using the GOST R 34.10-94, GOST R 34.10-2001, and GOST R 34.11-94 Algorithms with the Internet X.509 PKI"
