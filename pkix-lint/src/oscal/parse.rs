@@ -587,6 +587,12 @@ impl std::fmt::Display for ParseError {
     }
 }
 
+impl From<crate::UnknownLintId> for ParseError {
+    fn from(e: crate::UnknownLintId) -> Self {
+        Self::UnknownLintId { id: e.id }
+    }
+}
+
 impl std::error::Error for ParseError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

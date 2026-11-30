@@ -576,6 +576,34 @@ impl LintParameter {
     }
 }
 
+/// A lint id handed to [`LintRunner::filter_to_ids`] that no registered
+/// lint claims.
+///
+/// Its own type rather than a variant of the OSCAL parser's error,
+/// because filtering a runner to a subset of lints is not an OSCAL
+/// operation — a caller selecting a lint subset from a config file, a
+/// CLI flag or a hard-coded list has no OSCAL document in sight and
+/// should not have to enable the `oscal` feature, nor match on an error
+/// type named after it.
+///
+/// The OSCAL profile resolver converts this into
+/// `oscal::parse::ParseError::UnknownLintId`, which carries the same id
+/// plus the document context that only the resolver has.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct UnknownLintId {
+    /// The id that matched no registered lint.
+    pub id: String,
+}
+
+impl core::fmt::Display for UnknownLintId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "no registered lint has id {:?}", self.id)
+    }
+}
+
+impl core::error::Error for UnknownLintId {}
+
 /// Error reported by [`Lint::set_parameter`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1501,8 +1529,8 @@ impl LintRunner {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::oscal::parse::ParseError::UnknownLintId`] on the
-    /// first id in `ids` that does not match any registered lint. The
+    /// Returns [`UnknownLintId`] on the first id in `ids` that does not
+    /// match any registered lint. The
     /// caller is responsible for catching this when the Catalog and the
     /// registered lint set are not in sync (e.g., a Catalog was emitted
     /// from a newer pkix-lint with a lint that does not exist in the
@@ -1510,12 +1538,7 @@ impl LintRunner {
     ///
     /// Lints whose id is registered but not present in `ids` are
     /// silently dropped — that is the intended filter semantic.
-    #[cfg(feature = "oscal")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
-    pub fn filter_to_ids(
-        self,
-        ids: &[String],
-    ) -> Result<LintRunner, crate::oscal::parse::ParseError> {
+    pub fn filter_to_ids(self, ids: &[String]) -> Result<LintRunner, UnknownLintId> {
         // Index by id for O(1) lookup. We extract into Option<Box<dyn Lint>>
         // so we can take each lint out exactly once, preserving the original
         // Vec's ownership without cloning Box<dyn Lint> (which is not Clone
@@ -1537,7 +1560,7 @@ impl LintRunner {
             // HashMap was built to avoid.
             let slot = by_id
                 .get_mut(id.as_str())
-                .ok_or_else(|| crate::oscal::parse::ParseError::UnknownLintId { id: id.clone() })?;
+                .ok_or_else(|| UnknownLintId { id: id.clone() })?;
             // `take` yields the lint exactly once; a duplicate later in
             // `ids` finds `None` and is dropped, since OSCAL Catalogs
             // forbid duplicate Control ids anyway. Note the id is still
@@ -1609,6 +1632,22 @@ impl LintRunner {
     /// override has succeeded. On any error the runner state is
     /// unchanged. The clone is via the [`LintClone`] supertrait
     /// (blanket-impl-ed for every `Lint + Clone + 'static`).
+    /// # Why this one keeps the `oscal` gate
+    ///
+    /// Unlike [`Self::filter_to_ids`], which was ungated because it
+    /// takes `&[String]` and had only an OSCAL-named *error*, this
+    /// method takes `&[oscal::profile::ParameterOverride]`. The gate
+    /// follows its input type rather than being incidental.
+    ///
+    /// A caller with no OSCAL document is not shut out. Parameter
+    /// tuning's primitive is [`Lint::set_parameter`], which is ungated
+    /// and returns the ungated [`ParameterError`]; configure a lint
+    /// before boxing it into a runner, as that method's own docs
+    /// describe. What this method adds over calling `set_parameter`
+    /// directly is the OSCAL composite-id resolution
+    /// (`<lint_id>.<param_id>`, longest-prefix matched) and
+    /// all-or-nothing application across a whole override list — both
+    /// of which are OSCAL Profile semantics, not general ones.
     #[cfg(feature = "oscal")]
     #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
     pub fn apply_parameter_overrides(
@@ -2865,6 +2904,36 @@ mod tests {
 
     /// The matching pair is accepted. Without this the two panics above
     /// would be satisfied by a `run_path` that rejected everything.
+    /// `filter_to_ids` works with no features enabled. This test lives
+    /// here rather than in `oscal::catalog`'s module — where the other
+    /// `filter_to_ids` tests are — precisely because this module is not
+    /// gated, so a regression that re-couples the method to `oscal`
+    /// fails to compile here.
+    #[test]
+    fn filter_to_ids_needs_no_oscal_feature() {
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass), Box::new(AlwaysWarn)]);
+        let kept = runner
+            .filter_to_ids(&[AlwaysWarn.id().to_string()])
+            .expect("a registered id");
+        let ids: Vec<&str> = kept.lints().iter().map(|l| l.id()).collect();
+        assert_eq!(ids, [AlwaysWarn.id()], "the unselected lint is dropped");
+    }
+
+    /// And its error is the crate's own type, not the OSCAL parser's.
+    #[test]
+    fn filter_to_ids_reports_an_unknown_id_without_an_oscal_type() {
+        let runner = LintRunner::new(vec![Box::new(AlwaysPass)]);
+        let err = runner
+            .filter_to_ids(&["no.such.lint".to_string()])
+            .expect_err("unknown id");
+        assert_eq!(err.id, "no.such.lint");
+        // The Display is what a CLI prints, so it is worth pinning.
+        assert_eq!(
+            err.to_string(),
+            "no registered lint has id \"no.such.lint\""
+        );
+    }
+
     #[test]
     fn runner_run_path_accepts_the_matching_pair() {
         let (chain, path) = validated_path_for_self_signed();

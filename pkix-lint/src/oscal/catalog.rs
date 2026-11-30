@@ -678,11 +678,26 @@ mod tests {
         let runner = LintRunner::new(multi_lint_fixture());
         let ids = vec!["test.policy.one".to_string(), "not.a.real.lint".to_string()];
         match runner.filter_to_ids(&ids) {
-            Err(ParseError::UnknownLintId { id }) => {
+            Err(crate::UnknownLintId { id }) => {
                 assert_eq!(id, "not.a.real.lint");
             }
             other => panic!("expected UnknownLintId error; got: {other:?}"),
         }
+    }
+
+    /// The error converts into the OSCAL parser's error, so a caller
+    /// resolving a Profile can propagate it with `?`. `filter_to_ids`
+    /// no longer needs the `oscal` feature, and this is what keeps the
+    /// OSCAL-facing path as short as it was.
+    #[test]
+    fn unknown_lint_id_converts_into_the_oscal_parse_error() {
+        let runner = LintRunner::new(multi_lint_fixture());
+        let ids = vec!["not.a.real.lint".to_string()];
+        let err: ParseError = runner.filter_to_ids(&ids).expect_err("unknown id").into();
+        assert!(matches!(
+            err,
+            ParseError::UnknownLintId { ref id } if id == "not.a.real.lint"
+        ));
     }
 
     #[test]
