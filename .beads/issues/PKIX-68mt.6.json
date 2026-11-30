@@ -1,29 +1,26 @@
 {
-  "compaction_level": 0,
-  "content_hash": "6f99ed1cdfe24f166aa8547888c969a4e9d2c65af547f3eb7edd85eee45787ce",
+  "id": "PKIX-68mt.6",
+  "title": "IPv4-mapped/embedded IPv6 (::ffff:1.2.3.4) not parseable; documented limitation but no test",
+  "description": "pkix-identity/src/lib.rs:706-708 explicitly documents that IPv4-in-IPv6 forms like '::ffff:192.0.2.1' are not supported, with the rationale 'a future extension can add this without API change'.\n\nImpact: real-world TLS configs sometimes use IPv4-mapped forms in operator-facing config; if a target string comes from such config and the cert SAN holds the canonical 16-byte form, the match will fail with MalformedInput rather than NoMatchingSan. Not a security bug (fails closed) but a UX cliff.\n\nThere is no integration test or rustdoc-level note in ServerName::ip_address advertising this limitation publicly. The crate's Limitations section in the module doc doesn't mention it.\n\nAction: either\n(a) add a public Limitations bullet ('IPv4-mapped IPv6 like ::ffff:1.2.3.4 not parsed; pass the IPv4 string instead') so users see it in rustdoc, or\n(b) implement the parse path (small — detect 'final group with dots', parse as IPv4, slot into bytes 12-15). pyca/cryptography handles this.",
+  "notes": "Done in aae820bf. ServerName::ip_address accepts RFC 4291 section 2.2\nform 3 (the dotted-quad tail), so ::ffff:192.0.2.1, ::192.0.2.1,\n64:ff9b::192.0.2.33 and 2001:db8::192.0.2.1 all parse.\n\nThe parser is hand-rolled because pkix-identity is no_std -- which is\nalso why the limitation existed. The tests compare against\ncore::net::Ipv6Addr octet for octet, which IS available in no_std and\nis a genuinely independent oracle rather than a restatement of the\nparser.\n\nTHE SEMANTIC HALF, which the bead gestured at and which is the part\nthat needed deciding: a mapped literal yields the 16-byte address, so\nit matches a 16-byte iPAddress SAN and does NOT match a 4-byte SAN for\nthe same IPv4 address. Deliberate and fail-closed. An iPAddress SAN is\nraw octets (RFC 5280 section 4.2.1.6), so a certificate asserting\n192.0.2.1 asserts four of them, and treating the forms as\ninterchangeable would let that certificate authenticate a connection to\nan IPv6 address. RFC 6125 and RFC 9525 say nothing about the mapped\nform, so the narrow reading is the safe one. A caller who wants both\naccepted asks twice.\n\nA test asserts the two forms are different identities rather than\nleaving it to be inferred from the absence of a cross-match -- the bead\nwas right that the limitation had no test advertising it, and the\nreplacement behaviour should not repeat that.\n\nThe bead also noted there was no public rustdoc note. Both the\ncrate-level Limitations section and ip_address's own docs now cover the\nform and the matching consequence.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T19:13:58Z",
   "created_by": "Mark Atwood",
-  "description": "pkix-identity/src/lib.rs:706-708 explicitly documents that IPv4-in-IPv6 forms like '::ffff:192.0.2.1' are not supported, with the rationale 'a future extension can add this without API change'.\n\nImpact: real-world TLS configs sometimes use IPv4-mapped forms in operator-facing config; if a target string comes from such config and the cert SAN holds the canonical 16-byte form, the match will fail with MalformedInput rather than NoMatchingSan. Not a security bug (fails closed) but a UX cliff.\n\nThere is no integration test or rustdoc-level note in ServerName::ip_address advertising this limitation publicly. The crate's Limitations section in the module doc doesn't mention it.\n\nAction: either\n(a) add a public Limitations bullet ('IPv4-mapped IPv6 like ::ffff:1.2.3.4 not parsed; pass the IPv4 string instead') so users see it in rustdoc, or\n(b) implement the parse path (small \u2014 detect 'final group with dots', parse as IPv4, slot into bytes 12-15). pyca/cryptography handles this.",
-  "ephemeral": 0,
-  "id": "PKIX-68mt.6",
-  "is_template": 0,
-  "issue_type": "task",
+  "updated_at": "2026-11-30T02:09:55.089173214Z",
+  "closed_at": "2026-11-30T02:09:55.089173214Z",
+  "close_reason": "Closed",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 2,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "IPv4-mapped/embedded IPv6 (::ffff:1.2.3.4) not parseable; documented limitation but no test",
-  "updated_at": "2026-05-14T19:13:58Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-68mt",
+      "type": "parent-child",
       "created_at": "2026-05-14T12:13:57Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-68mt",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }
