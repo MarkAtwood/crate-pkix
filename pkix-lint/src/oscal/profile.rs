@@ -82,7 +82,7 @@
 //! standalone parameter-overrides extractor) — `set-parameters` is
 //! handled here as part of the broader Profile-resolution flow.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use serde_json::Value;
 
@@ -196,14 +196,41 @@ impl ParameterOverride {
 /// * Plus any [`ParseError`] surfaced from
 ///   [`lint_ids_from_catalog`] when an imported Catalog is malformed.
 ///
+/// # `sources` is a lookup, not a map
+///
+/// `sources` answers "what document is at this href". It is a closure
+/// rather than a `&HashMap<String, Value>` so the caller chooses both
+/// the storage and *when the loading happens*.
+///
+/// For a map already in hand that is one closure:
+///
+/// ```ignore
+/// let resolved = resolve_profile(&profile, &|href: &str| sources.get(href))?;
+/// ```
+///
+/// The reason it matters is laziness. A Profile's imports are only
+/// discoverable by walking it, so a caller forced to supply a map had to
+/// pre-load every transitively imported Profile before knowing which
+/// ones this resolution would touch. With a lookup, a caller can read
+/// each one from disk, a database or a cache at the moment it is asked
+/// for, and read none it does not need. That is safe to do now that
+/// import depth is bounded — see [`MAX_PROFILE_IMPORT_DEPTH`]; a lazy
+/// loader against an unbounded chain would be a far better DoS than a
+/// pre-loaded map ever was.
+///
+/// A lookup that returns `None` yields
+/// [`ParseError::ProfileImportUnresolved`] naming the href, exactly as a
+/// missing map key did, so a loader can report "not found" by returning
+/// `None` rather than inventing a document.
+///
 /// # OSCAL spec references
 ///
 /// - NIST OSCAL v1.1.2 Profile model:
 ///   <https://pages.nist.gov/OSCAL/concepts/layer/control/profile/>
-pub fn resolve_profile(
-    profile: &Value,
-    sources: &HashMap<String, Value>,
-) -> Result<ResolvedProfile, ParseError> {
+pub fn resolve_profile<'s, F>(profile: &Value, sources: &F) -> Result<ResolvedProfile, ParseError>
+where
+    F: Fn(&str) -> Option<&'s Value>,
+{
     let mut stack: HashSet<String> = HashSet::new();
     resolve_profile_inner(profile, sources, &mut stack, 0)
 }
@@ -227,12 +254,15 @@ pub fn resolve_profile(
 /// nothing here relates to RFC 5280 path length.
 const MAX_PROFILE_IMPORT_DEPTH: usize = 64;
 
-fn resolve_profile_inner(
+fn resolve_profile_inner<'s, F>(
     profile: &Value,
-    sources: &HashMap<String, Value>,
+    sources: &F,
     stack: &mut HashSet<String>,
     depth: usize,
-) -> Result<ResolvedProfile, ParseError> {
+) -> Result<ResolvedProfile, ParseError>
+where
+    F: Fn(&str) -> Option<&'s Value>,
+{
     // Checked on entry rather than before the recursive call, so the
     // bound holds however many call sites there eventually are.
     if depth > MAX_PROFILE_IMPORT_DEPTH {
@@ -282,12 +312,10 @@ fn resolve_profile_inner(
             });
         }
 
-        let source = sources
-            .get(href)
-            .ok_or_else(|| ParseError::ProfileImportUnresolved {
-                index: import_index,
-                href: href.to_owned(),
-            })?;
+        let source = sources(href).ok_or_else(|| ParseError::ProfileImportUnresolved {
+            index: import_index,
+            href: href.to_owned(),
+        })?;
 
         // Recurse if the source is itself a Profile; otherwise treat as a
         // Catalog. Distinguish via the wrapper key.
@@ -519,6 +547,7 @@ mod tests {
     use crate::rfc5280::Rfc5280MaxSerialLengthLint;
     use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
     use serde_json::json;
+    use std::collections::HashMap;
     use x509_cert::Certificate;
 
     /// Minimal policy-shaped fixture Lint used as the "second catalog"
@@ -573,7 +602,7 @@ mod tests {
 
     #[test]
     fn plain_profile_include_all() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let profile = json!({
@@ -587,7 +616,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(
             resolved.control_ids,
             vec!["rfc5280.cert.serial_number.max_octets".to_owned()]
@@ -597,7 +626,7 @@ mod tests {
 
     #[test]
     fn plain_profile_explicit_include_controls() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let profile = json!({
@@ -615,7 +644,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(
             resolved.control_ids,
             vec!["rfc5280.cert.serial_number.max_octets".to_owned()]
@@ -637,7 +666,7 @@ mod tests {
     /// compliance report for the wrong question.
     #[test]
     fn an_unknown_control_id_is_refused_rather_than_dropped() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let profile = json!({
@@ -659,7 +688,7 @@ mod tests {
         });
 
         assert_eq!(
-            resolve_profile(&profile, &sources),
+            resolve_profile(&profile, &|h: &str| sources.get(h)),
             Err(ParseError::ProfileUnknownControlId {
                 index: 0,
                 // The typo, not the id that exists.
@@ -686,7 +715,7 @@ mod tests {
     /// so the check above cannot have been made by refusing everything.
     #[test]
     fn every_known_control_id_still_resolves() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let profile = json!({
@@ -704,7 +733,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(
             resolved.control_ids,
             vec!["rfc5280.cert.serial_number.max_octets".to_owned()]
@@ -715,7 +744,7 @@ mod tests {
 
     #[test]
     fn layered_profile_imports_two_catalogs_with_overrides() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
         sources.insert("#rs.pkix.policy.fixture".to_owned(), policy_catalog());
 
@@ -744,7 +773,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(
             resolved.control_ids,
             vec![
@@ -765,7 +794,7 @@ mod tests {
 
     #[test]
     fn override_profile_imports_profile_and_excludes_one_control() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
         sources.insert("#rs.pkix.policy.fixture".to_owned(), policy_catalog());
 
@@ -807,7 +836,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&outer, &sources).expect("resolve");
+        let resolved = resolve_profile(&outer, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(
             resolved.control_ids,
             vec!["rfc5280.cert.serial_number.max_octets".to_owned()]
@@ -823,7 +852,7 @@ mod tests {
 
     #[test]
     fn override_profile_inherits_inner_overrides_before_its_own() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let inner = json!({
@@ -863,7 +892,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&outer, &sources).expect("resolve");
+        let resolved = resolve_profile(&outer, &|h: &str| sources.get(h)).expect("resolve");
         // Inner override appears first, outer second — caller applies in
         // order so outer wins.
         assert_eq!(
@@ -885,7 +914,7 @@ mod tests {
 
     #[test]
     fn exclude_after_include_drops_id() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let profile = json!({
@@ -904,13 +933,13 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert!(resolved.control_ids.is_empty());
     }
 
     #[test]
     fn import_without_include_directive_yields_no_controls() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let profile = json!({
@@ -923,13 +952,13 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert!(resolved.control_ids.is_empty());
     }
 
     #[test]
     fn duplicate_id_across_imports_dedup_first_wins() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
         sources.insert("#rs.pkix.rfc5280.alt".to_owned(), rfc_catalog());
 
@@ -944,7 +973,7 @@ mod tests {
             }
         });
 
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(
             resolved.control_ids,
             vec!["rfc5280.cert.serial_number.max_octets".to_owned()],
@@ -956,24 +985,24 @@ mod tests {
 
     #[test]
     fn err_profile_not_object() {
-        let sources = HashMap::new();
-        let err = resolve_profile(&Value::Null, &sources).unwrap_err();
+        let sources: HashMap<String, Value> = HashMap::new();
+        let err = resolve_profile(&Value::Null, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(err, ParseError::ProfileNotObject));
     }
 
     #[test]
     fn err_profile_missing_wrapper() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         let v = json!({ "not-a-profile": {} });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(err, ParseError::ProfileMissingWrapper));
     }
 
     #[test]
     fn err_imports_not_array() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         let v = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": {} } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(err, ParseError::ProfileImportsNotArray));
     }
 
@@ -981,10 +1010,10 @@ mod tests {
     /// MissingOscalVersion before any later shape check (PKIX-7f92.33).
     #[test]
     fn err_profile_missing_oscal_version() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         // Bare profile with imports but no metadata.
         let v = json!({ "profile": { "imports": [] } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(err, ParseError::MissingOscalVersion));
     }
 
@@ -992,7 +1021,7 @@ mod tests {
     /// (PKIX-7f92.33).
     #[test]
     fn err_profile_unsupported_oscal_version() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         for found in ["1.0.4", "1.2.0"] {
             let v = json!({
                 "profile": {
@@ -1000,7 +1029,7 @@ mod tests {
                     "imports": []
                 }
             });
-            match resolve_profile(&v, &sources) {
+            match resolve_profile(&v, &|h: &str| sources.get(h)) {
                 Err(ParseError::UnsupportedOscalVersion { found: got }) => {
                     assert_eq!(got, found);
                 }
@@ -1016,7 +1045,7 @@ mod tests {
     /// recurses through profile imports.
     #[test]
     fn err_nested_profile_missing_oscal_version() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert(
             "#inner-no-version".to_owned(),
             // Inner profile without metadata.oscal-version.
@@ -1028,15 +1057,15 @@ mod tests {
                 "imports": [ { "href": "#inner-no-version" } ]
             }
         });
-        let err = resolve_profile(&outer, &sources).unwrap_err();
+        let err = resolve_profile(&outer, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(err, ParseError::MissingOscalVersion));
     }
 
     #[test]
     fn err_import_missing_href() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         let v = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ {} ] } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileImportMissingHref { index: 0 }
@@ -1045,9 +1074,9 @@ mod tests {
 
     #[test]
     fn err_import_href_not_string() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         let v = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ { "href": 7 } ] } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileImportHrefNotString { index: 0 }
@@ -1056,9 +1085,9 @@ mod tests {
 
     #[test]
     fn err_import_href_empty() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         let v = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ { "href": "" } ] } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileImportHrefEmpty { index: 0 }
@@ -1067,9 +1096,9 @@ mod tests {
 
     #[test]
     fn err_import_unresolved() {
-        let sources = HashMap::new();
+        let sources: HashMap<String, Value> = HashMap::new();
         let v = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ { "href": "#nope" } ] } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         match err {
             ParseError::ProfileImportUnresolved { index: 0, href } => {
                 assert_eq!(href, "#nope");
@@ -1080,13 +1109,13 @@ mod tests {
 
     #[test]
     fn err_import_source_unknown() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert(
             "#weird".to_owned(),
             json!({ "neither-catalog-nor-profile": {} }),
         );
         let v = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ { "href": "#weird" } ] } });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         match err {
             ParseError::ProfileImportSourceUnknown { index: 0, href } => {
                 assert_eq!(href, "#weird");
@@ -1097,7 +1126,7 @@ mod tests {
 
     #[test]
     fn err_import_cycle() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         // Profile A imports Profile B; Profile B imports Profile A.
         sources.insert(
             "#a".to_owned(),
@@ -1108,7 +1137,7 @@ mod tests {
             json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ { "href": "#a" } ] } }),
         );
         let outer = json!({ "profile": { "metadata": {"oscal-version": "1.1.2"}, "imports": [ { "href": "#a" } ] } });
-        let err = resolve_profile(&outer, &sources).unwrap_err();
+        let err = resolve_profile(&outer, &|h: &str| sources.get(h)).unwrap_err();
         match err {
             ParseError::ProfileImportCycle { href } => {
                 assert!(href == "#a" || href == "#b");
@@ -1120,7 +1149,7 @@ mod tests {
     /// Build a chain of `n` distinct Profiles, each importing the next,
     /// with the last importing a real Catalog. No cycle anywhere.
     fn profile_chain(n: usize) -> (Value, HashMap<String, Value>) {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
         for i in 0..n {
             // The innermost Profile imports the Catalog and names the
@@ -1157,6 +1186,55 @@ mod tests {
         (outer, sources)
     }
 
+    /// A lazy lookup resolves, and is asked only for the hrefs the walk
+    /// actually reaches. This is what the closure signature is for: a
+    /// caller that pre-loaded a map had to load every transitively
+    /// imported Profile before knowing which ones mattered.
+    #[test]
+    fn a_lazy_source_lookup_is_asked_only_for_what_the_walk_reaches() {
+        use std::cell::RefCell;
+
+        let mut sources: HashMap<String, Value> = HashMap::new();
+        sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
+        // Present, and never imported by anything below.
+        sources.insert("#rs.pkix.policy.fixture".to_owned(), policy_catalog());
+
+        let asked: RefCell<Vec<String>> = RefCell::new(Vec::new());
+        let outer = json!({ "profile": {
+            "metadata": {"oscal-version": "1.1.2"},
+            "imports": [ { "href": "#rs.pkix.rfc5280", "include-all": {} } ]
+        } });
+
+        let resolved = resolve_profile(&outer, &|href: &str| {
+            asked.borrow_mut().push(href.to_owned());
+            sources.get(href)
+        })
+        .expect("resolves through a lazy lookup");
+
+        assert!(!resolved.control_ids.is_empty());
+        assert_eq!(
+            asked.into_inner(),
+            ["#rs.pkix.rfc5280"],
+            "the unreferenced source must never be requested"
+        );
+    }
+
+    /// A lookup that returns `None` reports the href, exactly as a
+    /// missing map key did — so a loader signals "not found" by
+    /// returning None rather than having to invent a document.
+    #[test]
+    fn a_lookup_returning_none_reports_the_unresolved_href() {
+        let outer = json!({ "profile": {
+            "metadata": {"oscal-version": "1.1.2"},
+            "imports": [ { "href": "#gone", "include-all": {} } ]
+        } });
+        let err = resolve_profile(&outer, &|_: &str| None).unwrap_err();
+        match err {
+            ParseError::ProfileImportUnresolved { href, .. } => assert_eq!(href, "#gone"),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
     /// A chain of distinct Profiles is not a cycle, so cycle detection
     /// does not bound it. Without a depth limit the only bound is the
     /// thread stack, and exhausting it aborts the process instead of
@@ -1165,7 +1243,7 @@ mod tests {
     #[test]
     fn err_import_chain_deeper_than_the_limit() {
         let (outer, sources) = profile_chain(MAX_PROFILE_IMPORT_DEPTH + 5);
-        let err = resolve_profile(&outer, &sources).unwrap_err();
+        let err = resolve_profile(&outer, &|h: &str| sources.get(h)).unwrap_err();
         match err {
             ParseError::ProfileImportTooDeep { max_depth } => {
                 assert_eq!(max_depth, MAX_PROFILE_IMPORT_DEPTH);
@@ -1174,7 +1252,7 @@ mod tests {
         }
         // And it is reported as a depth problem, not mistaken for a
         // cycle — the two have different remedies.
-        assert!(resolve_profile(&outer, &sources)
+        assert!(resolve_profile(&outer, &|h: &str| sources.get(h))
             .unwrap_err()
             .to_string()
             .contains("nested deeper"));
@@ -1185,7 +1263,7 @@ mod tests {
     #[test]
     fn an_import_chain_at_the_limit_still_resolves() {
         let (outer, sources) = profile_chain(MAX_PROFILE_IMPORT_DEPTH);
-        let resolved = resolve_profile(&outer, &sources)
+        let resolved = resolve_profile(&outer, &|h: &str| sources.get(h))
             .expect("a chain at the limit is within it, not over it");
         assert!(
             !resolved.control_ids.is_empty(),
@@ -1199,12 +1277,12 @@ mod tests {
     #[test]
     fn a_shallow_import_chain_is_unaffected() {
         let (outer, sources) = profile_chain(3);
-        assert!(resolve_profile(&outer, &sources).is_ok());
+        assert!(resolve_profile(&outer, &|h: &str| sources.get(h)).is_ok());
     }
 
     #[test]
     fn err_include_controls_not_array() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1215,7 +1293,7 @@ mod tests {
                 ]
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileIncludeControlsNotArray { index: 0 }
@@ -1224,7 +1302,7 @@ mod tests {
 
     #[test]
     fn err_exclude_controls_not_array() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1239,7 +1317,7 @@ mod tests {
                 ]
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileExcludeControlsNotArray { index: 0 }
@@ -1248,7 +1326,7 @@ mod tests {
 
     #[test]
     fn err_with_ids_not_array() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1262,7 +1340,7 @@ mod tests {
                 ]
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileWithIdsNotArray {
@@ -1274,7 +1352,7 @@ mod tests {
 
     #[test]
     fn err_with_id_not_string() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1288,7 +1366,7 @@ mod tests {
                 ]
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileWithIdNotString {
@@ -1300,7 +1378,7 @@ mod tests {
 
     #[test]
     fn err_set_parameters_not_array() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1312,13 +1390,13 @@ mod tests {
                 "modify": { "set-parameters": "nope" }
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(err, ParseError::ProfileSetParametersNotArray));
     }
 
     #[test]
     fn err_set_parameter_missing_id() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1330,7 +1408,7 @@ mod tests {
                 "modify": { "set-parameters": [ { "values": ["x"] } ] }
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileSetParameterMissingId { entry_index: 0 }
@@ -1339,7 +1417,7 @@ mod tests {
 
     #[test]
     fn err_set_parameter_values_empty() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1351,7 +1429,7 @@ mod tests {
                 "modify": { "set-parameters": [ { "param-id": "x", "values": [] } ] }
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileSetParameterValuesEmpty { entry_index: 0 }
@@ -1360,7 +1438,7 @@ mod tests {
 
     #[test]
     fn err_set_parameter_value_not_string() {
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
 
         let v = json!({
@@ -1372,7 +1450,7 @@ mod tests {
                 "modify": { "set-parameters": [ { "param-id": "x", "values": [7] } ] }
             }
         });
-        let err = resolve_profile(&v, &sources).unwrap_err();
+        let err = resolve_profile(&v, &|h: &str| sources.get(h)).unwrap_err();
         assert!(matches!(
             err,
             ParseError::ProfileSetParameterValueNotString { entry_index: 0 }
@@ -1425,7 +1503,7 @@ mod tests {
         );
 
         // Compose a Profile that tightens max-octets to 10.
-        let mut sources = HashMap::new();
+        let mut sources: HashMap<String, Value> = HashMap::new();
         sources.insert("#rs.pkix.rfc5280".to_owned(), rfc_catalog());
         let profile = json!({
             "profile": {
@@ -1444,7 +1522,7 @@ mod tests {
                 }
             }
         });
-        let resolved = resolve_profile(&profile, &sources).expect("resolve");
+        let resolved = resolve_profile(&profile, &|h: &str| sources.get(h)).expect("resolve");
         assert_eq!(resolved.parameter_overrides.len(), 1);
 
         runner
