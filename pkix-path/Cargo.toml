@@ -61,11 +61,26 @@ serde = ["dep:serde", "dep:base64ct"]
 # ECDSA curves are chosen from the issuer's SubjectPublicKeyInfo, and the
 # digest from the signature algorithm (ecdsa-with-SHA256/384/512), so any
 # enabled curve verifies with any of the three digests.
-rustcrypto = ["rsa", "p256", "p384", "p521", "ed25519"]
+rustcrypto = ["rsa", "p256", "p384", "p521", "bp256", "bp384", "bp512", "ed25519"]
 rsa        = ["dep:rsa", "dep:sha2"]
 p256       = ["dep:p256", "dep:sha2"]
 p384       = ["dep:p384", "dep:sha2"]
 p521       = ["dep:p521", "dep:sha2"]
+# Brainpool, RFC 5639. Default for the same reason P-384 is: among
+# the ICAO CSCA roots that use EC at all, brainpool is the PLURALITY
+# choice -- 76 of 176, against 79 on the NIST curves -- so a caller
+# who does nothing would otherwise get a verifier that refuses most
+# national passport chains as `unsupported_key`.
+#
+# brainpoolP512r1 is absent because no crate implements it; see the
+# note in `src/specified_curve.rs`. That leaves every German CSCA
+# certificate unverifiable, which is recorded rather than hidden.
+bp256      = ["dep:bp256", "dep:ecdsa", "dep:sha2"]
+bp384      = ["dep:bp384", "dep:ecdsa", "dep:sha2"]
+# brainpoolP512r1, implemented in this crate because no crate provides it.
+# See `src/brainpool_p512r1.rs`; it is a stopgap to be deleted when
+# RustCrypto publishes a `bp512`.
+bp512      = ["dep:primefield", "dep:primeorder", "dep:elliptic-curve", "dep:ecdsa", "dep:sha2"]
 ed25519    = ["dep:ed25519-dalek"]
 
 # Legacy SHA-1 verification, for validating chains issued before SHA-1 was
@@ -90,6 +105,12 @@ signature = { workspace = true }
 p256 = { workspace = true, optional = true }
 p384 = { workspace = true, optional = true }
 p521 = { workspace = true, optional = true }
+ecdsa = { workspace = true, optional = true }
+bp256 = { workspace = true, optional = true }
+bp384 = { workspace = true, optional = true }
+primefield = { workspace = true, optional = true }
+primeorder = { workspace = true, optional = true }
+elliptic-curve = { workspace = true, optional = true }
 rsa  = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }

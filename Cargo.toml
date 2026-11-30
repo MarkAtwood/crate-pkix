@@ -237,6 +237,13 @@ signature = { version = "3",   default-features = false }
 p256           = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 p384           = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
 p521           = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8"] }
+ecdsa          = { version = "0.17", default-features = false, features = ["der"] }
+bp256          = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic"] }
+bp384          = { version = "0.14", default-features = false, features = ["ecdsa", "arithmetic"] }
+# brainpoolP512r1 has no crate; pkix-path implements it from these.
+primefield     = { version = "0.14", default-features = false }
+primeorder     = { version = "0.14", default-features = false }
+elliptic-curve = { version = "0.14", default-features = false, features = ["arithmetic", "sec1"] }
 rsa            = { version = "0.10", default-features = false, features = ["encoding", "pkcs1v15"] }
 ed25519-dalek  = { version = "3",    default-features = false }
 sha1           = { version = "0.11", default-features = false, features = ["oid"] }

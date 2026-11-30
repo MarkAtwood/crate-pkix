@@ -148,6 +148,81 @@ const P521_N: [u8; 66] = hex(
         6409",
 );
 
+/// brainpoolP256r1 (RFC 5639 §3.4).
+#[cfg(feature = "bp256")]
+const BP256_P: [u8; 32] = hex(b"a9fb57dba1eea9bc3e660a909d838d726e3bf623d52620282013481d1f6e5377");
+#[cfg(feature = "bp256")]
+const BP256_A: [u8; 32] = hex(b"7d5a0975fc2c3057eef67530417affe7fb8055c126dc5c6ce94a4b44f330b5d9");
+#[cfg(feature = "bp256")]
+const BP256_B: [u8; 32] = hex(b"26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6");
+#[cfg(feature = "bp256")]
+const BP256_G: [u8; 65] = hex(
+    b"048bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace32\
+        62547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f0469\
+        97",
+);
+#[cfg(feature = "bp256")]
+const BP256_N: [u8; 32] = hex(b"a9fb57dba1eea9bc3e660a909d838d718c397aa3b561a6f7901e0e82974856a7");
+
+/// brainpoolP384r1 (RFC 5639 §3.6).
+#[cfg(feature = "bp384")]
+const BP384_P: [u8; 48] = hex(
+    b"8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b412b1da197fb71123\
+        acd3a729901d1a71874700133107ec53",
+);
+#[cfg(feature = "bp384")]
+const BP384_A: [u8; 48] = hex(
+    b"7bc382c63d8c150c3c72080ace05afa0c2bea28e4fb22787139165efba91f90f\
+        8aa5814a503ad4eb04a8c7dd22ce2826",
+);
+#[cfg(feature = "bp384")]
+const BP384_B: [u8; 48] = hex(
+    b"04a8c7dd22ce28268b39b55416f0447c2fb77de107dcd2a62e880ea53eeb62d5\
+        7cb4390295dbc9943ab78696fa504c11",
+);
+#[cfg(feature = "bp384")]
+const BP384_G: [u8; 97] = hex(
+    b"041d1c64f068cf45ffa2a63a81b7c13f6b8847a3e77ef14fe3db7fcafe0cbd10\
+        e8e826e03436d646aaef87b2e247d4af1e8abe1d7520f9c2a45cb1eb8e95cfd5\
+        5262b70b29feec5864e19c054ff99129280e4646217791811142820341263c53\
+        15",
+);
+#[cfg(feature = "bp384")]
+const BP384_N: [u8; 48] = hex(
+    b"8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b31f166e6cac0425a7\
+        cf3ab6af6b7fc3103b883202e9046565",
+);
+
+/// brainpoolP512r1 (RFC 5639 §3.7).
+#[cfg(feature = "bp512")]
+const BP512_P: [u8; 64] = hex(
+    b"aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca70330871\
+        7d4d9b009bc66842aecda12ae6a380e62881ff2f2d82c68528aa6056583a48f3",
+);
+#[cfg(feature = "bp512")]
+const BP512_A: [u8; 64] = hex(
+    b"7830a3318b603b89e2327145ac234cc594cbdd8d3df91610a83441caea9863bc\
+        2ded5d5aa8253aa10a2ef1c98b9ac8b57f1117a72bf2c7b9e7c1ac4d77fc94ca",
+);
+#[cfg(feature = "bp512")]
+const BP512_B: [u8; 64] = hex(
+    b"3df91610a83441caea9863bc2ded5d5aa8253aa10a2ef1c98b9ac8b57f1117a7\
+        2bf2c7b9e7c1ac4d77fc94cadc083e67984050b75ebae5dd2809bd638016f723",
+);
+#[cfg(feature = "bp512")]
+const BP512_G: [u8; 129] = hex(
+    b"0481aee4bdd82ed9645a21322e9c4c6a9385ed9f70b5d916c1b43b62eef4d009\
+        8eff3b1f78e2d0d48d50d1687b93b97d5f7c6d5047406a5e688b352209bcb9f8\
+        227dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f81\
+        11b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad808\
+        92",
+);
+#[cfg(feature = "bp512")]
+const BP512_N: [u8; 64] = hex(
+    b"aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca70330870\
+        553e5c414ca92619418661197fac10471db1d381085ddaddb58796829ca90069",
+);
+
 /// One curve recognizable from explicit parameters.
 struct KnownCurve {
     /// The `namedCurve` OID callers dispatch on.
@@ -160,7 +235,43 @@ struct KnownCurve {
     order: &'static [u8],
 }
 
+/// The curves recognizable here.
+///
+/// **Feature-gated on purpose.** An entry is present only when this build
+/// has the arithmetic for its curve, so recognition can never name a
+/// curve the verifier would then fail to compute on. Without the gate a
+/// `bp384`-less build would answer "brainpoolP384r1" and the dispatch
+/// would report an unsupported key one layer later, turning a clear
+/// "I cannot read this curve" into a confusing "I read it and will not
+/// use it".
 const KNOWN: &[KnownCurve] = &[
+    #[cfg(feature = "bp256")]
+    KnownCurve {
+        oid: ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.7"),
+        p: &BP256_P,
+        a: &BP256_A,
+        b: &BP256_B,
+        base: &BP256_G,
+        order: &BP256_N,
+    },
+    #[cfg(feature = "bp512")]
+    KnownCurve {
+        oid: ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.13"),
+        p: &BP512_P,
+        a: &BP512_A,
+        b: &BP512_B,
+        base: &BP512_G,
+        order: &BP512_N,
+    },
+    #[cfg(feature = "bp384")]
+    KnownCurve {
+        oid: ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.11"),
+        p: &BP384_P,
+        a: &BP384_A,
+        b: &BP384_B,
+        base: &BP384_G,
+        order: &BP384_N,
+    },
     KnownCurve {
         oid: ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7"),
         p: &P256_P,
@@ -460,27 +571,86 @@ mod tests {
         assert_eq!(recognize(&der), None);
     }
 
-    /// A brainpool curve is not recognized, because this crate has no
-    /// brainpool arithmetic. Recognition must not claim a curve it
-    /// cannot compute on.
+    /// The brainpool curves this build implements ARE recognized.
     ///
-    /// Uses brainpoolP256r1's real parameters (RFC 5639 §3.4), which is
-    /// 22 certificates of the ICAO corpus.
+    /// 76 certificates of the ICAO corpus are on one of these two, which
+    /// is the plurality among its EC roots -- more than the 79 split
+    /// across all three NIST curves, and more than either one of them.
+    #[cfg(all(feature = "bp256", feature = "bp384"))]
     #[test]
-    fn brainpool_is_not_recognized() {
-        let p: [u8; 32] = hex(b"a9fb57dba1eea9bc3e660a909d838d726e3bf623d52620282013481d1f6e5377");
-        let a: [u8; 32] = hex(b"7d5a0975fc2c3057eef67530417affe7fb8055c126dc5c6ce94a4b44f330b5d9");
-        let b: [u8; 32] = hex(b"26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6");
-        let g: [u8; 65] = hex(
-            b"048bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace32\
-              62547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997",
+    fn the_implemented_brainpool_curves_are_recognized() {
+        let p256 = domain(&BP256_P, &BP256_A, &BP256_B, &BP256_G, &BP256_N, &[1]);
+        assert_eq!(
+            recognize(&p256),
+            Some(ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.7")),
+            "brainpoolP256r1, RFC 5639 §3.4",
         );
-        let n: [u8; 32] = hex(b"a9fb57dba1eea9bc3e660a909d838d718c397aa3b561a6f7901e0e82974856a7");
+        let p384 = domain(&BP384_P, &BP384_A, &BP384_B, &BP384_G, &BP384_N, &[1]);
+        assert_eq!(
+            recognize(&p384),
+            Some(ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.11")),
+            "brainpoolP384r1, RFC 5639 §3.6",
+        );
+    }
+
+    /// brainpoolP512r1 is recognized, on arithmetic this crate wrote
+    /// itself.
+    ///
+    /// There is no `bp512` on crates.io. [`crate::brainpool_p512r1`]
+    /// implements the curve from `primefield`'s generic Montgomery
+    /// macros, which is why this entry may appear in the table: the rule
+    /// is that recognition names only curves the build can compute on,
+    /// and this build can.
+    ///
+    /// It matters because brainpoolP512r1 is every certificate in
+    /// Germany's CSCA archive. Six of its eight roots verify their own
+    /// signatures because of this entry and that module; before them,
+    /// none did.
+    ///
+    /// Parameters are RFC 5639 §3.7, generated from OpenSSL rather than
+    /// transcribed.
+    #[cfg(feature = "bp512")]
+    #[test]
+    fn brainpool_p512r1_is_recognized() {
+        let der = domain(&BP512_P, &BP512_A, &BP512_B, &BP512_G, &BP512_N, &[1]);
+        assert_eq!(
+            recognize(&der),
+            Some(ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.13")),
+        );
+    }
+
+    /// **brainpoolP224r1 is NOT recognized, and that is still the
+    /// invariant.**
+    ///
+    /// Recognition must name only curves this build can compute on. The
+    /// list of curves it cannot is shorter than it was but not empty,
+    /// and brainpoolP224r1 is on it: Germany signs two of its document
+    /// signers with it, so those two still report an unsupported key
+    /// while the roots above them now verify.
+    ///
+    /// Not implemented deliberately. At 224 bits it sits below any
+    /// modern floor, and unlike brainpoolP512r1 -- which blocked every
+    /// German chain at the root -- this blocks two leaf signers. If that
+    /// turns out to matter, the module next door shows what adding it
+    /// costs: a modulus, an order, five constants and about 150 lines.
+    ///
+    /// Uses the real RFC 5639 §3.3 parameters.
+    #[test]
+    fn brainpool_p224r1_is_not_recognized_because_it_is_not_implemented() {
+        let p: [u8; 28] = hex(b"d7c134aa264366862a18302575d1d787b09f075797da89f57ec8c0ff");
+        let a: [u8; 28] = hex(b"68a5e62ca9ce6c1c299803a6c1530b514e182ad8b0042a59cad29f43");
+        let b: [u8; 28] = hex(b"2580f63ccfe44138870713b1a92369e33e2135d266dbb372386c400b");
+        let g: [u8; 57] = hex(
+            b"040d9029ad2c7e5cf4340823b2a87dc68c9e4ce3174c1e6efdee12c07d58aa56\
+            f772c0726f24c6b89e4ecdac24354b9e99caa3f6d3761402cd",
+        );
+        let n: [u8; 28] = hex(b"d7c134aa264366862a18302575d0fb98d116bc4b6ddebca3a5a7939f");
         let der = domain(&p, &a, &b, &g, &n, &[1]);
         assert_eq!(
             recognize(&der),
             None,
-            "brainpoolP256r1 is a real curve, but not one this crate implements",
+            "brainpoolP224r1 is a real curve this build has no arithmetic \
+             for; recognizing it would promise what it cannot do",
         );
     }
 

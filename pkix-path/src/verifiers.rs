@@ -60,6 +60,19 @@ const OID_SECP256R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10
 const OID_SECP384R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.34");
 /// `secp521r1` (RFC 5480 §2.1.1.1).
 const OID_SECP521R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.35");
+/// `brainpoolP256r1` (RFC 5639 §4.1): 1.3.36.3.3.2.8.1.1.7.
+pub(crate) const OID_BRAINPOOL_P256R1: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.7");
+/// `brainpoolP384r1` (RFC 5639 §4.1): 1.3.36.3.3.2.8.1.1.11.
+pub(crate) const OID_BRAINPOOL_P384R1: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.11");
+/// `brainpoolP512r1` (RFC 5639 §4.1): 1.3.36.3.3.2.8.1.1.13.
+///
+/// Implemented by [`crate::brainpool_p512r1`] rather than by an upstream
+/// crate, because none provides this curve. Every German CSCA
+/// certificate uses it.
+pub(crate) const OID_BRAINPOOL_P512R1: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.13");
 
 /// `rsaEncryption` (RFC 3279 §2.3.1).
 pub(crate) const OID_RSA_ENCRYPTION: ObjectIdentifier =
@@ -235,6 +248,49 @@ macro_rules! ecdsa_curve_verify {
     };
 }
 
+/// ECDSA verification for a curve whose crate does not re-export
+/// `VerifyingKey`.
+///
+/// `p256` and friends re-export `ecdsa::VerifyingKey<Self>` under
+/// `<krate>::ecdsa`; the brainpool crates carry two curves each and
+/// re-export only the signature types, so the key type is named
+/// generically here instead. Otherwise identical to
+/// [`ecdsa_curve_verify!`], including building the key from the SEC 1
+/// point rather than the SPKI, for the reason given there.
+macro_rules! ecdsa_generic_curve_verify {
+    ($fn_name:ident, $feature:literal, $curve:ty) => {
+        #[cfg(feature = $feature)]
+        fn $fn_name(
+            spki: SubjectPublicKeyInfoRef<'_>,
+            digest: Sha2,
+            message: &[u8],
+            signature: &[u8],
+        ) -> VerifyResult {
+            use signature::hazmat::PrehashVerifier as _;
+
+            let point = spki
+                .subject_public_key
+                .as_bytes()
+                .ok_or_else(VerificationError::malformed_key)?;
+            let vk = ecdsa::VerifyingKey::<$curve>::from_sec1_bytes(point)
+                .map_err(|_| VerificationError::malformed_key())?;
+            let sig = ecdsa::der::Signature::<$curve>::try_from(signature)
+                .map_err(|_| VerificationError::invalid_signature())?;
+            let prehash = sha2_digest(digest, message);
+            vk.verify_prehash(&prehash, &sig).map_err(|e| {
+                VerificationError::with_source(VerificationErrorKind::InvalidSignature, e)
+            })
+        }
+    };
+}
+
+ecdsa_generic_curve_verify!(verify_ecdsa_bp256, "bp256", bp256::BrainpoolP256r1);
+ecdsa_generic_curve_verify!(verify_ecdsa_bp384, "bp384", bp384::BrainpoolP384r1);
+ecdsa_generic_curve_verify!(
+    verify_ecdsa_bp512,
+    "bp512",
+    crate::brainpool_p512r1::BrainpoolP512r1
+);
 ecdsa_curve_verify!(verify_ecdsa_p256, "p256", p256);
 ecdsa_curve_verify!(verify_ecdsa_p384, "p384", p384);
 ecdsa_curve_verify!(verify_ecdsa_p521, "p521", p521);
@@ -245,6 +301,9 @@ struct Curves {
     p256: bool,
     p384: bool,
     p521: bool,
+    bp256: bool,
+    bp384: bool,
+    bp512: bool,
 }
 
 /// ECDSA dispatch: digest from `algorithm`, curve from `issuer_spki`.
@@ -269,6 +328,18 @@ fn verify_ecdsa(
         OID_SECP384R1 if curves.p384 => verify_ecdsa_p384(issuer_spki, digest, message, signature),
         #[cfg(feature = "p521")]
         OID_SECP521R1 if curves.p521 => verify_ecdsa_p521(issuer_spki, digest, message, signature),
+        #[cfg(feature = "bp256")]
+        OID_BRAINPOOL_P256R1 if curves.bp256 => {
+            verify_ecdsa_bp256(issuer_spki, digest, message, signature)
+        }
+        #[cfg(feature = "bp384")]
+        OID_BRAINPOOL_P384R1 if curves.bp384 => {
+            verify_ecdsa_bp384(issuer_spki, digest, message, signature)
+        }
+        #[cfg(feature = "bp512")]
+        OID_BRAINPOOL_P512R1 if curves.bp512 => {
+            verify_ecdsa_bp512(issuer_spki, digest, message, signature)
+        }
         _ => Err(VerificationError::unsupported_key()),
     }
 }
@@ -294,6 +365,9 @@ macro_rules! ecdsa_verifier {
                     p256: false,
                     p384: false,
                     p521: false,
+                    bp256: false,
+                    bp384: false,
+                    bp512: false,
                 };
                 let curves = Curves {
                     $field: true,
@@ -810,6 +884,9 @@ impl SignatureVerifier for DefaultVerifier {
                 p256: cfg!(feature = "p256"),
                 p384: cfg!(feature = "p384"),
                 p521: cfg!(feature = "p521"),
+                bp256: cfg!(feature = "bp256"),
+                bp384: cfg!(feature = "bp384"),
+                bp512: cfg!(feature = "bp512"),
             };
             return verify_ecdsa(curves, algorithm, issuer_spki, message, signature);
         }

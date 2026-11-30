@@ -570,6 +570,13 @@ why = """
 Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
 """
 
+[rfc5639]
+disposition = "normative"
+title = "Elliptic Curve Cryptography (ECC) Brainpool Standard Curves and Curve Generation"
+why = """
+Not merely cited: `pkix-path`'s `brainpool_p512r1` module implements brainpoolP512r1 from the domain parameters in section 3.7, because no crate provides that curve and it is every certificate in Germany's CSCA archive. `specified_curve` additionally recognizes brainpoolP256r1 (section 3.4) and brainpoolP384r1 (section 3.6) from explicit parameters, and pins brainpoolP224r1 (section 3.3) as deliberately unimplemented. The parameters are generated from OpenSSL and checked against this document rather than transcribed.
+"""
+
 [rfc5753]
 disposition = "context"
 why = """

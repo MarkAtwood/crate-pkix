@@ -292,6 +292,14 @@ mod policy_graph;
 /// same `specifiedCurve` form in the same certificates.
 pub mod specified_curve;
 
+/// brainpoolP512r1, implemented here for want of an upstream crate.
+///
+/// See the module docs: it is a stopgap, it is every German CSCA
+/// certificate, and it costs no new dependencies.
+#[cfg(feature = "bp512")]
+#[cfg_attr(docsrs, doc(cfg(feature = "bp512")))]
+pub mod brainpool_p512r1;
+
 mod verification_error;
 pub use verification_error::{VerificationError, VerificationErrorKind};
 

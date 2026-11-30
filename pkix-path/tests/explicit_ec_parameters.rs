@@ -197,9 +197,14 @@ fn the_corpus_self_signature_count_does_not_regress() {
         .filter(|c| verify_self_signature(c).is_ok())
         .count();
 
-    // Measured 2026-11-30, by disabling the fallback in
-    // `ec_named_curve` and re-running: 281 before, 319 after. The fix
-    // recovers 38 certificates here.
+    // Measured 2026-11-30, in three steps:
+    //
+    //   281  namedCurve lookup only
+    //   319  + explicit-parameter recognition (`specified_curve`)
+    //   367  + `bp256` and `bp384`
+    //   377  + `brainpool_p512r1`, written here for want of a crate
+    //
+    // 96 certificates recovered in all, from a corpus of 609.
     //
     // That is fewer than the 79 corpus certificates that carry explicit
     // parameters on a supported curve, and the gap is this test's own
@@ -214,17 +219,140 @@ fn the_corpus_self_signature_count_does_not_regress() {
     // to catch explicit-parameter recognition being lost, which drops
     // the count straight back to 281.
     assert!(
-        verified >= 300,
+        verified >= 370,
         "only {verified} of {} corpus certificates verify their own \
-         signature; 319 did when explicit-parameter recognition landed, \
-         and 281 did without it, so this looks like that recognition \
-         regressing",
+         signature; 377 did with brainpoolP512r1, 367 with bp256/bp384, \
+         319 with explicit-parameter recognition alone, 281 with none",
         certs.len(),
     );
     eprintln!(
         "self-verifying: {verified} of {} corpus certificates",
         certs.len()
     );
+}
+
+/// A brainpool national root verifies, on both curves this build has.
+///
+/// These are the payoff of the whole exercise. Hong Kong's Immigration
+/// Department signs on brainpoolP384r1 and Bosnia and Herzegovina's
+/// IDDEEA on brainpoolP256r1, both with explicit domain parameters, and
+/// neither was verifiable here until `bp384`/`bp256` were added
+/// alongside the parameter recognition. Brainpool is the plurality
+/// choice among the EC-using CSCAs -- 76 of 176 certificates, against
+/// 79 split across all three NIST curves.
+///
+/// Both are self-signed with a conformant `signatureAlgorithm`, so
+/// OpenSSL accepts them and nothing but the curve is under test.
+#[cfg(all(feature = "bp256", feature = "bp384"))]
+#[test]
+fn brainpool_national_roots_verify() {
+    let certs = corpus();
+    for (print, what) in [
+        (
+            "0240e914e5960efa73520f17d31586c15c83bfa8befe940a40b1953fc3378f63",
+            "Hong Kong Immigration Department CSCA, brainpoolP384r1",
+        ),
+        (
+            "078d639b8bd72e2729d3a4fe1a82edad0aed923d5d6b72ce102c4ad50b1445f4",
+            "Bosnia and Herzegovina (IDDEEA) CSCA, brainpoolP256r1",
+        ),
+    ] {
+        let cert = by_fingerprint(&certs, (print, what));
+        verify_self_signature(&cert)
+            .unwrap_or_else(|e| panic!("{what} must verify its own signature: {e}"));
+    }
+}
+
+/// Germany's CSCA roots verify, on arithmetic this workspace wrote.
+///
+/// The whole point of `pkix_path::brainpool_p512r1`. BSI's archive is
+/// brainpoolP512r1 throughout and no `bp512` crate exists, so before
+/// that module not one German certificate could have its signature
+/// checked. Six of the archive's eight roots now verify their own
+/// signatures.
+///
+/// The other two, and the rest of the archive, fail for reasons that
+/// are not the curve, and the breakdown is worth pinning because each
+/// is a different finding:
+///
+/// - **11 report `InvalidSignature`** -- link certificates and document
+///   signers, which are signed by another key and so cannot verify
+///   against their own. Correct.
+/// - **4 report `UnsupportedAlgorithm`** -- they carry a `parameters`
+///   field on an ECDSA `signatureAlgorithm`, a bare `05 00` NULL that
+///   RFC 5758 §3.2 forbids and this crate refuses. Whether that refusal
+///   is right is an open question, not a curve problem.
+/// - **2 report `UnsupportedKey`** -- two document signers on
+///   brainpoolP224r1, which this build does not implement either.
+///
+/// So of 23 certificates, the curve work moved 6 from "cannot be
+/// checked at all" to "verifies", and left no case where we blame BSI
+/// for a gap of ours.
+#[test]
+fn the_german_csca_roots_verify() {
+    let certs = de_csca();
+    assert_eq!(
+        certs.len(),
+        23,
+        "the German CSCA archive holds 23 certificates"
+    );
+
+    let mut verified = 0;
+    let mut unsupported_key = 0;
+    let mut unsupported_alg = 0;
+    for cert in &certs {
+        match verify_self_signature_kind(cert) {
+            Ok(()) => verified += 1,
+            Err(pkix_path::VerificationErrorKind::UnsupportedKey) => unsupported_key += 1,
+            Err(pkix_path::VerificationErrorKind::UnsupportedAlgorithm) => unsupported_alg += 1,
+            Err(pkix_path::VerificationErrorKind::MalformedKey) => panic!(
+                "a brainpool key is not malformed; reporting it so blames BSI \
+                 for arithmetic this build does or does not have",
+            ),
+            Err(_) => {}
+        }
+    }
+    assert_eq!(
+        verified, 6,
+        "6 of the 8 German CSCA roots should verify their own signature; \
+         before `brainpool_p512r1` none could",
+    );
+    assert_eq!(
+        unsupported_alg, 4,
+        "4 carry a NULL `parameters` on an ECDSA signatureAlgorithm, which \
+         RFC 5758 §3.2 forbids and this crate refuses -- an open question, \
+         not a curve gap",
+    );
+    assert_eq!(
+        unsupported_key, 2,
+        "2 document signers are on brainpoolP224r1, which this build does \
+         not implement",
+    );
+    eprintln!(
+        "de-csca: {verified} roots verify, {unsupported_alg} RFC 5758, {unsupported_key} bp224"
+    );
+}
+
+/// The German CSCA archive, parsed.
+fn de_csca() -> Vec<Certificate> {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../third_party/trust-stores/de-csca/de-csca-cas.pem");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut out = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find("-----BEGIN CERTIFICATE-----") {
+        rest = &rest[start..];
+        let end = rest
+            .find("-----END CERTIFICATE-----")
+            .expect("a BEGIN boundary should be followed by an END boundary")
+            + "-----END CERTIFICATE-----".len();
+        let (_, doc) = der::Document::from_pem(&rest[..end]).expect("the archive is valid PEM");
+        if let Ok(c) = Certificate::from_der(doc.as_bytes()) {
+            out.push(c);
+        }
+        rest = &rest[end..];
+    }
+    out
 }
 
 /// The SHA-1 verifier reads explicit parameters too.
@@ -271,4 +399,75 @@ fn explicit_parameters_verify_under_the_sha1_verifier() {
         .expect(
             "a self-signed P-256 root signed ecdsa-with-SHA1 over explicit              parameters must verify under the opt-in SHA-1 verifier",
         );
+}
+
+/// As [`verify_self_signature`], but returning the error *kind*, so a
+/// test can assert which of several different things we are saying
+/// rather than matching on a message.
+fn verify_self_signature_kind(cert: &Certificate) -> Result<(), pkix_path::VerificationErrorKind> {
+    let tbs = cert.tbs_certificate().to_der().expect("re-encodes");
+    let spki_der = cert
+        .tbs_certificate()
+        .subject_public_key_info()
+        .to_der()
+        .expect("re-encodes");
+    let spki = spki::SubjectPublicKeyInfoRef::from_der(&spki_der).expect("decodes");
+    let sig = cert
+        .signature()
+        .as_bytes()
+        .expect("a signature BitString should be whole bytes");
+    DefaultVerifier
+        .verify_signature(cert.signature_algorithm().into(), spki, &tbs, sig)
+        .map_err(|e| e.kind())
+}
+
+/// A tampered brainpoolP512r1 signature is rejected.
+///
+/// Without this, `the_german_csca_roots_verify` proves less than it
+/// looks: an implementation whose `verify_prehash` returned `Ok`
+/// unconditionally would satisfy it completely. This is the other half
+/// -- the arithmetic has to distinguish a good signature from a bad
+/// one, not just accept things.
+///
+/// Flips one bit in the signed `TBSCertificate` rather than in the
+/// signature, so the message changes while the encoding stays valid and
+/// the failure has to come from the curve arithmetic rather than from a
+/// DER parse.
+#[test]
+fn a_tampered_brainpool_p512r1_signature_is_rejected() {
+    let certs = de_csca();
+    let mut checked = 0;
+    for cert in &certs {
+        if verify_self_signature(cert).is_err() {
+            continue; // only the roots that do verify can be tampered with
+        }
+        let mut tbs = cert.tbs_certificate().to_der().expect("re-encodes");
+        // The serial number sits early in the TBSCertificate; flipping a
+        // bit deep in the middle changes the message without disturbing
+        // the outer DER this test re-signs over.
+        let mid = tbs.len() / 2;
+        tbs[mid] ^= 0x01;
+
+        let spki_der = cert
+            .tbs_certificate()
+            .subject_public_key_info()
+            .to_der()
+            .expect("re-encodes");
+        let spki = spki::SubjectPublicKeyInfoRef::from_der(&spki_der).expect("decodes");
+        let sig = cert.signature().as_bytes().expect("whole bytes");
+        let err = DefaultVerifier
+            .verify_signature(cert.signature_algorithm().into(), spki, &tbs, sig)
+            .expect_err("a signature over altered bytes must not verify");
+        assert_eq!(
+            err.kind(),
+            pkix_path::VerificationErrorKind::InvalidSignature,
+            "altering the signed bytes must fail the signature check itself, \
+             not the key or algorithm lookup",
+        );
+        checked += 1;
+    }
+    assert_eq!(
+        checked, 6,
+        "all 6 verifying German roots should also reject a tampered message",
+    );
 }
