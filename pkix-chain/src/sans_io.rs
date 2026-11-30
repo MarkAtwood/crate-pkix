@@ -422,6 +422,51 @@ pub enum RevocationTarget<'a> {
 /// likes — sequentially, concurrently, against a cache — and accepts the chain
 /// only if every one reports not-revoked.
 ///
+/// # Not every certificate in the chain is a target
+///
+/// A certificate carrying `noRevAvail` is omitted. [RFC 9608][rfc9608] §4
+/// skips RFC 5280 §6.1.3 step (a)(3) — "the certificate is not revoked" —
+/// when that extension is present, so there is no check to hand back. By
+/// RFC 9608 §3 such a certificate names no CRL distribution point,
+/// freshest CRL or OCSP responder, so there would be nothing to fetch
+/// even if it were listed.
+///
+/// The list is therefore shorter than `chain`, and a caller must not
+/// assume target *i* corresponds to `chain[i]`. Each target carries the
+/// certificate it is about.
+///
+/// This is safe only because [`pkix_path::validate_path`] has already
+/// refused any certificate that violates RFC 9608 §3 — see
+/// [`pkix_path::has_no_rev_avail`]. A caller that builds this list from
+/// an unvalidated chain gets a revocation-escape hatch for any
+/// certificate carrying the extension.
+///
+/// # `ocsp-nocheck` is deliberately not skipped here
+///
+/// RFC 9608 §4 names it in the same sentence as `noRevAvail`, and this
+/// function honours only the latter. The asymmetry is deliberate, and
+/// the reason is that the two extensions are not equally safe to honour.
+///
+/// `noRevAvail` comes with RFC 9608 §3, which forbids it on a CA and
+/// forbids the certificate from naming any CRL or OCSP location — so a
+/// certificate that gets the skip provably has nowhere revocation
+/// information could have been published, and `validate_path` refuses
+/// one that does. `ocsp-nocheck` has no counterpart to that. RFC 6960
+/// §4.2.2.2.1 introduces it for a responder certificate whose issuer
+/// vouches for it for the certificate's lifetime, and nothing in the
+/// extension's definition restricts where it may appear. Honouring it
+/// for every chain would therefore let any certificate carrying
+/// `1.3.6.1.5.5.7.48.1.5` opt out of revocation checking, with no
+/// structural guard and no way to tell an intended use from an abuse.
+///
+/// So this crate keeps the narrower reading RFC 6960 intends: the bypass
+/// applies to the one certificate a caller has identified as the
+/// responder, in `verify_ocsp_responder_chain`, and nowhere else. That
+/// is stricter than RFC 9608 §4's literal text and the stricter
+/// direction is the safe one.
+///
+/// [rfc9608]: https://www.rfc-editor.org/rfc/rfc9608#section-4
+///
 /// # Why this is a list rather than a callback
 ///
 /// The synchronous
@@ -451,6 +496,28 @@ pub fn revocation_targets<'a, C: PathCertificate>(
         .iter()
         .map(PathCertificate::certificate)
         .enumerate()
+        // RFC 9608 §4: "If the noRevAvail certificate extension
+        // specified in this document is present [...] then Step (a)(3)
+        // is skipped." Step (a)(3) is RFC 5280 §6.1.3's "the
+        // certificate is not revoked", so such a certificate is not a
+        // revocation target at all.
+        //
+        // Dropping it here rather than short-circuiting inside a
+        // checker is deliberate: this function is the one place that
+        // decides what gets checked, so the sync path and a caller
+        // driving the checks itself cannot disagree, and a skipped
+        // certificate never reaches a fetcher — no CRL download, no
+        // OCSP round trip, for a certificate that by §3 can have
+        // neither.
+        //
+        // SAFETY OF THE SKIP. `validate_path` has already run and
+        // refused any certificate violating RFC 9608 §3, so everything
+        // reaching here that carries `noRevAvail` is not a CA and names
+        // no CRL distribution point, freshest CRL or OCSP responder.
+        // Without that guard this filter would be a revocation-escape
+        // hatch for anyone who could get the extension into a
+        // certificate. See `pkix_path::check_no_rev_avail_profile`.
+        .filter(|(_, cert)| !pkix_path::has_no_rev_avail(cert))
         .map(|(i, cert)| {
             if i + 1 < chain.len() {
                 RevocationTarget::Issuer {

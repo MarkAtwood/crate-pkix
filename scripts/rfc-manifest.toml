@@ -222,9 +222,19 @@ why = """
 value) and `rfc5280.cert.no_rev_avail.exclusive` (section 3: not a CA, no
 cRLDistributionPoints, no freshestCRL, no id-ad-ocsp accessMethod), plus
 the extension's row in `rfc5280.cert.extensions.syntax`'s decoder table.
-Section 4's skip of RFC 5280 section 6.1.3 step (a)(3) is not
-implemented -- PKIX-9vh1 -- because it is only safe once section 3 is
-enforced by a verifier.
+
+Both halves are now implemented in the verifier too. pkix-path enforces
+section 3 in chain_walk with Error::NoRevAvailProfileViolation, because
+section 3 ends "the relying party MUST consider the certificate
+invalid"; pkix_chain::sans_io::revocation_targets then implements
+section 4's skip of RFC 5280 section 6.1.3 step (a)(3) by omitting such a
+certificate. The order is what makes the skip safe: the guard runs for
+every certificate before any revocation work is scheduled.
+
+Section 4 also names ocsp-nocheck, which is deliberately NOT honoured
+for every chain -- RFC 6960 gives it no section 3 equivalent, so doing
+so would let any certificate opt out of revocation. The reasoning is on
+revocation_targets.
 """
 
 # Cited by pkix-revocation and pkix-revocation-http for the OCSP nonce

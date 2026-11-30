@@ -371,22 +371,24 @@ certificate, then the relying party MUST consider the certificate
 invalid."
 
 That is an instruction to a verifier, not to an issuer, so unlike most of
-what this module reports the rule has a second home in path validation.
-`pkix-path` does not enforce it; `PKIX-9vh1` is the decision about
-whether §6.1 should, and it is deliberately a separate bead because of
-how §3 and §4 are coupled.
+what this module reports the rule has a second home in path validation —
+and `pkix-path` now enforces it there, with
+`Error::NoRevAvailProfileViolation`.
 
-§4 says a certificate carrying `noRevAvail` is not revocation-checked at
-all — RFC 5280 §6.1.3 step (a)(3) is skipped. Honouring that means a
-certificate tells a relying party not to check its revocation status and
-the relying party complies, so §3 is what keeps §4 safe: without it,
-anyone who can get a certificate issued carrying `noRevAvail` escapes
-revocation permanently. Implementing the skip without the guard would be
-a revocation-escape hatch, which is why neither is in this change and
-both are on one bead.
+It has to. §4 says a certificate carrying `noRevAvail` is not
+revocation-checked at all: RFC 5280 §6.1.3 step (a)(3) is skipped, and
+`pkix_chain::sans_io::revocation_targets` implements that by omitting
+such a certificate. So the certificate gets to tell a relying party not
+to check its revocation status. §3 is the whole of what keeps that from
+being an escape hatch, because a conforming `noRevAvail` certificate
+names nowhere revocation information could be published — without the
+guard, anyone who could get the extension into a certificate would
+escape revocation permanently.
 
-Until that lands, this lint is the only thing in the workspace that
-reports §3, and a caller that acts on `noRevAvail` needs it.
+This lint remains the issuance-side half and reports the same
+certificate advisorily. The overlap is deliberate: a caller that lints
+before issuing finds the fault with no chain to validate, and a relying
+party that never lints anything is still protected.
 
 ### An undecodable `authorityInfoAccess` is this lint's finding, not the syntax lint's
 

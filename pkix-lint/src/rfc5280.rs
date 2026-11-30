@@ -2629,10 +2629,17 @@ impl Lint for Rfc5280NoRevAvailEncodingLint {
 /// §3 ends "the relying party MUST consider the certificate invalid",
 /// which is an instruction to a verifier rather than to an issuer — so
 /// unlike most of what this module reports, the rule has a second home
-/// in path validation. `PKIX-9vh1` is whether `pkix-path` should enforce
-/// it in §6.1 proper. Until then this lint is the only thing in the
-/// workspace that reports it, and a caller who acts on `noRevAvail`
-/// needs these checks for the reason that bead records.
+/// in path validation, and `pkix-path` now enforces it there with
+/// `Error::NoRevAvailProfileViolation`. It has to: RFC 9608 §4 skips
+/// RFC 5280 §6.1.3 step (a)(3) for a `noRevAvail` certificate and
+/// `pkix-chain` implements that skip, so §3 is the only thing standing
+/// between the skip and a revocation-escape hatch.
+///
+/// This lint is still the issuance-side half, and reports the same
+/// certificate advisorily. The overlap is the usual one between the two
+/// layers, and here it is deliberate: a caller that lints before issuing
+/// finds the fault without needing a chain, and a relying party that
+/// never lints anything is still protected.
 ///
 /// # Behavior
 ///

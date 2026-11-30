@@ -813,6 +813,37 @@ pub enum Error {
         /// Zero-based index into the `chain` slice of the failing certificate.
         index: usize,
     },
+    /// A certificate carries `noRevAvail` together with something RFC 9608
+    /// §3 forbids alongside it.
+    ///
+    /// RFC 9608 §3 lists four prohibitions and ends: "If any of the above
+    /// are violated in a certificate, then the relying party MUST
+    /// consider the certificate invalid." That sentence is addressed to a
+    /// relying party rather than to an issuer, which is why this is a
+    /// path-validation error and not only a lint finding.
+    ///
+    /// # Why this is enforced even though `pkix-path` checks no revocation
+    ///
+    /// `noRevAvail` asserts that no revocation information will ever be
+    /// published. RFC 9608 §4 accordingly skips RFC 5280 §6.1.3 step
+    /// (a)(3) for such a certificate, and `pkix-chain` implements that
+    /// skip. §3 is the only thing that makes the skip safe: without it,
+    /// any certificate carrying `noRevAvail` would escape revocation
+    /// checking permanently. Enforcing it here — before any revocation
+    /// work is driven, and whether or not the caller does any — keeps
+    /// the guard with the thing it guards.
+    ///
+    /// A certificate that contradicts itself this way is also one §6.1's
+    /// state machine cannot otherwise see: it asserts that no revocation
+    /// information exists while naming where to fetch it, and two
+    /// relying parties reading different halves reach different
+    /// verdicts.
+    NoRevAvailProfileViolation {
+        /// Zero-based index into the `chain` slice of the failing certificate.
+        index: usize,
+        /// Which of RFC 9608 §3's prohibitions the certificate violates.
+        prohibition: NoRevAvailProhibition,
+    },
     /// Certificate name constraints violated (RFC 5280 §4.2.1.10); `index` is the 0-based chain position.
     ///
     /// Also returned when a constraint is in effect for a name the validator
@@ -992,6 +1023,14 @@ impl core::fmt::Display for Error {
             Self::UnhandledCriticalExtension { index } => {
                 write!(f, "unhandled critical extension at chain index {index}")
             }
+            Self::NoRevAvailProfileViolation { index, prohibition } => {
+                write!(
+                    f,
+                    "certificate at chain index {index} carries noRevAvail and {}, \
+                     which RFC 9608 §3 forbids",
+                    prohibition.as_str()
+                )
+            }
             Self::NameConstraintViolation { index } => {
                 write!(f, "name constraints violated at certificate index {index}")
             }
@@ -1059,6 +1098,7 @@ impl core::error::Error for Error {
             | Self::KeyUsageMissing { .. }
             | Self::CrlSignMissing { .. }
             | Self::UnhandledCriticalExtension { .. }
+            | Self::NoRevAvailProfileViolation { .. }
             | Self::NameConstraintViolation { .. }
             | Self::PolicyViolation { .. }
             | Self::ValidityPeriodExceedsMax { .. }
@@ -2794,6 +2834,24 @@ const OID_POLICY_CONSTRAINTS: der::asn1::ObjectIdentifier =
 const OID_INHIBIT_ANY_POLICY: der::asn1::ObjectIdentifier =
     der::asn1::ObjectIdentifier::new_unwrap("2.5.29.54");
 
+/// `id-ce-noRevAvail` — RFC 9608 §2, `{ id-ce 56 }`.
+pub(crate) const OID_NO_REV_AVAIL: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("2.5.29.56");
+
+const OID_CRL_DISTRIBUTION_POINTS: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("2.5.29.31");
+
+const OID_FRESHEST_CRL: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("2.5.29.46");
+
+const OID_AUTHORITY_INFO_ACCESS: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.1.1");
+
+/// `id-ad-ocsp` — the one AIA accessMethod RFC 9608 §3 forbids
+/// alongside `noRevAvail`.
+const OID_AD_OCSP: der::asn1::ObjectIdentifier =
+    der::asn1::ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.48.1");
+
 /// OID for the `anyPolicy` wildcard (2.5.29.32.0 — a child of id-ce-certificatePolicies).
 pub(crate) const OID_ANY_POLICY: der::asn1::ObjectIdentifier =
     der::asn1::ObjectIdentifier::new_unwrap("2.5.29.32.0");
@@ -2908,6 +2966,196 @@ fn has_duplicate_extensions(cert: &Certificate) -> bool {
 }
 
 /// RFC 5280 §6.1.3(a)(3): reject any critical extension not in the handled set.
+/// Which of [RFC 9608][rfc9608] §3's four prohibitions a `noRevAvail`
+/// certificate violates.
+///
+/// §3 says a certificate carrying `noRevAvail` asserts that no revocation
+/// information will ever be published for it, and so must not also be a
+/// CA or name anywhere revocation information could be fetched. Each
+/// variant is one of the four, in the order §3 lists them.
+///
+/// Carried by [`Error::NoRevAvailProfileViolation`] so a caller can tell
+/// a self-contradicting end-entity certificate from a CA that must never
+/// have carried the extension at all — the second is the more serious,
+/// because a CA whose revocation status can never be published cannot be
+/// withdrawn once issued.
+///
+/// [rfc9608]: https://www.rfc-editor.org/rfc/rfc9608#section-3
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum NoRevAvailProhibition {
+    /// `basicConstraints` asserts `cA=TRUE`. RFC 9608 §3: "Certificates
+    /// for CAs MUST NOT include the noRevAvail extension."
+    CertificateAuthority,
+    /// A `cRLDistributionPoints` extension is present.
+    CrlDistributionPoints,
+    /// A `freshestCRL` extension is present.
+    FreshestCrl,
+    /// An `authorityInfoAccess` extension carries an `id-ad-ocsp`
+    /// accessMethod. §3 permits the extension and forbids only that
+    /// accessMethod.
+    OcspAccessMethod,
+    /// An `authorityInfoAccess` extension is present but does not decode,
+    /// so §3's prohibition on an `id-ad-ocsp` accessMethod cannot be
+    /// shown to hold.
+    ///
+    /// Reported rather than passed over because §3's consequence is that
+    /// the certificate is invalid, and a prohibition that cannot be
+    /// checked has not been met. Fail-closed.
+    UndecodableAuthorityInfoAccess,
+}
+
+impl NoRevAvailProhibition {
+    /// A short phrase naming what the certificate carries, for
+    /// [`Error`]'s `Display`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CertificateAuthority => "asserts cA=TRUE",
+            Self::CrlDistributionPoints => "a cRLDistributionPoints extension",
+            Self::FreshestCrl => "a freshestCRL extension",
+            Self::OcspAccessMethod => "an authorityInfoAccess with an id-ad-ocsp accessMethod",
+            Self::UndecodableAuthorityInfoAccess => {
+                "an authorityInfoAccess that does not decode, so the prohibition on an \
+                 id-ad-ocsp accessMethod cannot be shown to hold"
+            }
+        }
+    }
+}
+
+/// RFC 9608 §3: a certificate carrying `noRevAvail` must not also be a CA
+/// or point at revocation information.
+///
+/// > Certificates for CAs MUST NOT include the noRevAvail extension.
+/// > Certificates that include the noRevAvail extension MUST NOT include
+/// > certificate extensions that point to CRL repositories or provide
+/// > locations of OCSP responders. [...] If any of the above are violated
+/// > in a certificate, then the relying party MUST consider the
+/// > certificate invalid.
+///
+/// That last sentence is why this runs in `chain_walk` rather than only
+/// in the lint layer: it is addressed to a relying party, and this is the
+/// relying party.
+///
+/// # This is the guard that makes RFC 9608 §4's skip safe
+///
+/// §4 skips RFC 5280 §6.1.3 step (a)(3) — "the certificate is not
+/// revoked" — for a certificate carrying `noRevAvail`, and `pkix-chain`
+/// implements that skip. A certificate therefore gets to tell a relying
+/// party not to check its revocation status. §3's prohibitions are the
+/// whole of what keeps that from being an escape hatch: a conforming
+/// `noRevAvail` certificate names nowhere revocation information could be
+/// published, so skipping the check costs nothing, while one that names a
+/// CRL or an OCSP responder is asserting two incompatible things and is
+/// refused here before any skip can apply.
+///
+/// Ordering is not incidental. `chain_walk` runs for every certificate
+/// before `pkix-chain` drives any revocation work, so the guard cannot be
+/// skipped by a caller who does no revocation checking, and
+/// `pkix_chain::sans_io::revocation_targets` can drop a `noRevAvail`
+/// certificate knowing this has already run.
+///
+/// # Errors
+///
+/// [`Error::NoRevAvailProfileViolation`], carrying which of the four
+/// prohibitions was violated and the certificate's chain index.
+/// Does this certificate carry `noRevAvail` ([RFC 9608][rfc9608] §2)?
+///
+/// Exported because [`pkix_chain`]'s revocation scheduling needs it to
+/// implement RFC 9608 §4, which skips RFC 5280 §6.1.3 step (a)(3) — "the
+/// certificate is not revoked" — for such a certificate.
+///
+/// # The skip is only safe because `validate_path` enforces §3
+///
+/// Honouring §4 means a certificate tells a relying party not to check
+/// its revocation status and the relying party complies. §3's
+/// prohibitions are what keep that from being an escape hatch, and
+/// [`validate_path`] refuses a certificate that violates them with
+/// [`Error::NoRevAvailProfileViolation`] before any revocation work is
+/// scheduled. A caller that reads this predicate and skips a check
+/// *without* having validated the path first has removed the guard and
+/// kept the hole.
+///
+/// This reads only for the extension's presence. Its criticality (§2
+/// requires `FALSE`) is enforced separately and earlier: `noRevAvail` is
+/// not in this crate's handled-critical set, so a critical one fails
+/// [`check_critical_extensions`] with
+/// [`Error::UnhandledCriticalExtension`] and never reaches here.
+///
+/// [rfc9608]: https://www.rfc-editor.org/rfc/rfc9608#section-4
+/// [`pkix_chain`]: https://docs.rs/pkix-chain
+#[must_use]
+pub fn has_no_rev_avail(cert: &Certificate) -> bool {
+    cert.tbs_certificate()
+        .extensions()
+        .map_or(&[][..], |v| v.as_slice())
+        .iter()
+        .any(|e| e.extn_id == OID_NO_REV_AVAIL)
+}
+
+fn check_no_rev_avail_profile(cert: &Certificate, index: usize) -> Result<()> {
+    use der::Decode as _;
+
+    let exts = cert
+        .tbs_certificate()
+        .extensions()
+        .map_or(&[][..], |v| v.as_slice());
+    if !exts.iter().any(|e| e.extn_id == OID_NO_REV_AVAIL) {
+        return Ok(());
+    }
+
+    let violation = |prohibition| Error::NoRevAvailProfileViolation { index, prohibition };
+
+    // §3's first prohibition. Checked first because it is the most
+    // serious: a CA whose revocation status can never be published
+    // cannot be withdrawn once issued.
+    //
+    // A `basicConstraints` that does not decode is not read as asserting
+    // `cA` here; `check_duplicate_extensions` and the step (k) basic
+    // constraints processing in `chain_walk` own that, and this function
+    // is not where a malformed extension is reported.
+    let asserts_ca = exts
+        .iter()
+        .find(|e| e.extn_id == OID_BASIC_CONSTRAINTS)
+        .and_then(|e| {
+            x509_cert::ext::pkix::BasicConstraints::from_der(e.extn_value.as_bytes()).ok()
+        })
+        .is_some_and(|bc| bc.ca);
+    if asserts_ca {
+        return Err(violation(NoRevAvailProhibition::CertificateAuthority));
+    }
+
+    if exts
+        .iter()
+        .any(|e| e.extn_id == OID_CRL_DISTRIBUTION_POINTS)
+    {
+        return Err(violation(NoRevAvailProhibition::CrlDistributionPoints));
+    }
+    if exts.iter().any(|e| e.extn_id == OID_FRESHEST_CRL) {
+        return Err(violation(NoRevAvailProhibition::FreshestCrl));
+    }
+
+    // §3 permits an authorityInfoAccess and forbids one accessMethod
+    // inside it, so the extension's presence is not itself a violation.
+    if let Some(aia_ext) = exts.iter().find(|e| e.extn_id == OID_AUTHORITY_INFO_ACCESS) {
+        let Ok(aia) = x509_cert::ext::pkix::AuthorityInfoAccessSyntax::from_der(
+            aia_ext.extn_value.as_bytes(),
+        ) else {
+            // Fail closed: §3's consequence is invalidity, and a
+            // prohibition that cannot be shown to hold has not been met.
+            return Err(violation(
+                NoRevAvailProhibition::UndecodableAuthorityInfoAccess,
+            ));
+        };
+        if aia.0.iter().any(|d| d.access_method == OID_AD_OCSP) {
+            return Err(violation(NoRevAvailProhibition::OcspAccessMethod));
+        }
+    }
+
+    Ok(())
+}
+
 fn check_critical_extensions(cert: &Certificate, index: usize) -> Result<()> {
     for ext in cert
         .tbs_certificate()
@@ -5725,6 +5973,11 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         //     first instance of an OID.
         check_duplicate_extensions(cert, i)?;
         check_critical_extensions(cert, i)?;
+        // RFC 9608 §3. Here rather than with revocation because its
+        // consequence is that the certificate is invalid, and because it
+        // is the guard that makes §4's revocation skip safe — see
+        // `check_no_rev_avail_profile`.
+        check_no_rev_avail_profile(cert, i)?;
 
         // Decode the cert's CertificatePolicies extension once per cert.
         // Used in both step (d) (policy tree update) and step (a/b) (PolicyMappings
