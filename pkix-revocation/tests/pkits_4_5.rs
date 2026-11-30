@@ -282,13 +282,67 @@ fn pkits_4_5_7_test7_revoked() {
 // ============================================================================
 
 /// Empty bundle → CrlSignerNotFound (RFC 5280 §6.3.3(f) cannot locate signer).
+///
+/// The error now says which lookup was attempted, and for this CRL that
+/// is `KeyIdentifier`: every PKITS CRL carries an `authorityKeyIdentifier`,
+/// so discovery takes the AKI/SKI route and never reaches the DN
+/// fallback. Asserting the payload rather than only the variant is what
+/// makes the distinction testable -- an operator seeing `KeyIdentifier`
+/// knows the bundle lacks the certificate holding that key, not that it
+/// lacks the CA.
 #[test]
 fn discovery_empty_bundle_returns_signer_not_found() {
     let crl = pkits_crl("BasicSelfIssuedNewKeyCACRL");
     let result = CrlChecker::new_with_signer_discovery(crl, &[], PKITS_NOW, DefaultVerifier);
     assert!(
-        matches!(result, Err(pkix_revocation::Error::CrlSignerNotFound)),
-        "empty bundle must yield CrlSignerNotFound, got: {result:?}"
+        matches!(
+            result,
+            Err(pkix_revocation::Error::CrlSignerNotFound {
+                looked_up_by: pkix_revocation::SignerLookup::KeyIdentifier
+            })
+        ),
+        "empty bundle must yield CrlSignerNotFound by key identifier, got: {result:?}"
+    );
+}
+
+/// A CRL with no `authorityKeyIdentifier` reports `IssuerName`, which
+/// is the other half of the distinction and was not reachable from any
+/// test before.
+///
+/// Every PKITS CRL carries an AKI, so discovery always took the AKI/SKI
+/// route and the DN-fallback failure could not be observed. Stripping
+/// the extension is sound here because the fallback's own precondition
+/// is "no AKI keyIdentifier present" -- the edited CRL is exactly the
+/// input that branch exists for -- and nothing in this test verifies the
+/// signature the edit invalidates, since discovery is a lookup and the
+/// signature check happens in `check_revocation`.
+#[test]
+fn discovery_without_an_aki_reports_the_issuer_name_lookup() {
+    use der::Encode as _;
+
+    const OID_AKI: der::asn1::ObjectIdentifier =
+        der::asn1::ObjectIdentifier::new_unwrap("2.5.29.35");
+
+    let mut crl = x509_cert::crl::CertificateList::<x509_cert::certificate::Rfc5280>::from_der(
+        &pkits_crl("BasicSelfIssuedNewKeyCACRL"),
+    )
+    .expect("fixture CRL parses");
+    crl.tbs_cert_list
+        .crl_extensions
+        .as_mut()
+        .expect("PKITS CRLs carry extensions")
+        .retain(|e| e.extn_id != OID_AKI);
+    let der = crl.to_der().expect("re-encodes");
+
+    let result = CrlChecker::new_with_signer_discovery(der, &[], PKITS_NOW, DefaultVerifier);
+    assert!(
+        matches!(
+            result,
+            Err(pkix_revocation::Error::CrlSignerNotFound {
+                looked_up_by: pkix_revocation::SignerLookup::IssuerName
+            })
+        ),
+        "a CRL with no AKI must report the DN lookup, got: {result:?}"
     );
 }
 

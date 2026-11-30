@@ -33,8 +33,20 @@ say "free before: $before"
 if [ -d target/debug/build ]; then
   say "target/debug/build: $(size target/debug/build) across $(find target/debug/build -mindepth 2 -maxdepth 2 -type d | wc -l) configuration dirs"
   if [ "$DRY_RUN" = 1 ]; then
-    find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin "+$((KEEP_HOURS * 60))" -print | head -20
-    say "(dry run; $(find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin "+$((KEEP_HOURS * 60))" | wc -l) dirs would go)"
+    # Collected into a variable rather than piped into `head`. Under
+    # `set -o pipefail` that pipe killed the whole dry run: `head` closes
+    # the pipe after twenty lines, `find` takes SIGPIPE, pipefail reports
+    # 141, and `set -e` aborts the script before it prints the count, the
+    # incremental size or the mutants check. So `DRY_RUN=1` used to exit
+    # 141 having reported almost nothing -- the one mode whose entire job
+    # is to report.
+    stale=$(find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin "+$((KEEP_HOURS * 60))")
+    if [ -n "$stale" ]; then
+      printf '%s\n' "$stale" | sed -n '1,20p'
+      say "(dry run; $(printf '%s\n' "$stale" | wc -l) dirs older than ${KEEP_HOURS}h would go)"
+    else
+      say "(dry run; nothing older than ${KEEP_HOURS}h)"
+    fi
   else
     find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin "+$((KEEP_HOURS * 60))" -exec rm -rf {} + 2>/dev/null || true
   fi

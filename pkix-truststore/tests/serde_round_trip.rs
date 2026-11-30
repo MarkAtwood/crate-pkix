@@ -127,6 +127,9 @@ const KNOWN_KINDS: &[(&str, io::ErrorKind)] = &[
     ("WouldBlock", io::ErrorKind::WouldBlock),
     ("InvalidInput", io::ErrorKind::InvalidInput),
     ("InvalidData", io::ErrorKind::InvalidData),
+    // Added with the file-size cap's move to this kind: a round trip
+    // that lost it would send a cap rejection back as `Other`.
+    ("FileTooLarge", io::ErrorKind::FileTooLarge),
     ("TimedOut", io::ErrorKind::TimedOut),
     ("WriteZero", io::ErrorKind::WriteZero),
     ("Interrupted", io::ErrorKind::Interrupted),

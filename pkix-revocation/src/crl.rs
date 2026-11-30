@@ -484,8 +484,22 @@ impl<V: SignatureVerifier> CrlChecker<V> {
         let crl = CertificateList::<x509_cert::certificate::Rfc5280>::from_der(crl_der.as_ref())
             .map_err(|e| Error::CrlParseError(crate::DerError::new(e)))?;
 
-        let signer = crate::signer_discovery::discover_crl_signer(bundle, &crl)
-            .ok_or(Error::CrlSignerNotFound)?;
+        let signer =
+            crate::signer_discovery::discover_crl_signer(bundle, &crl).ok_or_else(|| {
+                // Which lookup discovery performed decides what the failure
+                // means to an operator, and the CRL is the only thing that
+                // knows: a CRL naming a key identifier takes the AKI/SKI
+                // route and never falls back to a DN match, so "not found"
+                // there means the bundle lacks the certificate holding that
+                // key rather than lacking the CA. See `SignerLookup`.
+                Error::CrlSignerNotFound {
+                    looked_up_by: if crate::signer_discovery::crl_names_a_key_identifier(&crl) {
+                        crate::SignerLookup::KeyIdentifier
+                    } else {
+                        crate::SignerLookup::IssuerName
+                    },
+                }
+            })?;
 
         // RFC 5280 §6.3.3(f) as amended by RFC 10007 §4: a v3 signer cert
         // MUST carry KeyUsage and MUST assert cRLSign. No longer fail-open
@@ -642,6 +656,90 @@ impl<V: SignatureVerifier> CrlChecker<V> {
     }
 }
 
+impl<V: SignatureVerifier> CrlChecker<V> {
+    /// Resolve which key signed this CRL, and which certificate (if any)
+    /// RFC 5280 §6.3.3(f)'s `cRLSign` check applies to.
+    ///
+    /// Both `RevocationChecker` methods on this type need exactly this,
+    /// and both carried it inline -- forty-odd identical lines, the
+    /// five-arm match duplicated, and one copy's comments already
+    /// reduced to "see the matching arm in `check_revocation` for the
+    /// full rationale". Parallel maintenance of a five-arm security
+    /// decision is the risk PKIX-rm8.4 names, and that pointer between
+    /// the copies was evidence of it rather than a mitigation.
+    ///
+    /// The three `default_*` arguments are the direct-CRL case: what to
+    /// use when the CRL is not indirect and no external signer was
+    /// supplied. That is the *only* thing that differed between the two
+    /// callers, which is why it is the only thing passed in.
+    ///
+    /// | caller | identity | `cRLSign` target |
+    /// |---|---|---|
+    /// | `check_revocation` | the issuing certificate | that certificate |
+    /// | `check_revocation_against_anchor` | the anchor's name and key | `None` |
+    ///
+    /// The anchor case has no `Certificate` to hand to `check_crl_sign`
+    /// -- a `TrustAnchor` may have been built from a name and a key with
+    /// no certificate at all (RFC 5280 §6.1.1) -- so its determination
+    /// travels on the anchor as `TrustAnchor::crl_sign` and the caller
+    /// applies it (PKIX-1y95).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::IndirectCrlIssuerUnexpected`] when a caller named an
+    /// external signer for a CRL that does not declare itself indirect,
+    /// and [`Error::IndirectCrlIssuerMissing`] for the reverse. Both
+    /// reject a wrong-constructor pairing rather than guessing which
+    /// half the caller meant.
+    fn resolve_signer<'a>(
+        &'a self,
+        crl_declares_indirect: bool,
+        default_subject: &'a x509_cert::name::Name,
+        default_spki: spki::SubjectPublicKeyInfoRef<'a>,
+        default_crlsign_cert: Option<&'a Certificate>,
+    ) -> crate::Result<(
+        &'a x509_cert::name::Name,
+        spki::SubjectPublicKeyInfoRef<'a>,
+        Option<&'a Certificate>,
+    )> {
+        match (&self.crl_issuer_cert, crl_declares_indirect) {
+            (Some(crl_issuer), true) => Ok((
+                crl_issuer.tbs_certificate().subject(),
+                crl_issuer
+                    .tbs_certificate()
+                    .subject_public_key_info()
+                    .owned_to_ref(),
+                Some(crl_issuer),
+            )),
+            (Some(discovered), false) if self.signer_discovered => {
+                // Path-level signer discovery (new_with_signer_discovery).
+                // The CRL may be direct (§4.5 self-issued key-rollover
+                // bridge) or indirect (§4.14.22-26 indirect CRLs); the
+                // cert was located structurally and the cross-check
+                // between "is the CRL declared indirect" and "did the
+                // caller supply a signer" is intentionally bypassed
+                // here. The discovered signer's SPKI is authoritative
+                // for the CRL signature verification regardless of the
+                // IDP indirectCRL flag.
+                Ok((
+                    discovered.tbs_certificate().subject(),
+                    discovered
+                        .tbs_certificate()
+                        .subject_public_key_info()
+                        .owned_to_ref(),
+                    Some(discovered),
+                ))
+            }
+            // Caller asserted indirect via new_with_crl_issuer; CRL says
+            // direct. Reject -- this rejects the wrong-constructor case.
+            (Some(_), false) => Err(Error::IndirectCrlIssuerUnexpected),
+            // CRL says indirect; caller did not supply cRLIssuer cert.
+            (None, true) => Err(Error::IndirectCrlIssuerMissing),
+            (None, false) => Ok((default_subject, default_spki, default_crlsign_cert)),
+        }
+    }
+}
+
 impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
     fn check_revocation(&self, cert: &Certificate, issuer: &Certificate) -> crate::Result<()> {
         // (1) Reuse the pre-parsed base CRL (parsed once at construction).
@@ -668,52 +766,15 @@ impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
             .as_ref()
             .map(|idp| idp.indirect_crl)
             .unwrap_or(false);
-        let signer_subject: &x509_cert::name::Name;
-        let signer_spki: spki::SubjectPublicKeyInfoRef<'_>;
-        let signer_for_crlsign_check: Option<&Certificate>;
-        match (&self.crl_issuer_cert, crl_declares_indirect) {
-            (Some(crl_issuer), true) => {
-                signer_subject = crl_issuer.tbs_certificate().subject();
-                signer_spki = crl_issuer
-                    .tbs_certificate()
-                    .subject_public_key_info()
-                    .owned_to_ref();
-                signer_for_crlsign_check = Some(crl_issuer);
-            }
-            (Some(discovered), false) if self.signer_discovered => {
-                // Path-level signer discovery (new_with_signer_discovery).
-                // The CRL may be direct (§4.5 self-issued key-rollover bridge)
-                // or indirect (§4.14.22-26 indirect CRLs); the cert was located
-                // structurally and the cross-check between "is the CRL declared
-                // indirect" and "did the caller supply a signer" is intentionally
-                // bypassed here. The discovered signer's SPKI is authoritative
-                // for the CRL signature verification regardless of the IDP
-                // indirectCRL flag.
-                signer_subject = discovered.tbs_certificate().subject();
-                signer_spki = discovered
-                    .tbs_certificate()
-                    .subject_public_key_info()
-                    .owned_to_ref();
-                signer_for_crlsign_check = Some(discovered);
-            }
-            (Some(_), false) => {
-                // Caller asserted indirect via new_with_crl_issuer; CRL says
-                // direct. Reject — this rejects the wrong-constructor case.
-                return Err(Error::IndirectCrlIssuerUnexpected);
-            }
-            (None, true) => {
-                // CRL says indirect; caller did not supply cRLIssuer cert.
-                return Err(Error::IndirectCrlIssuerMissing);
-            }
-            (None, false) => {
-                signer_subject = issuer.tbs_certificate().subject();
-                signer_spki = issuer
-                    .tbs_certificate()
-                    .subject_public_key_info()
-                    .owned_to_ref();
-                signer_for_crlsign_check = Some(issuer);
-            }
-        }
+        let (signer_subject, signer_spki, signer_for_crlsign_check) = self.resolve_signer(
+            crl_declares_indirect,
+            issuer.tbs_certificate().subject(),
+            issuer
+                .tbs_certificate()
+                .subject_public_key_info()
+                .owned_to_ref(),
+            Some(issuer),
+        )?;
 
         // (2a) The CRL issuer name must match the effective signer's
         //      subject DN. This guards against a caller passing a
@@ -856,44 +917,14 @@ impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
             .as_ref()
             .map(|idp| idp.indirect_crl)
             .unwrap_or(false);
-        let signer_subject: &x509_cert::name::Name;
-        let signer_spki: spki::SubjectPublicKeyInfoRef<'_>;
-        let signer_for_crlsign_check: Option<&Certificate>;
-        match (&self.crl_issuer_cert, crl_declares_indirect) {
-            (Some(crl_issuer), true) => {
-                signer_subject = crl_issuer.tbs_certificate().subject();
-                signer_spki = crl_issuer
-                    .tbs_certificate()
-                    .subject_public_key_info()
-                    .owned_to_ref();
-                signer_for_crlsign_check = Some(crl_issuer);
-            }
-            (Some(discovered), false) if self.signer_discovered => {
-                // Same discovery-mode semantics as check_revocation: the
-                // discovered signer is authoritative regardless of the
-                // CRL's IDP.indirectCRL flag. See the matching arm in
-                // check_revocation for the full rationale.
-                signer_subject = discovered.tbs_certificate().subject();
-                signer_spki = discovered
-                    .tbs_certificate()
-                    .subject_public_key_info()
-                    .owned_to_ref();
-                signer_for_crlsign_check = Some(discovered);
-            }
-            (Some(_), false) => return Err(Error::IndirectCrlIssuerUnexpected),
-            (None, true) => return Err(Error::IndirectCrlIssuerMissing),
-            (None, false) => {
-                signer_subject = &anchor.subject;
-                signer_spki = anchor.subject_public_key_info.owned_to_ref();
-                // The anchor itself is the CRL issuer, so step (f) is about
-                // the anchor. There is no `Certificate` to hand to
-                // `check_crl_sign` -- a TrustAnchor may have been built from
-                // a name and a key with no certificate at all (RFC 5280
-                // §6.1.1) -- so the determination travels on the anchor as
-                // `TrustAnchor::crl_sign` and is applied below (PKIX-1y95).
-                signer_for_crlsign_check = None;
-            }
-        }
+        // The anchor is the direct-CRL identity here, and there is no
+        // `Certificate` for step (f) -- see `resolve_signer`.
+        let (signer_subject, signer_spki, signer_for_crlsign_check) = self.resolve_signer(
+            crl_declares_indirect,
+            &anchor.subject,
+            anchor.subject_public_key_info.owned_to_ref(),
+            None,
+        )?;
 
         // (2a) The CRL issuer must match the effective signer's subject DN.
         if !names_match(&crl.tbs_cert_list.issuer, signer_subject) {

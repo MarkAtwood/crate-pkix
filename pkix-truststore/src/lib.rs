@@ -172,11 +172,14 @@ pub const DEFAULT_FILE_SIZE_CAP: u64 = 64 * 1024 * 1024;
 /// over — distinguishing "exactly cap bytes" (accepted) from "more
 /// than cap bytes" (rejected).
 fn read_file_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
-    // `io::ErrorKind::FileTooLarge` exists upstream (stabilised 1.83) but
-    // the workspace MSRV is 1.73, so use `InvalidData` with an explicit
-    // "exceeds N-byte cap" message. Callers that branch on `kind` get a
-    // meaningful but non-confusing signal; callers that read `message`
-    // get the precise cause.
+    // `io::ErrorKind::FileTooLarge` (stabilised 1.83) is the kind this
+    // means, and the workspace MSRV is 1.88, so use it. It used to be
+    // `InvalidData` with an explicit "exceeds N-byte cap" message,
+    // because the MSRV was 1.73 when this was written -- and
+    // `InvalidData` was always a slight lie: the data is not invalid,
+    // there is too much of it. A caller can now branch on the kind
+    // instead of matching on the message, which is what the message was
+    // standing in for.
     let file = fs::File::open(path)?;
     // Fast-path rejection on metadata. `metadata().len()` is 0 for
     // unsized streams (FIFOs, /dev/zero) so do not treat 0 as a
@@ -184,7 +187,7 @@ fn read_file_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
     if let Ok(meta) = file.metadata() {
         if meta.len() > cap {
             return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
+                io::ErrorKind::FileTooLarge,
                 format!(
                     "trust-anchor file is {} bytes; exceeds {cap}-byte cap",
                     meta.len(),
@@ -198,7 +201,7 @@ fn read_file_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
     limited.read_to_end(&mut bytes)?;
     if bytes.len() as u64 > cap {
         return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
+            io::ErrorKind::FileTooLarge,
             format!("trust-anchor file exceeds {cap}-byte cap during read"),
         )
         .into());
@@ -335,6 +338,7 @@ mod io_error_kind_serde {
             "WouldBlock" => io::ErrorKind::WouldBlock,
             "InvalidInput" => io::ErrorKind::InvalidInput,
             "InvalidData" => io::ErrorKind::InvalidData,
+            "FileTooLarge" => io::ErrorKind::FileTooLarge,
             "TimedOut" => io::ErrorKind::TimedOut,
             "WriteZero" => io::ErrorKind::WriteZero,
             "Interrupted" => io::ErrorKind::Interrupted,
@@ -914,10 +918,9 @@ where
 ///
 /// * [`Error::Io`] — the file could not be opened or read, or its
 ///   contents exceed [`DEFAULT_FILE_SIZE_CAP`] bytes (the wrapped
-///   [`IoFailure::kind`] is [`io::ErrorKind::InvalidData`] in the
+///   [`IoFailure::kind`] is [`io::ErrorKind::FileTooLarge`] in the
 ///   cap-exceeded case, and the message starts with "trust-anchor
-///   file ... exceeds ...-byte cap"; MSRV 1.73 predates
-///   `ErrorKind::FileTooLarge`).
+///   file ... exceeds ...-byte cap").
 /// * Any error returned by [`from_pem`].
 pub fn from_pem_file(path: impl AsRef<Path>) -> Result<LoadedAnchors> {
     from_pem_file_with_cap(path, DEFAULT_FILE_SIZE_CAP)
@@ -948,7 +951,7 @@ pub fn from_pem_file_with_cap(path: impl AsRef<Path>, cap: u64) -> Result<Loaded
 ///
 /// * [`Error::Io`] — the file could not be opened or read, or its
 ///   contents exceed [`DEFAULT_FILE_SIZE_CAP`] bytes (the wrapped
-///   [`IoFailure::kind`] is [`io::ErrorKind::InvalidData`] in the
+///   [`IoFailure::kind`] is [`io::ErrorKind::FileTooLarge`] in the
 ///   cap-exceeded case; see [`from_pem_file`] for the MSRV
 ///   rationale).
 /// * Any error returned by [`from_der`].

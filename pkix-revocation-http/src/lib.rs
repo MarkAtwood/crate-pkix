@@ -224,6 +224,24 @@
 //!   pass on its own; call
 //!   [`prune_expired`](InMemoryCache::prune_expired) from a maintenance
 //!   tick and watch [`len`](InMemoryCache::len).
+//! - **Missing coverage soft-fails by default.** A certificate carrying
+//!   no `cRLDistributionPoints` (or no `id-ad-ocsp` accessMethod) is not
+//!   advertising that kind of revocation, so the corresponding checker
+//!   returns `Ok(())` — it has nothing to say rather than nothing to
+//!   report. Every widely deployed verifier behaves this way, and
+//!   changing the default would reject a large fraction of the public
+//!   web.
+//!
+//!   The consequence worth knowing: `Ok(())` from
+//!   [`pkix_revocation::RevocationChecker::check_revocation`] means
+//!   "checked and not revoked" **or** "could not check", and the trait's
+//!   return type cannot distinguish them.
+//!   [`HttpCrlFetcher::require_coverage`] and
+//!   [`HttpOcspFetcher::require_coverage`] separate the two for a caller
+//!   who needs it — a closed PKI where a certificate without a
+//!   distribution point is a misissuance rather than one opting out.
+//!   Per fetcher, so strictness about CRLs and leniency about OCSP are
+//!   independent choices.
 //! - **No CDP / AIA URI filtering.** This crate fetches whichever URI is
 //!   in the certificate's [`CRLDistributionPoints`] or
 //!   [`AuthorityInfoAccess`] extension. **See "Security considerations"
@@ -587,6 +605,7 @@ pub struct HttpCrlFetcher<F, V> {
     pub(crate) verifier: V,
     pub(crate) clock: crate::time::Clock,
     pub(crate) max_urls: usize,
+    pub(crate) require_coverage: bool,
 }
 
 #[cfg(feature = "crl")]
@@ -619,6 +638,7 @@ impl<F, V> HttpCrlFetcher<F, V> {
             verifier,
             clock: crate::time::Clock::Fixed(now_unix),
             max_urls: crate::DEFAULT_MAX_URLS_PER_CHECK,
+            require_coverage: false,
         }
     }
 
@@ -634,6 +654,7 @@ impl<F, V> HttpCrlFetcher<F, V> {
             verifier,
             clock: crate::time::Clock::System,
             max_urls: crate::DEFAULT_MAX_URLS_PER_CHECK,
+            require_coverage: false,
         }
     }
 
@@ -653,6 +674,7 @@ impl<F, V> HttpCrlFetcher<F, V> {
             verifier,
             clock: crate::time::Clock::Custom(source),
             max_urls: crate::DEFAULT_MAX_URLS_PER_CHECK,
+            require_coverage: false,
         }
     }
 
@@ -674,6 +696,34 @@ impl<F, V> HttpCrlFetcher<F, V> {
     #[must_use]
     pub const fn with_max_urls_per_check(mut self, max: usize) -> Self {
         self.max_urls = max;
+        self
+    }
+    /// Require the certificate to advertise a CRL distribution point, instead of
+    /// treating its absence as nothing to check.
+    ///
+    /// Off by default. With it off, a certificate carrying no `cRLDistributionPoints`
+    /// yields `Ok(())`: it is not advertising CRL-based
+    /// revocation and this checker has nothing to say about it. That is
+    /// what every widely deployed verifier does, and changing the
+    /// default would reject a large fraction of the public web.
+    ///
+    /// With it on, that case is
+    /// [`Error::NoRevocationCoverage`][nrc] instead. The reason to want
+    /// it is a closed PKI: an enterprise or government hierarchy where
+    /// every certificate is required to carry one, and a certificate
+    /// that does not is a misissuance rather than a certificate opting
+    /// out of revocation. Without this flag such a caller could not tell
+    /// "checked, not revoked" from "could not check", because
+    /// `RevocationChecker::check_revocation` returns `Result<()>` and
+    /// both are `Ok(())`.
+    ///
+    /// Per fetcher, so a caller can be strict about CRLs and lenient
+    /// about OCSP or the reverse.
+    ///
+    /// [nrc]: pkix_revocation::Error::NoRevocationCoverage
+    #[must_use]
+    pub const fn require_coverage(mut self, required: bool) -> Self {
+        self.require_coverage = required;
         self
     }
 }
@@ -703,6 +753,7 @@ pub struct HttpOcspFetcher<F, V> {
     pub(crate) clock: crate::time::Clock,
     pub(crate) hash_alg: OcspHashAlg,
     pub(crate) max_urls: usize,
+    pub(crate) require_coverage: bool,
 }
 
 #[cfg(feature = "ocsp")]
@@ -732,6 +783,7 @@ impl<F, V> HttpOcspFetcher<F, V> {
             clock: crate::time::Clock::Fixed(now_unix),
             hash_alg: OcspHashAlg::Sha256,
             max_urls: crate::DEFAULT_MAX_URLS_PER_CHECK,
+            require_coverage: false,
         }
     }
 
@@ -748,6 +800,7 @@ impl<F, V> HttpOcspFetcher<F, V> {
             clock: crate::time::Clock::System,
             hash_alg: OcspHashAlg::Sha256,
             max_urls: crate::DEFAULT_MAX_URLS_PER_CHECK,
+            require_coverage: false,
         }
     }
 
@@ -766,6 +819,7 @@ impl<F, V> HttpOcspFetcher<F, V> {
             clock: crate::time::Clock::Custom(source),
             hash_alg: OcspHashAlg::Sha256,
             max_urls: crate::DEFAULT_MAX_URLS_PER_CHECK,
+            require_coverage: false,
         }
     }
 
@@ -789,6 +843,34 @@ impl<F, V> HttpOcspFetcher<F, V> {
     #[must_use]
     pub const fn with_max_urls_per_check(mut self, max: usize) -> Self {
         self.max_urls = max;
+        self
+    }
+    /// Require the certificate to advertise a OCSP responder, instead of
+    /// treating its absence as nothing to check.
+    ///
+    /// Off by default. With it off, a certificate carrying no `authorityInfoAccess` `id-ad-ocsp` accessMethod
+    /// yields `Ok(())`: it is not advertising OCSP-based
+    /// revocation and this checker has nothing to say about it. That is
+    /// what every widely deployed verifier does, and changing the
+    /// default would reject a large fraction of the public web.
+    ///
+    /// With it on, that case is
+    /// [`Error::NoRevocationCoverage`][nrc] instead. The reason to want
+    /// it is a closed PKI: an enterprise or government hierarchy where
+    /// every certificate is required to carry one, and a certificate
+    /// that does not is a misissuance rather than a certificate opting
+    /// out of revocation. Without this flag such a caller could not tell
+    /// "checked, not revoked" from "could not check", because
+    /// `RevocationChecker::check_revocation` returns `Result<()>` and
+    /// both are `Ok(())`.
+    ///
+    /// Per fetcher, so a caller can be strict about CRLs and lenient
+    /// about OCSP or the reverse.
+    ///
+    /// [nrc]: pkix_revocation::Error::NoRevocationCoverage
+    #[must_use]
+    pub const fn require_coverage(mut self, required: bool) -> Self {
+        self.require_coverage = required;
         self
     }
 }

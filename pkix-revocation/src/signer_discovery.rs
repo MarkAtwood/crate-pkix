@@ -339,6 +339,18 @@ fn crl_authority_key_id(crl: &CertificateList) -> Option<OctetString> {
     aki.key_identifier
 }
 
+/// Does this CRL name an issuing key, as opposed to relying on its
+/// issuer DN?
+///
+/// The two answers take different routes through
+/// [`discover_crl_signer`] and a failure means different things, which
+/// is what [`crate::SignerLookup`] carries. RFC 5280 §5.2.1 makes
+/// `authorityKeyIdentifier` a SHOULD on a CRL, so both routes are
+/// ordinary.
+pub(crate) fn crl_names_a_key_identifier(crl: &CertificateList) -> bool {
+    crl_authority_key_id(crl).is_some()
+}
+
 /// Extract the `AuthorityKeyIdentifier.keyIdentifier` field from a certificate.
 /// The AKI `keyIdentifier`, or `None` for absent-or-unreadable.
 ///

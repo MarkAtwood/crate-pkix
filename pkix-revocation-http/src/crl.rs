@@ -66,7 +66,18 @@ where
         // does not advertise CRL-based revocation. Returning Ok(()) here
         // is the only reasonable behaviour for a CRL-only checker.
         if urls.is_empty() {
-            return Ok(());
+            // Soft-fail by default: the certificate is not advertising
+            // CRL-based revocation, so a CRL-only checker has nothing to
+            // say. `require_coverage` turns that into an error for a
+            // caller whose PKI requires a distribution point -- see that
+            // builder on why the default is the other way.
+            return if self.require_coverage {
+                Err(pkix_revocation::Error::NoRevocationCoverage {
+                    kind: pkix_revocation::RevocationSourceKind::Crl,
+                })
+            } else {
+                Ok(())
+            };
         }
 
         // Step 3 — Try each URL in document order. Record per-URL
@@ -253,6 +264,50 @@ mod tests {
         let f = AlwaysFail; // fetcher should never be called
         let h = HttpCrlFetcher::new(f, DefaultVerifier, NOW);
         h.check_revocation(&cert(LEAF_NO_CDP), &cert(CA)).unwrap();
+    }
+
+    /// With `require_coverage(true)` the same certificate is an error,
+    /// and the fetcher is still never called -- there is nothing to
+    /// fetch either way, so the flag changes the verdict and not the
+    /// work.
+    ///
+    /// This is the case `Ok(())` could not express: a caller whose PKI
+    /// requires every certificate to carry a distribution point had no
+    /// way to tell "checked, not revoked" from "could not check".
+    #[test]
+    fn cert_without_cdp_extension_errors_when_coverage_is_required() {
+        let h = HttpCrlFetcher::new(AlwaysFail, DefaultVerifier, NOW).require_coverage(true);
+        let err = h
+            .check_revocation(&cert(LEAF_NO_CDP), &cert(CA))
+            .expect_err("no distribution point, and coverage was required");
+        assert!(
+            matches!(
+                err,
+                RevError::NoRevocationCoverage {
+                    kind: pkix_revocation::RevocationSourceKind::Crl
+                }
+            ),
+            "expected NoRevocationCoverage for a CRL, got {err:?}"
+        );
+        // The message is what an operator reads, so it is worth pinning.
+        assert!(
+            err.to_string().contains("CRL distribution point"),
+            "got {err}"
+        );
+    }
+
+    /// And a certificate that DOES advertise a distribution point is
+    /// unaffected by the flag -- it reaches the fetcher as before.
+    /// Without this, `require_coverage` could be a blanket refusal and
+    /// the test above would still pass.
+    #[test]
+    fn require_coverage_does_not_change_a_cert_that_has_a_cdp() {
+        let h = HttpCrlFetcher::new(AlwaysFail, DefaultVerifier, NOW).require_coverage(true);
+        let err = h.check_revocation(&cert(LEAF_GOOD), &cert(CA)).unwrap_err();
+        assert!(
+            matches!(err, RevError::RevocationFetchFailed { .. }),
+            "a cert with a CDP must still reach the fetcher; got {err:?}"
+        );
     }
 
     #[test]

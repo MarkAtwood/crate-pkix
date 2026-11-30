@@ -76,7 +76,15 @@ where
         // checker; stricter "OCSP must be present" policies are caller
         // composition.
         if aia.ocsp.is_empty() {
-            return Ok(());
+            // See the matching branch in `crl.rs`: soft-fail by default,
+            // an error when the caller has required coverage.
+            return if self.require_coverage {
+                Err(pkix_revocation::Error::NoRevocationCoverage {
+                    kind: pkix_revocation::RevocationSourceKind::Ocsp,
+                })
+            } else {
+                Ok(())
+            };
         }
 
         // Step 3 — POST to each URL in document order.
@@ -263,6 +271,46 @@ mod tests {
         let f = AlwaysFail; // fetcher should never be called
         let h = HttpOcspFetcher::new(f, DefaultVerifier, NOW);
         h.check_revocation(&cert(LEAF_NO_AIA), &cert(CA)).unwrap();
+    }
+
+    /// With `require_coverage(true)` the same certificate is an error.
+    /// Mirrors the CRL side; the two flags are independent so a caller
+    /// can be strict about one and lenient about the other.
+    #[test]
+    fn cert_without_aia_extension_errors_when_coverage_is_required() {
+        let h = HttpOcspFetcher::new(AlwaysFail, DefaultVerifier, NOW).require_coverage(true);
+        let err = h
+            .check_revocation(&cert(LEAF_NO_AIA), &cert(CA))
+            .expect_err("no OCSP responder, and coverage was required");
+        assert!(
+            matches!(
+                err,
+                RevError::NoRevocationCoverage {
+                    kind: pkix_revocation::RevocationSourceKind::Ocsp
+                }
+            ),
+            "expected NoRevocationCoverage for OCSP, got {err:?}"
+        );
+        assert!(err.to_string().contains("OCSP responder"), "got {err}");
+    }
+
+    /// The two kinds are distinguishable, which is the point of carrying
+    /// the kind at all: a caller composing a CRL fetcher and an OCSP
+    /// fetcher needs to know which one found nothing.
+    #[test]
+    fn the_two_coverage_kinds_are_distinguishable() {
+        assert_ne!(
+            pkix_revocation::RevocationSourceKind::Crl,
+            pkix_revocation::RevocationSourceKind::Ocsp
+        );
+        assert_ne!(
+            RevError::NoRevocationCoverage {
+                kind: pkix_revocation::RevocationSourceKind::Crl
+            },
+            RevError::NoRevocationCoverage {
+                kind: pkix_revocation::RevocationSourceKind::Ocsp
+            }
+        );
     }
 
     #[test]

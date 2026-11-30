@@ -7,7 +7,13 @@
 //!
 //! 1. The default cap admits real-world bundles (covered by `fixtures.rs`).
 //! 2. A file larger than an explicit cap is rejected with
-//!    `Error::Io { kind: InvalidData, message: ".. exceeds ..-byte cap" }`.
+//!    `Error::Io { kind: FileTooLarge, message: ".. exceeds ..-byte cap" }`.
+//!
+//! The kind was `InvalidData` until the workspace MSRV reached 1.88:
+//! `ErrorKind::FileTooLarge` stabilised in 1.83 and is what this
+//! actually means, where `InvalidData` was a slight lie -- the data is
+//! not invalid, there is too much of it. A caller can branch on the kind
+//! now instead of matching on the message.
 //! 3. The same file loads cleanly when the cap is raised above its size.
 //!
 //! Oracle: file size on disk (`std::fs::metadata().len()`) compared against
@@ -52,7 +58,7 @@ fn from_pem_file_with_cap_rejects_oversized() {
 
     match from_pem_file_with_cap(&path, 1024) {
         Err(Error::Io(failure)) => {
-            assert_eq!(failure.kind, ErrorKind::InvalidData);
+            assert_eq!(failure.kind, ErrorKind::FileTooLarge);
             assert!(
                 failure.message.contains("exceeds") && failure.message.contains("cap"),
                 "message must mention the cap; got: {}",
@@ -89,7 +95,7 @@ fn from_der_file_with_cap_rejects_oversized() {
 
     match from_der_file_with_cap(&path, 1024) {
         Err(Error::Io(failure)) => {
-            assert_eq!(failure.kind, ErrorKind::InvalidData);
+            assert_eq!(failure.kind, ErrorKind::FileTooLarge);
             assert!(
                 failure.message.contains("exceeds") && failure.message.contains("cap"),
                 "message must mention the cap; got: {}",
@@ -160,7 +166,7 @@ fn a_file_one_byte_over_the_cap_is_refused() {
 
     match from_pem_file_with_cap(&path, CAP) {
         Err(Error::Io(failure)) => {
-            assert_eq!(failure.kind, ErrorKind::InvalidData);
+            assert_eq!(failure.kind, ErrorKind::FileTooLarge);
             assert!(
                 failure.message.contains("exceeds") && failure.message.contains("cap"),
                 "message must name the cap; got: {}",

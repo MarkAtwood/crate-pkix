@@ -88,6 +88,62 @@ pub(crate) mod raw_cert;
 use pkix_path::TrustAnchor;
 use x509_cert::{ext::pkix::crl::CrlReason, serial_number::SerialNumber, Certificate};
 
+/// Which kind of revocation source a certificate advertised none of,
+/// carried by [`Error::NoRevocationCoverage`].
+///
+/// A certificate may advertise one, both or neither. A checker consults
+/// one kind, so "no coverage" is always about that kind rather than
+/// about revocation in general -- a certificate with an OCSP responder
+/// and no CRL distribution point has coverage, just not the sort a
+/// CRL-only checker can use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum RevocationSourceKind {
+    /// No `cRLDistributionPoints` extension, or none carrying an HTTP
+    /// URI this fetcher could use.
+    Crl,
+    /// No `authorityInfoAccess` `id-ad-ocsp` accessMethod, or none
+    /// carrying an HTTP URI this fetcher could use.
+    Ocsp,
+}
+
+impl core::fmt::Display for RevocationSourceKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Crl => f.write_str("CRL distribution point"),
+            Self::Ocsp => f.write_str("OCSP responder"),
+        }
+    }
+}
+
+/// Which lookup CRL signer discovery performed, carried by
+/// [`Error::CrlSignerNotFound`].
+///
+/// RFC 5280 §5.2.1 makes a CRL's `authorityKeyIdentifier` a SHOULD, so
+/// discovery has two routes and which one it took determines what a
+/// failure means. The distinction is not cosmetic: the two failures have
+/// different fixes, and an operator reading only "signer not found"
+/// cannot tell which they need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum SignerLookup {
+    /// The CRL carried an `authorityKeyIdentifier` `keyIdentifier`, and
+    /// no certificate in the bundle carried a matching
+    /// `subjectKeyIdentifier`.
+    ///
+    /// Discovery does **not** fall back to a DN match in this case, and
+    /// that is deliberate: a bundle holding the right DN with the wrong
+    /// key would otherwise hijack discovery, which is precisely what an
+    /// AKI exists to prevent.
+    KeyIdentifier,
+    /// The CRL carried no `authorityKeyIdentifier` `keyIdentifier`, so
+    /// discovery compared subject DNs against the CRL's issuer, and none
+    /// matched.
+    IssuerName,
+}
+
 /// Opaque wrapper around an underlying ASN.1 / DER error.
 ///
 /// Re-exported from [`pkix_path::DerError`] so callers can match
@@ -275,6 +331,30 @@ pub enum Error {
     /// The certificate has been revoked.
     Revoked {
         /// Serial number of the revoked certificate (for logging/diagnostics).
+        ///
+        /// # Wire format under `serde`
+        ///
+        /// The DER encoding of the `CertificateSerialNumber` `INTEGER`,
+        /// carried as **base64** by a human-readable serializer (JSON,
+        /// TOML) and as **raw bytes** by a binary one (bincode, CBOR).
+        /// `pkix_path::serde_der` decides that, keyed on
+        /// `Serializer::is_human_readable`, and accepts either form on
+        /// the way back in.
+        ///
+        /// Stated because the format is a contract the moment anyone
+        /// persists an `Error` — an audit log, a cache file, an IPC
+        /// message — and it was previously discoverable only by reading
+        /// another crate's module. Two consequences worth knowing:
+        /// the same value is bytes in one encoding and a string in
+        /// another, so a consumer reading both must handle both; and
+        /// because it is the DER `INTEGER`, a positive serial whose high
+        /// bit is set carries a leading `0x00`, which is the encoding and
+        /// not a stray byte.
+        ///
+        /// This couples the format to `pkix-path`'s choice, which is
+        /// deliberate: the alternative is a second encoding of the same
+        /// field maintained here, and two encodings of one serial number
+        /// is how a cache written by one version is misread by another.
         #[cfg_attr(feature = "serde", serde(with = "pkix_path::serde_der"))]
         serial: SerialNumber,
         /// RFC 5280 §5.3.1 reason code from the CRL/OCSP entry, if present.
@@ -545,8 +625,20 @@ pub enum Error {
     /// the CRL's issuer DN. The caller must either supply a more
     /// complete bundle or use a different constructor.
     ///
+    /// `looked_up_by` says which of the two lookups was attempted,
+    /// because the remedy differs. A CRL that names a key identifier and
+    /// finds none means the bundle lacks the certificate holding *that
+    /// key* -- very likely a key rollover where the bundle still has the
+    /// old certificate. A CRL that names no key identifier and finds no
+    /// DN match means the bundle has no certificate from that CA at all.
+    /// Without this a caller diagnosing "why did my bundle not work" had
+    /// to re-parse the CRL and rebuild the search to find out which.
+    ///
     /// [`CrlChecker::new_with_signer_discovery`]: crate::CrlChecker::new_with_signer_discovery
-    CrlSignerNotFound,
+    CrlSignerNotFound {
+        /// Which lookup discovery performed before giving up.
+        looked_up_by: SignerLookup,
+    },
 
     /// Path-level CRL signer discovery found a candidate cert in the
     /// bundle, but the candidate does not chain back to a self-signed
@@ -560,8 +652,59 @@ pub enum Error {
     /// composers such as `pkix-chain` and is intentionally not
     /// performed here.
     ///
+    /// # Why this one carries no payload
+    ///
+    /// Unlike [`CrlSignerNotFound`](Self::CrlSignerNotFound), which says
+    /// which lookup was attempted, this variant does not name the
+    /// candidate it rejected or say how the walk failed — whether the
+    /// signer's issuer is missing from the bundle, whether the walk hit
+    /// a cycle, or whether it ran out of steps without reaching a
+    /// self-signed terminator.
+    ///
+    /// Those three are genuinely different diagnoses and a payload
+    /// naming them would be useful. It is not here because
+    /// `reaches_self_signed` returns `bool`: giving it a richer return
+    /// is the actual work, and doing half of it — a payload that only
+    /// ever says "the walk failed" — would be surface without
+    /// information. Carrying the candidate's DN would mean a `Name` in
+    /// an error that must stay `Clone + PartialEq + Eq` and serde-able,
+    /// so it would travel as DER bytes, which is a shape worth choosing
+    /// deliberately rather than by default.
+    ///
     /// [`CrlChecker::new_with_signer_discovery`]: crate::CrlChecker::new_with_signer_discovery
     CrlSignerNotTrusted,
+
+    /// The certificate advertises no revocation source of the kind this
+    /// checker consults, and the caller required one.
+    ///
+    /// Only produced when a caller has opted in: the default is to
+    /// return `Ok(())`, because a certificate carrying no
+    /// `cRLDistributionPoints` is not advertising CRL-based revocation
+    /// and a CRL-only checker has nothing to say about it. That is what
+    /// every widely deployed verifier does — CRLite, OCSP stapling and
+    /// the browser revocation stacks all soft-fail on missing coverage —
+    /// and changing the default would reject a large fraction of the
+    /// public web.
+    ///
+    /// # Why the variant exists at all
+    ///
+    /// Because `Ok(())` cannot distinguish "checked, not revoked" from
+    /// "could not check", and a caller who needs hard-fail revocation
+    /// had no way to tell them apart. That is a real gap for a closed
+    /// PKI — an enterprise or government hierarchy where every
+    /// certificate is required to carry a distribution point, and one
+    /// that does not is a misissuance rather than a certificate opting
+    /// out.
+    ///
+    /// `HttpCrlFetcher::require_coverage` and
+    /// `HttpOcspFetcher::require_coverage` turn it on, per fetcher, so a
+    /// caller can be strict about CRLs and lenient about OCSP or the
+    /// reverse. The variant names which kind was missing for that
+    /// reason.
+    NoRevocationCoverage {
+        /// Which revocation source the certificate advertised none of.
+        kind: RevocationSourceKind,
+    },
 
     /// The base/delta CRL pair cannot be used together.
     ///
@@ -773,11 +916,22 @@ impl core::fmt::Display for Error {
                 "CRL issuer is a v3 certificate with no KeyUsage extension \
                  (RFC 5280 §6.3.3(f) as amended by RFC 10007 §4)",
             ),
-            Self::CrlSignerNotFound => f.write_str(
-                "no certificate in the supplied bundle signed the CRL (path-level discovery)",
+            Self::CrlSignerNotFound { looked_up_by } => write!(
+                f,
+                "CRL signer discovery found no candidate in the supplied bundle: {}",
+                match looked_up_by {
+                    SignerLookup::KeyIdentifier =>
+                        "the CRL names a key identifier and no bundle certificate carries it",
+                    SignerLookup::IssuerName =>
+                        "the CRL names no key identifier and no bundle certificate's subject matches its issuer",
+                }
             ),
             Self::CrlSignerNotTrusted => f.write_str(
                 "discovered CRL signer does not chain back to a self-signed anchor in the supplied bundle",
+            ),
+            Self::NoRevocationCoverage { kind } => write!(
+                f,
+                "the certificate advertises no {kind} and coverage was required"
             ),
             Self::DeltaCrlBaseMismatch => f.write_str(
                 "delta CRL cannot be combined with the base CRL (BaseCRLNumber, issuer or scope mismatch)",
@@ -1098,7 +1252,12 @@ mod display_tests {
             Error::CrlNumberMissing,
             Error::CrlNumberCritical,
             Error::CrlDuplicateSerial,
-            Error::CrlSignerNotFound,
+            Error::CrlSignerNotFound {
+                looked_up_by: crate::SignerLookup::KeyIdentifier,
+            },
+            Error::CrlSignerNotFound {
+                looked_up_by: crate::SignerLookup::IssuerName,
+            },
             Error::CrlSignerNotTrusted,
             Error::DeltaCrlBaseMismatch,
             Error::CrlNumberMismatch,
