@@ -37,6 +37,28 @@
 #   on that cadence, and a job that runs more often than the thing it watches
 #   mostly teaches people to ignore it.
 #
+# - A scheduled workflow is disabled after 60 days of repository
+#   inactivity, and that is accepted rather than worked around. For a repo
+#   under daily work it never fires. For one that goes quiet for two
+#   months the watcher stops silently, which is the same quiet-failure
+#   shape this workflow exists to prevent -- so it is worth naming
+#   explicitly rather than discovering.
+#
+#   The alternatives are both worse than the risk. A monthly no-op commit
+#   to keep the repository "active" pollutes the history that AGENTS.md
+#   treats as the changelog, for a watcher that has fired once since 2010.
+#   A `repository_dispatch` from an external scheduler means owning an
+#   external scheduler, and its own silent-death mode, to watch for a
+#   silent death.
+#
+#   What makes the risk tolerable is that neither watched event is a
+#   surprise: a root KSK roll is announced years ahead, and Google
+#   publishes CT log-list key changes in advance. A repository quiet for
+#   two months is also one nobody is releasing from, so a stale anchor
+#   crate is not reaching new consumers in the meantime. If this workflow
+#   ever becomes the only thing standing between a consumer and a stale
+#   anchor set, that assumption is the one to revisit. (PKIX-dn4q)
+#
 # - Separate from quality-gates.yml, which runs on push and pull request.
 #   Mixing an external-drift check into those would make an unrelated pull
 #   request fail because a third party published something, which is both
@@ -80,6 +102,17 @@ jobs:
     name: committed anchors match IANA
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # Same reasoning as `vendored-trust-stores` below, and it applies
+      # harder here: drift in this job means a *published crate* is
+      # stale, and the quiet-failure mode the workflow header describes
+      # -- a consumer with old anchors silently stops getting DANE -- is
+      # exactly the kind nobody reports. A red run on a monthly cron
+      # that blocks nothing is seen by whoever happens to look at the
+      # Actions tab; an issue is addressed to someone and survives until
+      # it is closed. (PKIX-dn4q)
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -91,14 +124,26 @@ jobs:
             pkix-dnssec-anchor/iana/root-anchors.xml
 
       - name: Check for drift against IANA
-        run: ./pkix-dnssec-anchor/gen.sh --check
+        id: check
+        # Captured rather than streamed, because the issue body below has
+        # to say what actually differed. `continue-on-error` so the issue
+        # is filed; the job is failed explicitly at the end.
+        continue-on-error: true
+        run: |
+          set +e
+          ./pkix-dnssec-anchor/gen.sh --check >check.log 2>&1
+          code=$?
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          cat check.log
+          exit 0
 
       - name: Explain a failure
-        # Only when the previous step failed. The script already prints the
-        # diff and what to do; this adds the part a reader needs that the
-        # script cannot know — that the fix is a release, and that it is a
-        # release of this crate alone.
-        if: failure()
+        # The script prints the diff and what to do; this adds the part a
+        # reader needs that the script cannot know — that the fix is a
+        # release, and that it is a release of this crate alone. In the
+        # log as well as the issue, because someone already looking at a
+        # red run should not have to leave it.
+        if: steps.check.outputs.code != '0'
         run: |
           cat <<'EOF'
           The committed DNSSEC root anchors no longer match IANA's published set.
@@ -122,12 +167,110 @@ jobs:
           If the script exited 2 rather than 1, IANA's signature did not
           verify. That is not a key roll. Investigate before regenerating.
           EOF
+
+      - name: Raise or update an issue
+        # Not on pull_request: a failing check is already visible there,
+        # and a fork's token cannot write issues.
+        if: steps.check.outputs.code != '0' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CODE: ${{ steps.check.outputs.code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="DNSSEC root anchors no longer match IANA"
+
+          # Idempotent: `gh issue create --label` fails outright on a
+          # label that does not exist, so a first run in a fresh fork
+          # would otherwise file nothing.
+          gh label create external-anchor-drift \
+            --description "A publisher this workspace ships data from has rotated" \
+            --color B60205 2>/dev/null || true
+
+          {
+            if [ "$CODE" = "2" ]; then
+              echo "**IANA's signature over the root anchors did not verify.**"
+              echo "This is NOT a key roll — do not regenerate."
+              echo
+              echo "\`gen.sh\` exits 2 for a verification failure and 1 for"
+              echo "drift. A 2 means the fetched anchors did not validate"
+              echo "against IANA's detached signature, which is a bad, stale"
+              echo "or tampered fetch. Investigate the fetch before anything"
+              echo "else."
+            else
+              echo "The committed DNSSEC root anchors no longer match IANA's"
+              echo "published set, so \`pkix-dnssec-anchor\` as published is"
+              echo "stale."
+              echo
+              echo "\`\`\`sh"
+              echo "cd pkix-dnssec-anchor"
+              echo "./gen.sh                              # fetch, verify, regenerate"
+              echo "cargo test -p pkix-dnssec-anchor      # provenance tests included"
+              echo "# then release pkix-dnssec-anchor"
+              echo "\`\`\`"
+              echo
+              echo "Consumers pick the new anchors up with \`cargo update\`."
+              echo "They need no \`pkix-dane-resolver\` release and that crate"
+              echo "needs no change — the anchors live in their own crate"
+              echo "precisely so a key roll is a data update rather than a code"
+              echo "release."
+              echo
+              echo "**Why this is worth an issue rather than a red run.** Under"
+              echo "the opportunistic DANE policy a consumer holding a stale"
+              echo "anchor set does not fail loudly: it reports that DNSSEC"
+              echo "could not be established and falls back, so the symptom is"
+              echo "DANE quietly ceasing to apply. Nothing in a push or a pull"
+              echo "request can detect it, because nothing here changed."
+              echo
+              echo "Until a release happens a consumer who needs the new key"
+              echo "can pass it directly: \`RootAnchor::new(key_tag, algorithm,"
+              echo "digest_type, digest)\` with the \`with_*\` builders."
+            fi
+            echo
+            echo "[Run log]($RUN_URL)"
+            echo
+            echo "<details><summary>\`gen.sh --check\` output</summary>"
+            echo
+            echo '```'
+            # Capped so a large diff cannot push the body past the issue
+            # size limit and file nothing.
+            head -c 50000 check.log
+            echo '```'
+            echo "</details>"
+          } >body.md
+
+          existing=$(gh issue list --state open --label external-anchor-drift \
+            --search "$title in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")] | .[0].number // empty")
+
+          if [ -n "$existing" ]; then
+            # Commented on rather than reopened each month: anchors left
+            # drifting for a quarter should be one thread with three
+            # notes, not three issues.
+            gh issue comment "$existing" --body-file body.md
+            echo "commented on #$existing"
+          else
+            gh issue create --title "$title" \
+              --label external-anchor-drift --body-file body.md
+          fi
+
+      - name: Fail if the anchors drifted
+        # Separate from the check so the issue is always filed first.
+        if: steps.check.outputs.code != '0'
+        run: |
+          echo "::error::committed DNSSEC root anchors no longer match IANA"
           exit 1
 
   google-ct:
     name: committed CT signing key matches Google
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # See `iana-dnssec` above. Drift here also means a published crate
+      # is stale, so the notification has to outlive whoever did not
+      # happen to look at the Actions tab. (PKIX-dn4q)
+      issues: write
     steps:
       - uses: actions/checkout@v4
 
@@ -138,13 +281,24 @@ jobs:
             < pkix-ct-google/google/log_list_pubkey.der | sed 's/.*= *//')"
 
       - name: Check for drift against Google
-        run: ./pkix-ct-google/gen.sh --check
+        id: check
+        # Captured, not streamed: the issue body has to say what
+        # differed. `continue-on-error` so the issue is filed before the
+        # job fails.
+        continue-on-error: true
+        run: |
+          set +e
+          ./pkix-ct-google/gen.sh --check >check.log 2>&1
+          code=$?
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          cat check.log
+          exit 0
 
       - name: Explain a failure
         # The script prints the digests and the regeneration steps. This adds
         # what it cannot know: which exit code meant what, and that the fix is
         # a release of one crate.
-        if: failure()
+        if: steps.check.outputs.code != '0'
         run: |
           cat <<'EOF'
           The committed CT log-list signing key no longer matches Google's.
@@ -166,6 +320,72 @@ jobs:
           consistent. It means a bad, stale, or tampered fetch. Investigate
           before regenerating.
           EOF
+
+      - name: Raise or update an issue
+        if: steps.check.outputs.code != '0' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CODE: ${{ steps.check.outputs.code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="CT log-list signing key no longer matches Google"
+
+          gh label create external-anchor-drift \
+            --description "A publisher this workspace ships data from has rotated" \
+            --color B60205 2>/dev/null || true
+
+          {
+            if [ "$CODE" = "2" ]; then
+              echo "**The fetched key did not verify Google's own published log"
+              echo "list.** This is NOT a rotation — do not regenerate."
+              echo
+              echo "Google publishes the key and the list together, so a"
+              echo "rotation leaves them consistent. An exit 2 means a bad,"
+              echo "stale or tampered fetch. Investigate the fetch first."
+            else
+              echo "The committed CT log-list signing key no longer matches"
+              echo "Google's, so \`pkix-ct-google\` as published is stale."
+              echo
+              echo "\`\`\`sh"
+              echo "cd pkix-ct-google"
+              echo "./gen.sh                          # fetch, cross-verify, regenerate"
+              echo "cargo test -p pkix-ct-google      # re-runs the cross-check"
+              echo "# then release pkix-ct-google"
+              echo "\`\`\`"
+              echo
+              echo "Consumers pick the new key up with \`cargo update\`. They"
+              echo "need no \`pkix-ct\` release and that crate needs no change —"
+              echo "the key lives in its own crate precisely so a rotation is a"
+              echo "data update."
+            fi
+            echo
+            echo "[Run log]($RUN_URL)"
+            echo
+            echo "<details><summary>\`gen.sh --check\` output</summary>"
+            echo
+            echo '```'
+            head -c 50000 check.log
+            echo '```'
+            echo "</details>"
+          } >body.md
+
+          existing=$(gh issue list --state open --label external-anchor-drift \
+            --search "$title in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")] | .[0].number // empty")
+
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+            echo "commented on #$existing"
+          else
+            gh issue create --title "$title" \
+              --label external-anchor-drift --body-file body.md
+          fi
+
+      - name: Fail if the key drifted
+        if: steps.check.outputs.code != '0'
+        run: |
+          echo "::error::committed CT log-list signing key no longer matches Google"
           exit 1
 
   vendored-trust-stores:
