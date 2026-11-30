@@ -49,7 +49,10 @@
 
 use der::{asn1::ObjectIdentifier, Document};
 use pkix_path::{AnchorDefect, Error as PathError};
-use pkix_truststore::{from_der_file, from_pem, LoadedAnchors};
+use pkix_truststore::{from_pem, LoadedAnchors};
+// Behind the `fs` feature (PKIX-raox), with the one test that uses it.
+#[cfg(feature = "fs")]
+use pkix_truststore::from_der_file;
 use sha2::Digest as _;
 
 const CCADB_PEM_PATH: &str = "tests/fixtures/ccadb-included-roots.pem";
@@ -547,6 +550,7 @@ fn the_store_holds_two_different_roots_under_one_subject_dn() {
     );
 }
 
+#[cfg(feature = "fs")]
 /// The US Federal PKI anchor is usable as a trust anchor, with the
 /// validity window `repo.fpki.gov` serves.
 ///

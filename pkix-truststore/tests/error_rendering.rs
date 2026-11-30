@@ -11,16 +11,23 @@
 //! wherever one produces them, so the shapes here are the shapes a
 //! caller actually receives.
 
-use pkix_truststore::{
-    from_der, from_der_iter, from_pem, from_pem_file_with_cap, Error, IoFailure,
-};
+use pkix_truststore::{from_der, from_der_iter, from_pem, Error, IoFailure};
 use std::error::Error as _;
 use std::io;
 
 /// One of every `Error` variant, with how it was obtained.
 fn every_variant() -> Vec<(&'static str, Error)> {
-    let io_err = from_pem_file_with_cap("tests/fixtures/does-not-exist.pem", 1024)
-        .expect_err("a missing file is an i/o error");
+    // `Error::Io` is deliberately NOT behind the `fs` feature, so this
+    // helper must be able to build it without a filesystem. Gating the
+    // variant would have made the serde wire form depend on the feature
+    // set: an `Error` serialized by an fs-enabled producer would fail to
+    // deserialize in an fs-disabled consumer, which is exactly what
+    // AGENTS.md non-negotiable #6's cross-process transfer rules out.
+    // So the variant stays, and this constructs it directly.
+    let io_err = Error::Io(IoFailure::from_io(&io::Error::new(
+        io::ErrorKind::NotFound,
+        "no such file or directory",
+    )));
     let pem_err =
         from_pem(b"-----BEGIN CERTIFICATE-----\nnot base64!\n-----END CERTIFICATE-----\n")
             .expect_err("undecodable PEM");

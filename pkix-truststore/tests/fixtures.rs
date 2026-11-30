@@ -47,9 +47,11 @@
 //! known-good PEM strings.
 
 use pkix_path::{AnchorDefect, Error as PathError};
-use pkix_truststore::{
-    from_der, from_der_file, from_der_iter, from_pem, from_pem_file, Error, LoadedAnchors,
-};
+use pkix_truststore::{from_der, from_der_iter, from_pem, Error, LoadedAnchors};
+// The path-taking constructors are behind the `fs` feature (PKIX-raox),
+// and so are the six tests below that use them.
+#[cfg(feature = "fs")]
+use pkix_truststore::{from_der_file, from_pem_file};
 
 const DEBIAN_BUNDLE_PATH: &str = "tests/fixtures/debian-ca-certificates.crt";
 const ALPINE_BUNDLE_PATH: &str = "tests/fixtures/alpine-ca-certificates.crt";
@@ -234,6 +236,7 @@ fn debian_bundle_loads() {
     );
 }
 
+#[cfg(feature = "fs")]
 /// The file helper reaches the same verdict as [`from_pem`] on the same
 /// bundle, refusals included.
 #[test]
@@ -267,6 +270,7 @@ fn alpine_bundle_loads() {
     );
 }
 
+#[cfg(feature = "fs")]
 /// The file helper reaches the same verdict as [`from_pem`] on the same
 /// bundle, refusals included.
 #[test]
@@ -300,6 +304,7 @@ fn fedora_bundle_loads() {
     );
 }
 
+#[cfg(feature = "fs")]
 /// The file helper reaches the same verdict as [`from_pem`] on the same
 /// bundle, refusals included.
 #[test]
@@ -313,12 +318,14 @@ fn fedora_bundle_loads_via_file_helper() {
     );
 }
 
+#[cfg(feature = "fs")]
 #[test]
 fn single_cert_pem_loads() {
     let anchors = from_pem_file(CERT1_PEM_PATH).expect("cert1.pem should parse");
     assert_eq!(anchors.anchors.len(), 1);
 }
 
+#[cfg(feature = "fs")]
 #[test]
 fn single_cert_der_loads_and_matches_pem() {
     // Oracle: OpenSSL converted cert1.pem -> cert1.der. The two must
@@ -523,6 +530,7 @@ fn from_der_garbage_errors() {
     assert!(matches!(from_der(&[0xff; 32]), Err(Error::Der(_))));
 }
 
+#[cfg(feature = "fs")]
 #[test]
 fn from_der_file_missing_path_errors() {
     let err = from_der_file("/nonexistent/path/that/should/not/exist.der");

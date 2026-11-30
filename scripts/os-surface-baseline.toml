@@ -133,9 +133,27 @@ allow = ["fs"]
 reason = """
 One `File::open`, inside `read_file_capped`, which is the only filesystem
 call in the crate and exists to load a PEM bundle from a path the caller
-names. Every other entry point takes bytes. A caller that does not want
-the workspace touching a filesystem does not call the path-taking
-constructor, and nothing else in the crate reaches a file.
+names. Every other entry point takes bytes.
+
+It is behind the `fs` feature, which is OFF by default (PKIX-raox). With
+the feature off the crate contains no filesystem call at all, so "a
+caller that does not want the workspace touching a filesystem" is now a
+compile-time guarantee rather than a request not to call something: the
+four path-taking constructors -- `from_pem_file`, `from_der_file` and
+their `_with_cap` forms -- do not exist in that build.
+
+The entry stays allowed rather than being removed, because this file
+records what a crate *can* reach in its widest configuration, and
+`--all-features` is that configuration. Deleting the entry would make
+the baseline silent about a filesystem call that a one-line feature flag
+reaches.
+
+`Error::Io` and `IoFailure` are deliberately not gated with it. They
+carry an `io::Error`, which is not inherently a filesystem thing, and
+gating a variant of a serde-derived public enum would make the wire form
+depend on the feature set -- an `Error` serialized by an fs-enabled
+producer would fail to deserialize in an fs-disabled consumer, which is
+what non-negotiable #6's cross-process transfer rules out.
 """
 
 [pkix-truststore-system]

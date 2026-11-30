@@ -1,5 +1,11 @@
-//! Integration tests for [`from_pem_file`] / [`from_der_file`] size caps
+#![cfg(feature = "fs")]
+//! Integration tests for `from_pem_file` / `from_der_file` size caps
 //! (PKIX-tit4.24).
+//!
+//! The whole file is behind the `fs` feature, because every test here
+//! calls a path-taking constructor and those are what the feature gates
+//! (PKIX-raox). With the feature off there is no filesystem entry point
+//! to cap, so there is nothing here to test rather than coverage lost.
 //!
 //! The cap defends against pathological paths (oversized files,
 //! `/dev/zero`-style infinite streams, accidental symlinks to log files).

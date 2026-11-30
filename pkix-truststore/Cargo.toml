@@ -20,6 +20,21 @@ default = []
 # matching wire form.
 serde = ["dep:serde", "pkix-path/serde"]
 
+# Path-taking constructors: `from_pem_file`, `from_der_file` and their
+# `_with_cap` forms. OFF by default, because "we do not want pkix to
+# depend on the OS or on the filesystem" is a standing constraint and
+# this crate is the one place a caller can hand the workspace a
+# filesystem -- every other entry point takes bytes. With this feature
+# off the crate contains no `std::fs` call at all, which is a property
+# `scripts/os-surface.py` can check rather than a promise in prose.
+#
+# A caller who wants the convenience opts in; a caller who wants to
+# guarantee the workspace cannot open a file simply does not. The
+# bytes-taking constructors (`from_pem`, `from_der`, `from_der_iter`)
+# are always available, so reading the file yourself and passing the
+# bytes is the one-line alternative. See PKIX-raox.
+fs = []
+
 [dependencies]
 # pkix-truststore is std-only (uses std::path::Path, std::fs).
 # `features = ["std"]` is required so the `pkix_path::DerError` type

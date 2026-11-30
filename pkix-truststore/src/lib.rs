@@ -69,8 +69,8 @@
 //! # Contract guarantees
 //!
 //! - **Iteration order is preserved.** Both vectors of the
-//!   [`LoadedAnchors`] returned by [`from_pem`], [`from_pem_file`],
-//!   [`from_pem_file_with_cap`], [`from_der_iter`], and any future bulk
+//!   [`LoadedAnchors`] returned by [`from_pem`], `from_pem_file`,
+//!   `from_pem_file_with_cap`, [`from_der_iter`], and any future bulk
 //!   loader are in the same order as the input (PEM block order for
 //!   `from_pem`, iterator order for `from_der_iter`). A
 //!   [`RejectedAnchor`] also carries the input index it came from, so a
@@ -109,6 +109,35 @@
 //!
 //! # Features
 //!
+//! - **`fs`** (off by default) — the four path-taking constructors:
+//!   `from_pem_file`, `from_der_file` and their `_with_cap` forms. With
+//!   the feature off they do not exist and the crate contains no
+//!   filesystem call at all.
+//!
+//!   Off by default because "we do not want pkix to depend on the OS or
+//!   on the filesystem" is a standing constraint for this workspace,
+//!   and this crate is the one place a caller could hand it a
+//!   filesystem — every other entry point takes bytes. The gate turns
+//!   that from a request not to call something into a property of the
+//!   build, which `scripts/os-surface.py` can check.
+//!
+//!   The alternative to opting in is one line: read the file and call
+//!   [`from_pem`] or [`from_der`] with the bytes. What the feature buys
+//!   is `read_file_capped`'s care, which is not nothing — it rejects on
+//!   `metadata().len()` for the fast path, then reads through
+//!   `Read::take(cap + 1)` so a file that grows between the two cannot
+//!   beat the cap, and so an unsized stream (`/dev/zero`, a FIFO, whose
+//!   `metadata().len()` is 0) does not stream forever.
+//!
+//!   [`Error::Io`] and [`IoFailure`] are *not* behind this feature.
+//!   They carry an `io::Error`, which is not inherently a filesystem
+//!   thing, and gating a variant of a serde-derived public enum would
+//!   make the wire form depend on the feature set: an [`Error`]
+//!   serialized by an fs-enabled producer would fail to deserialize in
+//!   an fs-disabled consumer, which is what the `serde` feature's
+//!   cross-process use rules out. So a caller can still construct and
+//!   match the variant in an fs-free build. (PKIX-raox)
+//!
 //! - **`serde`** (off by default) — adds `serde::Serialize` and
 //!   `serde::Deserialize` derives to [`Error`] and [`IoFailure`], and
 //!   propagates `pkix-path/serde` so the re-exported [`DerError`] gains
@@ -124,8 +153,8 @@
 //!
 //! - **No compiled-in CA bundle.** See "Project stance" above. Callers
 //!   needing the Mozilla CA list download it (e.g., from
-//!   curl.se/docs/caextract.html) and load it with [`from_pem`] /
-//!   [`from_pem_file`].
+//!   curl.se/docs/caextract.html) and load it with [`from_pem`], or
+//!   with `from_pem_file` if the `fs` feature is on.
 //! - **No platform integration in this crate.** OS-native trust stores
 //!   and PKCS#11 tokens are the adapter crates' job — see "Source
 //!   coverage" above. Both feed [`from_der_iter`], stay outside the 1.0
@@ -136,9 +165,13 @@
 //!   EKU restrictions, etc.). Callers needing that machinery layer it on
 //!   top via `pkix-path::ValidationPolicy` and per-anchor filtering.
 
+#[cfg(feature = "fs")]
+use std::fs;
+use std::io;
+#[cfg(feature = "fs")]
 use std::io::Read as _;
+#[cfg(feature = "fs")]
 use std::path::Path;
-use std::{fs, io};
 
 use der::Decode;
 use x509_cert::Certificate;
@@ -155,6 +188,7 @@ use x509_cert::Certificate;
 ///
 /// Use [`from_pem_file_with_cap`] or [`from_der_file_with_cap`] to
 /// pass a different limit explicitly.
+#[cfg(feature = "fs")]
 pub const DEFAULT_FILE_SIZE_CAP: u64 = 64 * 1024 * 1024;
 
 /// Open `path`, refuse files larger than `cap`, and read up to `cap`
@@ -171,6 +205,7 @@ pub const DEFAULT_FILE_SIZE_CAP: u64 = 64 * 1024 * 1024;
 /// the file is at the limit and overshoots by one byte when it is
 /// over — distinguishing "exactly cap bytes" (accepted) from "more
 /// than cap bytes" (rejected).
+#[cfg(feature = "fs")]
 fn read_file_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
     // `io::ErrorKind::FileTooLarge` (stabilised 1.83) is the kind this
     // means, and the workspace MSRV is 1.88, so use it. It used to be
@@ -922,6 +957,7 @@ where
 ///   cap-exceeded case, and the message starts with "trust-anchor
 ///   file ... exceeds ...-byte cap").
 /// * Any error returned by [`from_pem`].
+#[cfg(feature = "fs")]
 pub fn from_pem_file(path: impl AsRef<Path>) -> Result<LoadedAnchors> {
     from_pem_file_with_cap(path, DEFAULT_FILE_SIZE_CAP)
 }
@@ -936,6 +972,7 @@ pub fn from_pem_file(path: impl AsRef<Path>) -> Result<LoadedAnchors> {
 /// # Errors
 ///
 /// Same as [`from_pem_file`], substituting `cap` for the default.
+#[cfg(feature = "fs")]
 pub fn from_pem_file_with_cap(path: impl AsRef<Path>, cap: u64) -> Result<LoadedAnchors> {
     let bytes = read_file_capped(path.as_ref(), cap)?;
     from_pem(&bytes)
@@ -955,6 +992,7 @@ pub fn from_pem_file_with_cap(path: impl AsRef<Path>, cap: u64) -> Result<Loaded
 ///   cap-exceeded case; see [`from_pem_file`] for the MSRV
 ///   rationale).
 /// * Any error returned by [`from_der`].
+#[cfg(feature = "fs")]
 pub fn from_der_file(path: impl AsRef<Path>) -> Result<TrustAnchor> {
     from_der_file_with_cap(path, DEFAULT_FILE_SIZE_CAP)
 }
@@ -968,6 +1006,7 @@ pub fn from_der_file(path: impl AsRef<Path>) -> Result<TrustAnchor> {
 /// # Errors
 ///
 /// Same as [`from_der_file`], substituting `cap` for the default.
+#[cfg(feature = "fs")]
 pub fn from_der_file_with_cap(path: impl AsRef<Path>, cap: u64) -> Result<TrustAnchor> {
     let bytes = read_file_capped(path.as_ref(), cap)?;
     from_der(&bytes)
