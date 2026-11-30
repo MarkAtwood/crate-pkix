@@ -24,10 +24,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pkix_mta_sts::{
-    plan_with_store, policy_to_apply, DiscoveryConfig, DiscoveryPlan, InMemoryPolicyStore,
-    PolicyStore as _,
+    DiscoveryConfig, DiscoveryPlan, InMemoryPolicyStore, PolicyStore as _, plan_with_store,
+    policy_to_apply,
 };
-use pkix_mta_sts_http::{fetch_and_record, PolicyFetcher};
+use pkix_mta_sts_http::{PolicyFetcher, fetch_and_record};
 use pkix_mta_sts_resolver::MtaStsResolver;
 
 #[tokio::main(flavor = "current_thread")]

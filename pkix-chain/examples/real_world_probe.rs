@@ -8,10 +8,10 @@
 //! Usage: cargo run -p pkix-chain --example real_world_probe -- <bundle.pem> <dir-of-chains> [now_unix]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pkix_chain::{verify_chain, DefaultVerifier, NoAiaFetcher, NoRevocation};
+use pkix_chain::{DefaultVerifier, NoAiaFetcher, NoRevocation, verify_chain};
 use pkix_path::ValidationPolicy;
-use x509_cert::der::{Decode as _, DecodePem as _};
 use x509_cert::Certificate;
+use x509_cert::der::{Decode as _, DecodePem as _};
 
 fn main() {
     let mut args = std::env::args().skip(1);

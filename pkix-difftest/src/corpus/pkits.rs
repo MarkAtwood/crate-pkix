@@ -17,10 +17,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use der::asn1::ObjectIdentifier;
 use der::Decode as _;
+use der::asn1::ObjectIdentifier;
 use pkix_path::TrustAnchor;
-use pkix_path_builder::{build_path, CertPool};
+use pkix_path_builder::{CertPool, build_path};
 use serde::Deserialize;
 use x509_cert::Certificate;
 
@@ -336,7 +336,7 @@ fn policy_oid(name: &str) -> io::Result<ObjectIdentifier> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("unknown PKITS InitialPolicySet entry: {other}"),
-            ))
+            ));
         }
     };
     Ok(oid)

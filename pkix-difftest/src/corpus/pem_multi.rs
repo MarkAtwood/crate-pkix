@@ -13,8 +13,8 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use crate::corpus::{Corpus, CorpusItem};
 use crate::Chain;
+use crate::corpus::{Corpus, CorpusItem};
 
 /// Single-chain corpus from a fixed list of file paths.
 #[derive(Debug)]

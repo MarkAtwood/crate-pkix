@@ -7,7 +7,7 @@
 
 use std::process::Command;
 
-use pkix_dnssec_anchor::{RootAnchor, ALL, CURRENT};
+use pkix_dnssec_anchor::{ALL, CURRENT, RootAnchor};
 
 /// Unix timestamp for 2026-11-24T00:00:00Z, the day these tests were written.
 /// Used where a test needs "roughly now" without reading the clock, so it

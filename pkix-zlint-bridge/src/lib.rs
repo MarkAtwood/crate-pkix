@@ -71,8 +71,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// Per-certificate verdict map produced by [`ZlintBridge::run_on_cert`]
@@ -900,7 +900,7 @@ fn run_subprocess(
                     break BridgeError::SubprocessFailed {
                         exit_code: None,
                         stderr: e.to_string(),
-                    }
+                    };
                 }
             }
         }

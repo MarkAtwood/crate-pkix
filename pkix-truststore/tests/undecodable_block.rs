@@ -20,7 +20,7 @@
 //! is not a `Certificate`, which is the path under test. A block of random
 //! bytes would fail at the PEM layer instead and prove nothing.
 
-use pkix_truststore::{from_pem, Error};
+use pkix_truststore::{Error, from_pem};
 
 const CERT1_PEM: &str = include_str!("fixtures/cert1.pem");
 

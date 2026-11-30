@@ -25,8 +25,8 @@
 #![allow(dead_code)]
 
 use pkix_chain::TrustAnchor;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 /// 2026-06-01T00:00:00Z. The clock most fixtures in this directory are
 /// valid at.

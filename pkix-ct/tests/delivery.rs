@@ -30,9 +30,9 @@
 
 use std::fs;
 
-use pkix_ct::{sct_list_from_tls_extension, SctList};
-use x509_cert::der::{Decode, DecodePem};
+use pkix_ct::{SctList, sct_list_from_tls_extension};
 use x509_cert::Certificate;
+use x509_cert::der::{Decode, DecodePem};
 
 const CRYPTOGRAPHY_SCTS_PEM: &str = "tests/fixtures/cryptography-scts.pem";
 

@@ -15,11 +15,11 @@
 use crate::ExtractError;
 use der::Decode;
 use x509_cert::{
-    ext::pkix::{
-        name::{DistributionPointName, GeneralName},
-        AuthorityInfoAccessSyntax, CrlDistributionPoints,
-    },
     Certificate,
+    ext::pkix::{
+        AuthorityInfoAccessSyntax, CrlDistributionPoints,
+        name::{DistributionPointName, GeneralName},
+    },
 };
 
 /// `id-ce-cRLDistributionPoints` — RFC 5280 §4.2.1.13.
@@ -183,10 +183,10 @@ fn find_extension_value<'a>(
 /// scheme is `http` or `https` (case-insensitive comparison on the scheme
 /// per RFC 3986 §3.1).
 fn push_if_http_uri(out: &mut Vec<String>, gn: &GeneralName) {
-    if let GeneralName::UniformResourceIdentifier(uri) = gn {
-        if is_http_uri(uri.as_str()) {
-            out.push(uri.as_str().to_owned());
-        }
+    if let GeneralName::UniformResourceIdentifier(uri) = gn
+        && is_http_uri(uri.as_str())
+    {
+        out.push(uri.as_str().to_owned());
     }
 }
 

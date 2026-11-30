@@ -3285,10 +3285,10 @@ fn cert_name_constraints(
     let nc = try_find_cert_ext::<NameConstraints>(cert, OID_NAME_CONSTRAINTS)
         .map_err(|_| Error::MalformedCertificate { index })?;
 
-    if let Some(nc) = &nc {
-        if !subtrees_are_conformant(nc) {
-            return Err(Error::MalformedCertificate { index });
-        }
+    if let Some(nc) = &nc
+        && !subtrees_are_conformant(nc)
+    {
+        return Err(Error::MalformedCertificate { index });
     }
 
     Ok(nc)
@@ -5077,7 +5077,7 @@ mod tests_constraint_forms {
 // RSA key size helper (PKIX-ken.1.5)
 // ---------------------------------------------------------------------------
 
-use verifiers::{OID_RSASSA_PSS, OID_RSA_ENCRYPTION};
+use verifiers::{OID_RSA_ENCRYPTION, OID_RSASSA_PSS};
 
 /// Decode the RSA modulus from an SPKI and return its bit length.
 ///
@@ -5101,7 +5101,7 @@ use verifiers::{OID_RSASSA_PSS, OID_RSA_ENCRYPTION};
 /// would measure as 2048 bits and pass a 2048-bit floor. Key-generation tools always
 /// produce keys whose top bit is set, so the practical impact is zero.
 fn rsa_public_key_bits(spki: &spki::SubjectPublicKeyInfoOwned) -> Option<u32> {
-    use der::{asn1::UintRef, Reader};
+    use der::{Reader, asn1::UintRef};
 
     if spki.algorithm.oid != OID_RSA_ENCRYPTION && spki.algorithm.oid != OID_RSASSA_PSS {
         return None; // Non-RSA key: check does not apply.
@@ -5294,15 +5294,15 @@ fn check_max_validity(cert: &Certificate, policy: &ValidationPolicy, index: usiz
 /// so this is RSA-specific and inert for ECDSA/EdDSA chains. Applies to every
 /// cert in the chain.
 fn check_min_rsa_bits(cert: &Certificate, policy: &ValidationPolicy, index: usize) -> Result<()> {
-    if let Some(min_bits) = policy.min_rsa_key_bits {
-        if let Some(actual_bits) =
+    // A non-RSA key makes `rsa_public_key_bits` return `None`, so the
+    // chain stops there and the check is silently skipped -- which is
+    // the documented behaviour, not an oversight.
+    if let Some(min_bits) = policy.min_rsa_key_bits
+        && let Some(actual_bits) =
             rsa_public_key_bits(cert.tbs_certificate().subject_public_key_info())
-        {
-            if actual_bits < min_bits {
-                return Err(Error::KeyTooSmall { index });
-            }
-        }
-        // Non-RSA keys: rsa_public_key_bits returns None → check silently skipped.
+        && actual_bits < min_bits
+    {
+        return Err(Error::KeyTooSmall { index });
     }
     Ok(())
 }
@@ -5936,10 +5936,10 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         .filter(|_| policy.enforce_ca_eku)
         .filter(|ekus| !ekus.contains(&OID_ANY_EXTENDED_KEY_USAGE))
         .map(|ekus| (ekus.clone(), chain.len()));
-    if let Some((ekus, index)) = &permitted_ekus {
-        if ekus.is_empty() {
-            return Err(Error::EkuNotPermittedByIssuer { index: *index });
-        }
+    if let Some((ekus, index)) = &permitted_ekus
+        && ekus.is_empty()
+    {
+        return Err(Error::EkuNotPermittedByIssuer { index: *index });
     }
 
     for i in (0..chain.len()).rev() {
@@ -6097,17 +6097,17 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         //       not a reason to refuse a chain that works for the purpose
         //       it is being used for, and that shape is common in the
         //       real WebPKI.
-        if i == 0 && policy.enforce_ca_eku {
-            if let Some((permitted, ca_index)) = &permitted_ekus {
-                use x509_cert::ext::pkix::ExtendedKeyUsage;
-                if let Some(eku) =
-                    try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
-                        .map_err(|_| Error::MalformedCertificate { index: 0 })?
-                {
-                    let claims_any = eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE);
-                    if !claims_any && !eku.0.iter().any(|o| permitted.iter().any(|p| p == o)) {
-                        return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
-                    }
+        if i == 0
+            && policy.enforce_ca_eku
+            && let Some((permitted, ca_index)) = &permitted_ekus
+        {
+            use x509_cert::ext::pkix::ExtendedKeyUsage;
+            if let Some(eku) = try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+                .map_err(|_| Error::MalformedCertificate { index: 0 })?
+            {
+                let claims_any = eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE);
+                if !claims_any && !eku.0.iter().any(|o| permitted.iter().any(|p| p == o)) {
+                    return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
                 }
             }
         }
@@ -6118,38 +6118,38 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         //      is mapped to MalformedCertificate rather than silently ignored.
         //      anyExtendedKeyUsage (OID 2.5.29.37.0) does NOT satisfy a specific
         //      OID requirement — only explicit listing in the cert's EKU counts.
-        if i == 0 {
-            if let Some(required_ekus) = &policy.required_leaf_eku {
-                use x509_cert::ext::pkix::ExtendedKeyUsage;
-                match try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
-                    .map_err(|_| Error::MalformedCertificate { index: 0 })?
-                {
-                    None => {
-                        // EKU extension absent; any non-empty requirement fails.
-                        if !required_ekus.is_empty() {
+        if i == 0
+            && let Some(required_ekus) = &policy.required_leaf_eku
+        {
+            use x509_cert::ext::pkix::ExtendedKeyUsage;
+            match try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+                .map_err(|_| Error::MalformedCertificate { index: 0 })?
+            {
+                None => {
+                    // EKU extension absent; any non-empty requirement fails.
+                    if !required_ekus.is_empty() {
+                        return Err(Error::MissingEku);
+                    }
+                }
+                Some(eku) => {
+                    for req_oid in required_ekus {
+                        if !eku.0.iter().any(|e| e == req_oid) {
                             return Err(Error::MissingEku);
                         }
                     }
-                    Some(eku) => {
-                        for req_oid in required_ekus {
-                            if !eku.0.iter().any(|e| e == req_oid) {
-                                return Err(Error::MissingEku);
-                            }
-                        }
-                    }
                 }
+            }
 
-                // The leaf may list the demanded purpose while a CA above
-                // it forbids that purpose; the leaf's own EKU cannot show
-                // that. Catches a chain whose leaf has no EKU at all too,
-                // where (e2a) has nothing to compare.
-                if policy.enforce_ca_eku {
-                    if let Some((permitted, ca_index)) = &permitted_ekus {
-                        for req_oid in required_ekus {
-                            if !permitted.iter().any(|p| p == req_oid) {
-                                return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
-                            }
-                        }
+            // The leaf may list the demanded purpose while a CA above
+            // it forbids that purpose; the leaf's own EKU cannot show
+            // that. Catches a chain whose leaf has no EKU at all too,
+            // where (e2a) has nothing to compare.
+            if policy.enforce_ca_eku
+                && let Some((permitted, ca_index)) = &permitted_ekus
+            {
+                for req_oid in required_ekus {
+                    if !permitted.iter().any(|p| p == req_oid) {
+                        return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
                     }
                 }
             }
@@ -6161,21 +6161,21 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         //       (2.5.29.32.0) does NOT satisfy a specific OID requirement —
         //       only explicit listing in the cert's CertificatePolicies counts.
         //       Mirrors the (e3) EKU pattern.
-        if i == 0 {
-            if let Some(required_policy_oids) = &policy.required_leaf_policy_oids {
-                match &cert_cp {
-                    None => {
-                        // CertificatePolicies extension absent; any non-empty
-                        // requirement fails.
-                        if let Some(first) = required_policy_oids.first() {
-                            return Err(Error::MissingLeafPolicyOid { required: *first });
-                        }
+        if i == 0
+            && let Some(required_policy_oids) = &policy.required_leaf_policy_oids
+        {
+            match &cert_cp {
+                None => {
+                    // CertificatePolicies extension absent; any non-empty
+                    // requirement fails.
+                    if let Some(first) = required_policy_oids.first() {
+                        return Err(Error::MissingLeafPolicyOid { required: *first });
                     }
-                    Some(cp_ext) => {
-                        for req_oid in required_policy_oids {
-                            if !cp_ext.0.iter().any(|pi| pi.policy_identifier == *req_oid) {
-                                return Err(Error::MissingLeafPolicyOid { required: *req_oid });
-                            }
+                }
+                Some(cp_ext) => {
+                    for req_oid in required_policy_oids {
+                        if !cp_ext.0.iter().any(|pi| pi.policy_identifier == *req_oid) {
+                            return Err(Error::MissingLeafPolicyOid { required: *req_oid });
                         }
                     }
                 }
@@ -6186,12 +6186,11 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         //       Only when required_leaf_subject_dn_attrs is Some; only on the
         //       leaf (i == 0). See [`DnAttrRule`] for the expression grammar
         //       and vacuity rules.
-        if i == 0 {
-            if let Some(dn_rule) = &policy.required_leaf_subject_dn_attrs {
-                if !evaluate_dn_attr_rule(cert.tbs_certificate().subject(), dn_rule) {
-                    return Err(Error::SubjectDnAttrRuleUnmet);
-                }
-            }
+        if i == 0
+            && let Some(dn_rule) = &policy.required_leaf_subject_dn_attrs
+            && !evaluate_dn_attr_rule(cert.tbs_certificate().subject(), dn_rule)
+        {
+            return Err(Error::SubjectDnAttrRuleUnmet);
         }
 
         // (e4) If require_rfc822_san is set, at least one rfc822Name entry must
@@ -6533,10 +6532,9 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         // PolicyConstraints; a malformed extension on the leaf must also reject.
         if let Some(pc) = try_find_cert_ext::<PolicyConstraints>(leaf, OID_POLICY_CONSTRAINTS)
             .map_err(|_| Error::MalformedCertificate { index: 0 })?
+            && let Some(req) = pc.require_explicit_policy
         {
-            if let Some(req) = pc.require_explicit_policy {
-                state.explicit_policy = state.explicit_policy.min(req);
-            }
+            state.explicit_policy = state.explicit_policy.min(req);
         }
     }
 
@@ -6547,13 +6545,12 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
     // spelling of the default) or any set containing anyPolicy is
     // any-policy, and the intersection is the whole graph. (g)(iii)
     // otherwise.
-    if !policy.initial_policy_set.is_empty() && !policy.initial_policy_set.contains(&OID_ANY_POLICY)
+    if !policy.initial_policy_set.is_empty()
+        && !policy.initial_policy_set.contains(&OID_ANY_POLICY)
+        && let Some(graph) = &mut state.policy_tree
+        && graph.intersect_user_policy_set(&policy.initial_policy_set)
     {
-        if let Some(graph) = &mut state.policy_tree {
-            if graph.intersect_user_policy_set(&policy.initial_policy_set) {
-                state.policy_tree = None;
-            }
-        }
+        state.policy_tree = None;
     }
 
     // §6.1.5 final check: path is valid iff explicit_policy > 0 OR tree
@@ -6896,10 +6893,10 @@ fn check_mailbox_against_rfc822(
         _ => return violation,
     }
     for st in nc_excluded {
-        if let GeneralName::Rfc822Name(c) = &st.base {
-            if matches_rfc822_name(mailbox, c.as_str()) {
-                return violation;
-            }
+        if let GeneralName::Rfc822Name(c) = &st.base
+            && matches_rfc822_name(mailbox, c.as_str())
+        {
+            return violation;
         }
     }
     if rfc822_permitted_active {
@@ -7274,13 +7271,17 @@ mod tests_rsa {
 
         // SHA-512 verifier must refuse the SHA-384 OID.
         let sha384_alg = cert.signature_algorithm().owned_to_ref();
-        assert!(RsaPkcs1v15Sha512Verifier
-            .verify_signature(sha384_alg, spki_ref.clone(), &tbs_der, sig_bytes)
-            .is_err());
+        assert!(
+            RsaPkcs1v15Sha512Verifier
+                .verify_signature(sha384_alg, spki_ref.clone(), &tbs_der, sig_bytes)
+                .is_err()
+        );
         // SHA-256 verifier must refuse the SHA-384 OID.
-        assert!(RsaPkcs1v15Sha256Verifier
-            .verify_signature(sha384_alg, spki_ref, &tbs_der, sig_bytes)
-            .is_err());
+        assert!(
+            RsaPkcs1v15Sha256Verifier
+                .verify_signature(sha384_alg, spki_ref, &tbs_der, sig_bytes)
+                .is_err()
+        );
     }
 
     /// `DefaultVerifier` dispatches the SHA-384 and SHA-512 RSA OIDs.
@@ -7398,7 +7399,7 @@ mod tests_rsa {
 // ---------------------------------------------------------------------------
 #[cfg(test)]
 mod tests_normalized_iter {
-    use super::{any_to_str_bytes, normalized_eq, NormalizedIter};
+    use super::{NormalizedIter, any_to_str_bytes, normalized_eq};
 
     /// At most `n` bytes of what `iter` yields.
     ///
@@ -7555,8 +7556,8 @@ mod tests_normalized_iter {
 mod tests_bmp_string {
     use super::Vec;
     use super::{ava_values_match, bmp_string_to_utf8};
-    use der::asn1::Any;
     use der::Tag;
+    use der::asn1::Any;
 
     /// Construct UCS-2-BE bytes for an ASCII-only string.
     ///
@@ -8031,7 +8032,8 @@ mod tests_validate_path {
             "ValidatedPath.leaf_serial must equal chain[0].tbs_certificate().serial_number()"
         );
         assert_eq!(
-            &result.leaf_spki, oracle_leaf.tbs_certificate().subject_public_key_info(),
+            &result.leaf_spki,
+            oracle_leaf.tbs_certificate().subject_public_key_info(),
             "ValidatedPath.leaf_spki must equal chain[0].tbs_certificate().subject_public_key_info()"
         );
 
@@ -8291,7 +8293,12 @@ mod tests_validate_path {
         let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
-                validate_path(&[leaf, int_cert], &anchors, &policy_at(GRY_NOW), &EcdsaP256Verifier),
+                validate_path(
+                    &[leaf, int_cert],
+                    &anchors,
+                    &policy_at(GRY_NOW),
+                    &EcdsaP256Verifier
+                ),
                 Err(Error::KeyUsageMissing { index: 1 })
             ),
             "intermediate with KeyUsage but no keyCertSign must return KeyUsageMissing {{ index: 1 }}"
@@ -8698,7 +8705,7 @@ mod tests_policy_fields {
         let anchors =
             [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let mut policy = ValidationPolicy::new(1_780_272_000); // PC_NOW: 2026-06-01
-                                                               // 1-day cap: the cert has multi-year validity → fails at index 0.
+        // 1-day cap: the cert has multi-year validity → fails at index 0.
         policy.max_validity_secs = Some(86_400);
         assert!(
             matches!(

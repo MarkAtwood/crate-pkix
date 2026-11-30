@@ -1,6 +1,6 @@
 //! The `_smtp._tls` TXT record — RFC 8460 §3.
 
-use pkix_tlsrpt::{txt_name, ReportingEndpoint, TlsRptError, TlsRptRecord};
+use pkix_tlsrpt::{ReportingEndpoint, TlsRptError, TlsRptRecord, txt_name};
 
 fn rec(text: &str) -> TlsRptRecord {
     TlsRptRecord::parse(text).expect("record should parse")

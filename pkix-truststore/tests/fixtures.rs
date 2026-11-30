@@ -47,7 +47,7 @@
 //! known-good PEM strings.
 
 use pkix_path::{AnchorDefect, Error as PathError};
-use pkix_truststore::{from_der, from_der_iter, from_pem, Error, LoadedAnchors};
+use pkix_truststore::{Error, LoadedAnchors, from_der, from_der_iter, from_pem};
 // The path-taking constructors are behind the `fs` feature (PKIX-raox),
 // and so are the six tests below that use them.
 #[cfg(feature = "fs")]

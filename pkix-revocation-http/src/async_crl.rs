@@ -14,8 +14,8 @@
 //! [`pkix_revocation::CrlChecker::check_revocation_against_anchor`]).
 
 use crate::{
-    extract_cdp_http_urls, AsyncHttpCrlFetcher, AsyncRevocationChecker, AsyncRevocationFetcher,
-    FetchRequest,
+    AsyncHttpCrlFetcher, AsyncRevocationChecker, AsyncRevocationFetcher, FetchRequest,
+    extract_cdp_http_urls,
 };
 use async_trait::async_trait;
 use pkix_path::{SignatureVerifier, TrustAnchor};

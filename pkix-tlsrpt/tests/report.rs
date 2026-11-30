@@ -1,7 +1,7 @@
 //! The report schema — RFC 8460 §4.4 — and the filename — §5.1.
 
 use pkix_tlsrpt::{
-    rfc3339_utc, sts_policy_string, DateRange, FailureDetail, ReportFilename, ResultType,
+    DateRange, FailureDetail, ReportFilename, ResultType, rfc3339_utc, sts_policy_string,
 };
 
 // The report-building types are only reachable from the tests that
@@ -42,9 +42,11 @@ fn example_report() -> Report {
                 total_successful_session_count: 5326,
                 total_failure_session_count: 303,
             },
-            failure_details: vec![FailureDetail::new(ResultType::CertificateExpired, 100)
-                .with_receiving_mx_hostname("mx1.example.com")
-                .with_sending_mta_ip("2001:db8:abcd:0012::1")],
+            failure_details: vec![
+                FailureDetail::new(ResultType::CertificateExpired, 100)
+                    .with_receiving_mx_hostname("mx1.example.com")
+                    .with_sending_mta_ip("2001:db8:abcd:0012::1"),
+            ],
         }],
     }
 }

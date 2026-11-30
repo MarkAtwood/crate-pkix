@@ -30,7 +30,7 @@
 
 use std::path::PathBuf;
 
-use pkix_difftest::{oracles, Chain, Verdict};
+use pkix_difftest::{Chain, Verdict, oracles};
 
 const INSIDE_WINDOW_UNIX: u64 = 1_577_836_800; // 2020-01-01T00:00:00Z
 const BEFORE_WINDOW_UNIX: u64 = 946_684_800; // 2000-01-01T00:00:00Z

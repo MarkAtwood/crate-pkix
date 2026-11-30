@@ -10,8 +10,8 @@
 //! `Cargo.toml`.
 
 use pkix_dane::{
-    record::TlsaRecord, DaneError, DnssecStatus, TlsaMatchingType, TlsaName, TlsaProtocol,
-    TlsaResponse, TlsaSelector, TlsaUsage, TrustAnchorSource,
+    DaneError, DnssecStatus, TlsaMatchingType, TlsaName, TlsaProtocol, TlsaResponse, TlsaSelector,
+    TlsaUsage, TrustAnchorSource, record::TlsaRecord,
 };
 
 fn round_trip<T>(value: &T) -> T

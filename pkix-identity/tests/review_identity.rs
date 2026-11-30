@@ -9,7 +9,7 @@
 //!   otherName(SmtpUTF8Mailbox, UTF8String "用户@bücher.example").
 
 use der::Decode as _;
-use pkix_identity::{verify_mailbox, IdentityError, MailboxName, ServerName};
+use pkix_identity::{IdentityError, MailboxName, ServerName, verify_mailbox};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {

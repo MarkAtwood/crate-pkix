@@ -88,7 +88,7 @@
 use pkix_mta_sts::discovery::{
     SUGGESTED_FETCH_TIMEOUT_SECS, SUGGESTED_MAX_POLICY_BYTES, WELL_KNOWN_PATH,
 };
-use pkix_mta_sts::{policy_url, PolicyError};
+use pkix_mta_sts::{PolicyError, policy_url};
 
 #[cfg(feature = "client-reqwest")]
 mod r#async;
@@ -371,15 +371,17 @@ pub fn certificate_failure(start: &(dyn std::error::Error + 'static)) -> Option<
         if let Some(r) = err.downcast_ref::<rustls::Error>() {
             return Some(r.to_string());
         }
-        if let Some(io) = err.downcast_ref::<std::io::Error>() {
-            if let Some(inner) = io.get_ref() {
-                if let Some(r) = inner.downcast_ref::<rustls::Error>() {
-                    return Some(r.to_string());
-                }
-                let text = inner.to_string();
-                if text.contains(MARKER) {
-                    fallback.get_or_insert(text);
-                }
+        if let Some(io) = err.downcast_ref::<std::io::Error>()
+            && let Some(inner) = io.get_ref()
+        {
+            // Not chained further: the block has work after this arm, so
+            // folding the downcast into the chain would skip it.
+            if let Some(r) = inner.downcast_ref::<rustls::Error>() {
+                return Some(r.to_string());
+            }
+            let text = inner.to_string();
+            if text.contains(MARKER) {
+                fallback.get_or_insert(text);
             }
         }
         let text = err.to_string();

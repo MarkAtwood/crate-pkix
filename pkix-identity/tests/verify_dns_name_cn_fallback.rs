@@ -11,7 +11,7 @@
 //! would let a certificate's CN override its own SAN.
 
 use der::Decode as _;
-use pkix_identity::{verify_dns_name, verify_dns_name_with_cn_fallback, IdentityError, ServerName};
+use pkix_identity::{IdentityError, ServerName, verify_dns_name, verify_dns_name_with_cn_fallback};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {

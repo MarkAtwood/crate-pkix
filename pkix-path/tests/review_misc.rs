@@ -152,9 +152,9 @@ fn overlong_chain_rejected_in_linear_time() {
             })
         })
         .collect();
-    let anchors =
-        vec![TrustAnchor::from_cert(load("rsa8192-root"))
-            .expect("fixture CA is a usable trust anchor")];
+    let anchors = vec![
+        TrustAnchor::from_cert(load("rsa8192-root")).expect("fixture CA is a usable trust anchor"),
+    ];
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(pkix_path::validate_path(

@@ -99,7 +99,7 @@ fn the_embedded_der_is_the_der_on_disk() {
 #[test]
 fn both_verifiers_accept_every_chain() {
     use pkix_path::DefaultVerifier;
-    use webpki::{KeyUsage, ALL_VERIFICATION_ALGS};
+    use webpki::{ALL_VERIFICATION_ALGS, KeyUsage};
 
     for c in CHAINS {
         let p = pkix_bench::pkix::prepare(c);

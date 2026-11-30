@@ -86,7 +86,7 @@ extern crate alloc;
 pub(crate) mod raw_cert;
 
 use pkix_path::TrustAnchor;
-use x509_cert::{ext::pkix::crl::CrlReason, serial_number::SerialNumber, Certificate};
+use x509_cert::{Certificate, ext::pkix::crl::CrlReason, serial_number::SerialNumber};
 
 /// Which kind of revocation source a certificate advertised none of,
 /// carried by [`Error::NoRevocationCoverage`].
@@ -1140,7 +1140,7 @@ mod crl;
 mod signer_discovery;
 #[cfg(feature = "crl")]
 #[cfg_attr(docsrs, doc(cfg(feature = "crl")))]
-pub use crl::{check_revocation_with_crls, crl_applies_to, CrlChecker};
+pub use crl::{CrlChecker, check_revocation_with_crls, crl_applies_to};
 #[cfg(feature = "crl")]
 #[cfg_attr(docsrs, doc(cfg(feature = "crl")))]
 pub use signer_discovery::discover_crl_signer;
@@ -1180,7 +1180,7 @@ const _: fn() = || {
 /// non-emptiness check passes.
 #[cfg(all(test, feature = "std"))]
 mod display_tests {
-    use super::{crl_reason_name, Error, OutOfScopeReason};
+    use super::{Error, OutOfScopeReason, crl_reason_name};
     use x509_cert::ext::pkix::crl::CrlReason;
     use x509_cert::serial_number::SerialNumber;
 

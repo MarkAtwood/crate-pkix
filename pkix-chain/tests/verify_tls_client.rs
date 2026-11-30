@@ -12,13 +12,13 @@
 //! follow-up bead.
 
 use pkix_chain::{
-    verify_tls_client_dns, verify_tls_client_mailbox, DefaultVerifier, Error, IdentityError,
-    MailboxName, NoAiaFetcher, NoRevocation, ServerName,
+    DefaultVerifier, Error, IdentityError, MailboxName, NoAiaFetcher, NoRevocation, ServerName,
+    verify_tls_client_dns, verify_tls_client_mailbox,
 };
 use pkix_profiles::{BasicTlsClientProfile, Rfc5280Profile};
 
 mod common;
-use common::{anchors, load_fixture, BEFORE, NOW};
+use common::{BEFORE, NOW, anchors, load_fixture};
 
 // ---------------------------------------------------------------------------
 // verify_tls_client_dns — identity Some(_)

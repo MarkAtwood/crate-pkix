@@ -9,7 +9,7 @@
 //! validate chains, so no chain context is needed.
 
 use der::Decode as _;
-use pkix_identity::{verify_dns_name, IdentityError, MailboxName, ServerName};
+use pkix_identity::{IdentityError, MailboxName, ServerName, verify_dns_name};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {

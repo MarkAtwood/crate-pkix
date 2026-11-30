@@ -58,9 +58,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pki_types::{CertificateDer, ServerName, UnixTime};
 use webpki::{
-    anchor_from_trusted_cert, CertRevocationList, EndEntityCert, Error as WebpkiError,
-    ExtendedKeyUsageValidator, KeyPurposeIdIter, OwnedCertRevocationList, RevocationOptionsBuilder,
-    UnknownStatusPolicy,
+    CertRevocationList, EndEntityCert, Error as WebpkiError, ExtendedKeyUsageValidator,
+    KeyPurposeIdIter, OwnedCertRevocationList, RevocationOptionsBuilder, UnknownStatusPolicy,
+    anchor_from_trusted_cert,
 };
 
 use crate::{Chain, Verdict};
@@ -128,7 +128,7 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
         Err(e) => {
             return Ok(Verdict::Fail {
                 reason: format!("webpki: {e:?}"),
-            })
+            });
         }
     };
 

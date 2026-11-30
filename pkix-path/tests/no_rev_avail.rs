@@ -34,8 +34,8 @@
 
 use der::Decode as _;
 use pkix_path::{
-    has_no_rev_avail, validate_path, DefaultVerifier, Error, NoRevAvailProhibition, TrustAnchor,
-    ValidationPolicy,
+    DefaultVerifier, Error, NoRevAvailProhibition, TrustAnchor, ValidationPolicy, has_no_rev_avail,
+    validate_path,
 };
 use x509_cert::Certificate;
 

@@ -69,7 +69,7 @@
 //! concern from declaring the parameter in the Catalog.
 
 use super::{NS_CATALOG, NS_CONTROL, NS_PARAM};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::emit::{prop, scope_label, severity_label, subject_kind_label, uuid_v8};
 use crate::Lint;
@@ -596,7 +596,7 @@ mod tests {
     // so the round-trip is exercised without depending on pkix-lint-cabf.
     // -----------------------------------------------------------------
 
-    use super::super::parse::{lint_ids_from_catalog, ParseError};
+    use super::super::parse::{ParseError, lint_ids_from_catalog};
     use crate::LintRunner;
 
     /// Load a fixture cert from the workspace pkix-path test corpus.

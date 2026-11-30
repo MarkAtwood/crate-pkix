@@ -36,7 +36,7 @@ fn run_with_budget(policy: ValidationPolicy) -> usize {
         .map(|n| load(n))
         .collect();
     let anchors = vec![
-        TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")
+        TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor"),
     ];
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

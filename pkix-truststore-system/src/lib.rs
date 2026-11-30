@@ -424,10 +424,10 @@ pub fn from_system_with_report() -> Result<(Vec<TrustAnchor>, LoadReport)> {
     //    them has overridden the platform deliberately; before the file
     //    search, because on these platforms a bundle on disk is a
     //    third-party addition rather than the system's answer.
-    if let Some((found, store)) = native_store() {
-        if !found.anchors.is_empty() {
-            return finish(Source::Native(store), found);
-        }
+    if let Some((found, store)) = native_store()
+        && !found.anchors.is_empty()
+    {
+        return finish(Source::Native(store), found);
     }
 
     // 3. Well-known bundles.

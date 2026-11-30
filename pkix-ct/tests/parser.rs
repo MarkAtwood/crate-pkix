@@ -42,8 +42,8 @@
 use std::fs;
 
 use pkix_ct::{Error, SctList};
-use x509_cert::der::{Decode, DecodePem};
 use x509_cert::Certificate;
+use x509_cert::der::{Decode, DecodePem};
 
 const CRYPTOGRAPHY_SCTS_PEM: &str = "tests/fixtures/cryptography-scts.pem";
 const INVALID_VERSION_DER: &str = "tests/fixtures/invalid-sct-version.der";

@@ -28,8 +28,8 @@
 //! [`OcspHashAlg`]: crate::OcspHashAlg
 
 use crate::{
-    build_ocsp_request, build_ocsp_request_for_anchor, extract_aia_http_urls, BuildError,
-    FetchRequest, HttpOcspFetcher, OcspRequestBytes, RevocationFetcher, OCSP_REQUEST_CT,
+    BuildError, FetchRequest, HttpOcspFetcher, OCSP_REQUEST_CT, OcspRequestBytes,
+    RevocationFetcher, build_ocsp_request, build_ocsp_request_for_anchor, extract_aia_http_urls,
 };
 use pkix_path::{SignatureVerifier, TrustAnchor};
 use pkix_revocation::{Error as RevError, OcspChecker, RevocationChecker};

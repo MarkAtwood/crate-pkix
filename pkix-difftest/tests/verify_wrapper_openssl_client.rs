@@ -32,14 +32,14 @@
 use std::path::PathBuf;
 
 use pkix_chain::{
-    verify_tls_client_dns, DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation,
-    ServerName, TrustAnchor,
+    DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation, ServerName, TrustAnchor,
+    verify_tls_client_dns,
 };
 use pkix_difftest::oracles;
 use pkix_difftest::{Chain, InitialPolicyInputs, Verdict};
 use pkix_profiles::{BasicTlsClientProfile, Rfc5280Profile};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_780_272_000;
 

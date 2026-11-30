@@ -65,8 +65,8 @@
 use std::fs;
 
 use pkix_ct::{
-    merkle_leaf_hash, merkle_tree_leaf_for_precert, CtLog, CtLogList, MerkleAuditPath, SctList,
-    SctVerifier, SignedCertificateTimestamp, SignedTreeHead, UsableFrom,
+    CtLog, CtLogList, MerkleAuditPath, SctList, SctVerifier, SignedCertificateTimestamp,
+    SignedTreeHead, UsableFrom, merkle_leaf_hash, merkle_tree_leaf_for_precert,
 };
 use pkix_path::DefaultVerifier;
 

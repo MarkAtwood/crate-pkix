@@ -44,12 +44,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use pkix_chain::{
-    verify_tls_client_dns, verify_tls_server, DefaultVerifier, Error, IdentityError, NoAiaFetcher,
-    NoRevocation, ServerName, TrustAnchor,
+    DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation, ServerName, TrustAnchor,
+    verify_tls_client_dns, verify_tls_server,
 };
 use pkix_profiles::{BasicTlsClientProfile, Rfc5280Profile};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_780_272_000;
 

@@ -82,8 +82,8 @@ mod result_type;
 
 pub use record::{ReportingEndpoint, TlsRptError, TlsRptRecord};
 pub use report::{
-    sts_policy_string, DateRange, FailureDetail, PolicyBlock, PolicyDescriptor, PolicyType, Report,
-    ReportFilename, Summary,
+    DateRange, FailureDetail, PolicyBlock, PolicyDescriptor, PolicyType, Report, ReportFilename,
+    Summary, sts_policy_string,
 };
 pub use result_type::ResultType;
 

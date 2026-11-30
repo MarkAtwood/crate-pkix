@@ -18,8 +18,8 @@ use alloc::vec::Vec;
 
 use der::asn1::{BitString, GeneralizedTime, ObjectIdentifier, SetOfVec};
 use der::{Any, Choice, Enumerated, Sequence};
-use x509_cert::ext::pkix::name::{GeneralName, GeneralNames};
 use x509_cert::ext::Extensions;
+use x509_cert::ext::pkix::name::{GeneralName, GeneralNames};
 use x509_cert::serial_number::SerialNumber;
 use x509_cert::spki::AlgorithmIdentifierOwned;
 

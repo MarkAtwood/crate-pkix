@@ -27,8 +27,8 @@
 use alloc::string::String;
 
 use crate::discovery::{
-    plan, CachedPolicy, DiscoveryPlan, StsTxtRecord, TxtError, SUGGESTED_FETCH_BACKOFF_SECS,
-    SUGGESTED_REFRESH_INTERVAL_SECS,
+    CachedPolicy, DiscoveryPlan, SUGGESTED_FETCH_BACKOFF_SECS, SUGGESTED_REFRESH_INTERVAL_SECS,
+    StsTxtRecord, TxtError, plan,
 };
 
 /// Where a sender keeps fetched policies and recent fetch failures.

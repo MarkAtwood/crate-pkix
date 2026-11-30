@@ -272,15 +272,15 @@ pub mod smtp;
 
 #[cfg(feature = "dane")]
 #[cfg_attr(docsrs, doc(cfg(feature = "dane")))]
-pub use dane::{verify_tls_server_dane, DaneConfig, DaneFailurePolicy, TlsAuthorization};
+pub use dane::{DaneConfig, DaneFailurePolicy, TlsAuthorization, verify_tls_server_dane};
 
 #[cfg(feature = "dane")]
 #[cfg_attr(docsrs, doc(cfg(feature = "dane")))]
-pub use smtp::{verify_smtp_server_dane, SmtpDaneFailure, SmtpDaneVerdict};
+pub use smtp::{SmtpDaneFailure, SmtpDaneVerdict, verify_smtp_server_dane};
 
 #[cfg(feature = "mta-sts")]
 #[cfg_attr(docsrs, doc(cfg(feature = "mta-sts")))]
-pub use smtp::{combine_smtp_transport_security, SmtpTransportDenial, SmtpTransportSecurity};
+pub use smtp::{SmtpTransportDenial, SmtpTransportSecurity, combine_smtp_transport_security};
 
 /// DNSSEC-validating TLSA resolution, re-exported under the
 /// `dane-resolver` feature.
@@ -2113,10 +2113,10 @@ impl<R: RevocationChecker> RevocationChecker for NoCheckShim<'_, R> {
         cert: &Certificate,
         issuer: &Certificate,
     ) -> pkix_revocation::Result<()> {
-        if let Some(leaf) = &self.leaf_id {
-            if leaf.matches(cert) {
-                return Ok(());
-            }
+        if let Some(leaf) = &self.leaf_id
+            && leaf.matches(cert)
+        {
+            return Ok(());
         }
         self.inner.check_revocation(cert, issuer)
     }
@@ -2128,10 +2128,10 @@ impl<R: RevocationChecker> RevocationChecker for NoCheckShim<'_, R> {
     ) -> pkix_revocation::Result<()> {
         // A single-cert chain [responder] reaches this method instead of
         // check_revocation. Still honor the nocheck bypass.
-        if let Some(leaf) = &self.leaf_id {
-            if leaf.matches(cert) {
-                return Ok(());
-            }
+        if let Some(leaf) = &self.leaf_id
+            && leaf.matches(cert)
+        {
+            return Ok(());
         }
         self.inner.check_revocation_against_anchor(cert, anchor)
     }

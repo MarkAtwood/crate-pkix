@@ -11,7 +11,7 @@
 //! wherever one produces them, so the shapes here are the shapes a
 //! caller actually receives.
 
-use pkix_truststore::{from_der, from_der_iter, from_pem, Error, IoFailure};
+use pkix_truststore::{Error, IoFailure, from_der, from_der_iter, from_pem};
 use std::error::Error as _;
 use std::io;
 

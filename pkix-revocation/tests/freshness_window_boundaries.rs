@@ -34,8 +34,8 @@
 use der::Decode as _;
 use pkix_path::{DefaultVerifier, TrustAnchor};
 use pkix_revocation::{CrlChecker, Error, OcspChecker, RevocationChecker as _};
-use x509_cert::crl::CertificateList;
 use x509_cert::Certificate;
+use x509_cert::crl::CertificateList;
 use x509_ocsp::{BasicOcspResponse, OcspResponse};
 
 fn fixture(name: &str) -> Vec<u8> {

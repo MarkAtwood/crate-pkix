@@ -65,7 +65,7 @@ pub(crate) fn parse_ca_issuers_response<C: DecodeCertificate>(
         Ok(_) => {
             return C::decode_certificate(bytes.to_vec())
                 .map(|c| vec![c])
-                .map_err(|e| AiaError::MalformedCertificate(e.to_string()))
+                .map_err(|e| AiaError::MalformedCertificate(e.to_string()));
         }
         Err(e) => e,
     };

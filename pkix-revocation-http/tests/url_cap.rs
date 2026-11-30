@@ -19,15 +19,15 @@
 
 #![cfg(all(feature = "crl", feature = "ocsp"))]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use der::Decode as _;
 use pkix_path::{DefaultVerifier, TrustAnchor};
 use pkix_revocation::{Error as RevError, RevocationChecker};
 use pkix_revocation_http::{
-    CachedHttpCrlFetcher, CachedHttpOcspFetcher, FetchError, FetchRequest, FetchResponse,
-    HttpCrlFetcher, HttpOcspFetcher, InMemoryCache, RevocationFetcher, DEFAULT_MAX_URLS_PER_CHECK,
+    CachedHttpCrlFetcher, CachedHttpOcspFetcher, DEFAULT_MAX_URLS_PER_CHECK, FetchError,
+    FetchRequest, FetchResponse, HttpCrlFetcher, HttpOcspFetcher, InMemoryCache, RevocationFetcher,
 };
 use x509_cert::Certificate;
 
@@ -314,15 +314,15 @@ fn a_check_that_succeeds_is_unaffected_by_the_cap() {
 /// and the walk blocks the executor task it is polled on.
 #[cfg(feature = "async")]
 mod asynchronous {
-    use super::{ca, leaf, ADVERTISED, NOW};
+    use super::{ADVERTISED, NOW, ca, leaf};
     use async_trait::async_trait;
     use pkix_path::DefaultVerifier;
     use pkix_revocation_http::{
         AsyncHttpCrlFetcher, AsyncHttpOcspFetcher, AsyncRevocationChecker, AsyncRevocationFetcher,
-        FetchError, FetchRequest, FetchResponse, DEFAULT_MAX_URLS_PER_CHECK,
+        DEFAULT_MAX_URLS_PER_CHECK, FetchError, FetchRequest, FetchResponse,
     };
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Fails every request, counting them.
     struct DeadEnds(Arc<AtomicUsize>);

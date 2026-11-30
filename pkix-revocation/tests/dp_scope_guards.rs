@@ -15,7 +15,7 @@
 #![cfg(feature = "crl")]
 
 use der::Decode as _;
-use pkix_revocation::{crl_applies_to, Error, OutOfScopeReason};
+use pkix_revocation::{Error, OutOfScopeReason, crl_applies_to};
 use x509_cert::Certificate;
 
 const DIR: &str = "tests/fixtures/dp-scope";

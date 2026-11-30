@@ -18,7 +18,7 @@
 //! verbatim from the mock body for the payload assertions.
 
 use pkix_aia::{AiaError, AiaFetcher};
-use pkix_aia_http::{HttpFetcher, DEFAULT_MAX_RESPONSE_SIZE};
+use pkix_aia_http::{DEFAULT_MAX_RESPONSE_SIZE, HttpFetcher};
 
 // A small DER-shaped byte blob the mock returns. We do not assert
 // X.509 validity — that is the caller's job — only that

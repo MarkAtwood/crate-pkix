@@ -115,9 +115,9 @@ extern crate alloc;
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
-use der::{asn1::ObjectIdentifier, Decode as _};
-use x509_cert::ext::pkix::{name::GeneralName, SubjectAltName};
+use der::{Decode as _, asn1::ObjectIdentifier};
 use x509_cert::Certificate;
+use x509_cert::ext::pkix::{SubjectAltName, name::GeneralName};
 
 // Compile-time Send + Sync assertions (crate-level contract).
 const _: () = {
@@ -785,10 +785,10 @@ impl CertIdentities {
             }
             ServerNameRepr::Ip(target) => {
                 for entry in self.san.0.iter() {
-                    if let GeneralName::IpAddress(san_ip) = entry {
-                        if san_ip.as_bytes() == target.as_bytes() {
-                            return Ok(SanMatch::IpAddress(san_ip.as_bytes()));
-                        }
+                    if let GeneralName::IpAddress(san_ip) = entry
+                        && san_ip.as_bytes() == target.as_bytes()
+                    {
+                        return Ok(SanMatch::IpAddress(san_ip.as_bytes()));
                     }
                 }
             }
@@ -2027,12 +2027,16 @@ mod tests {
         // RFC 8398 §3 keys SmtpUTF8Mailbox off the local-part, so a
         // U-label domain with an ASCII local-part is not an
         // internationalized mailbox and must still match rfc822Name.
-        assert!(MailboxName::parse("用户@example.com")
-            .unwrap()
-            .is_internationalized());
-        assert!(!MailboxName::parse("user@bücher.example")
-            .unwrap()
-            .is_internationalized());
+        assert!(
+            MailboxName::parse("用户@example.com")
+                .unwrap()
+                .is_internationalized()
+        );
+        assert!(
+            !MailboxName::parse("user@bücher.example")
+                .unwrap()
+                .is_internationalized()
+        );
     }
 
     #[test]

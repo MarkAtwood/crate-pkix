@@ -269,10 +269,10 @@ fn resolve_python() -> PathBuf {
     if let Ok(env_path) = std::env::var(PYCA_PYTHON_ENV) {
         return PathBuf::from(env_path);
     }
-    if let Some(venv) = default_venv_python() {
-        if venv.exists() {
-            return venv;
-        }
+    if let Some(venv) = default_venv_python()
+        && venv.exists()
+    {
+        return venv;
     }
     PathBuf::from("python3")
 }

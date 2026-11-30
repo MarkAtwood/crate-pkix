@@ -10,7 +10,7 @@
 #[path = "pkits_helper.rs"]
 mod pkits_helper;
 
-use pkits_helper::{pkits_validate, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_validate};
 
 /// §4.3.1 Invalid Name Chaining EE Test1 — EE issuer does not match CA subject.
 /// Oracle: PKITS §4.3.1 MUST NOT validate.

@@ -6,12 +6,12 @@
 //! under test never participates in fixture creation.
 
 use pkix_chain::{
-    verify_code_signer, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor, verify_code_signer,
 };
 use pkix_profiles::{BasicCodeSigningProfile, Rfc5280Profile};
 
 mod common;
-use common::{load_fixture, BEFORE, NOW};
+use common::{BEFORE, NOW, load_fixture};
 
 // ---------------------------------------------------------------------------
 // Positive path

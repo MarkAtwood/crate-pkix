@@ -109,7 +109,7 @@ mod hickory;
 /// Async SMTP DANE discovery (RFC 7672 §2.2).
 pub mod smtp;
 
-pub use config::{upstream_from_environment, UpstreamConfig};
+pub use config::{UpstreamConfig, upstream_from_environment};
 pub use hickory::HickoryTlsaResolver;
 pub use smtp::{AsyncSmtpDiscovery, SmtpDiscovery, SmtpDiscoveryStep};
 

@@ -62,13 +62,13 @@ mod support {
     pub mod raw_cert;
 }
 
-use der::{asn1::OctetString, Decode as _, Encode as _};
+use der::{Decode as _, Encode as _, asn1::OctetString};
 use pkix_path::{DefaultVerifier, Error, TrustAnchor, ValidationPolicy};
+use x509_cert::Certificate;
+use x509_cert::ext::Extension;
+use x509_cert::ext::pkix::NameConstraints;
 use x509_cert::ext::pkix::constraints::name::{GeneralSubtree, GeneralSubtrees};
 use x509_cert::ext::pkix::name::GeneralName;
-use x509_cert::ext::pkix::NameConstraints;
-use x509_cert::ext::Extension;
-use x509_cert::Certificate;
 
 /// The fixtures are valid 1970-01-01 to 2969-05-03, so any instant inside
 /// that span is as good as any other. 2026-01-01 00:00:00 UTC.

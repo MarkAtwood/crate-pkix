@@ -54,7 +54,7 @@
 use der::Decode as _;
 use pkix_path::{DefaultVerifier, TrustAnchor};
 use pkix_revocation::{Error, OcspChecker, RevocationChecker as _};
-use x509_cert::{ext::pkix::crl::CrlReason, Certificate};
+use x509_cert::{Certificate, ext::pkix::crl::CrlReason};
 
 /// Unix timestamp used as "now" for all tests (2026-06-01 00:00:00 UTC).
 const NOW: u64 = 1_780_272_000;

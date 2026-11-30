@@ -7,11 +7,11 @@
 #![allow(dead_code)]
 
 use pkix_dane::{
-    record::TlsaRecord, DnssecStatus, PresentedCert, TlsaMatchingType, TlsaResponse, TlsaSelector,
-    TlsaUsage,
+    DnssecStatus, PresentedCert, TlsaMatchingType, TlsaResponse, TlsaSelector, TlsaUsage,
+    record::TlsaRecord,
 };
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 pub const LEAF_DER: &[u8] = include_bytes!("../fixtures/leaf.der");
 pub const LEAF_SPKI_DER: &[u8] = include_bytes!("../fixtures/leaf.spki.der");

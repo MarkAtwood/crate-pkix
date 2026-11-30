@@ -8,13 +8,13 @@
 //! SAN extension — independent of both pyca and pkix-chain.
 
 use pkix_chain::{
-    verify_tls_server, DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation,
-    ServerName, TrustAnchor,
+    DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation, ServerName, TrustAnchor,
+    verify_tls_server,
 };
 use pkix_profiles::Rfc5280Profile;
 
 mod common;
-use common::{load_fixture, BEFORE, NOW};
+use common::{BEFORE, NOW, load_fixture};
 
 // ---------------------------------------------------------------------------
 // Positive path

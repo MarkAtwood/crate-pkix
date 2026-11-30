@@ -17,10 +17,10 @@
 //! shared helper into `pkix-aia` itself, this module dissolves into a
 //! single-line re-export.
 
-use der::{asn1::ObjectIdentifier, Decode};
+use der::{Decode, asn1::ObjectIdentifier};
 use x509_cert::{
-    ext::pkix::{name::GeneralName, AuthorityInfoAccessSyntax},
     Certificate,
+    ext::pkix::{AuthorityInfoAccessSyntax, name::GeneralName},
 };
 
 /// `id-pe-authorityInfoAccess` — RFC 5280 §4.2.2.1.
@@ -44,7 +44,7 @@ const OID_AD_CA_ISSUERS: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.
 ///
 /// URIs excluded for their scheme are not lost: see
 /// [`ca_issuers_unsupported_uris`], which the driver uses to say so.
-pub(crate) fn ca_issuers_http_uris(cert: &Certificate) -> impl Iterator<Item = String> {
+pub(crate) fn ca_issuers_http_uris(cert: &Certificate) -> impl Iterator<Item = String> + use<> {
     ca_issuers_uris(cert, true)
 }
 
@@ -66,7 +66,9 @@ pub(crate) fn ca_issuers_http_uris(cert: &Certificate) -> impl Iterator<Item = S
 /// letting it answer, is a separate question about the `AiaFetcher`
 /// contract: the http-only filter is also what keeps a `file://` caIssuers
 /// URI from reaching a fetcher that might honour it.
-pub(crate) fn ca_issuers_unsupported_uris(cert: &Certificate) -> impl Iterator<Item = String> {
+pub(crate) fn ca_issuers_unsupported_uris(
+    cert: &Certificate,
+) -> impl Iterator<Item = String> + use<> {
     ca_issuers_uris(cert, false)
 }
 
@@ -75,7 +77,7 @@ pub(crate) fn ca_issuers_unsupported_uris(cert: &Certificate) -> impl Iterator<I
 /// `want_http` selects which side of the scheme test to yield. Both views
 /// come from here so they cannot disagree about what counts as fetchable —
 /// a URI is reported as excluded exactly when it was not offered.
-fn ca_issuers_uris(cert: &Certificate, want_http: bool) -> impl Iterator<Item = String> {
+fn ca_issuers_uris(cert: &Certificate, want_http: bool) -> impl Iterator<Item = String> + use<> {
     find_extension_value(cert, &OID_AUTHORITY_INFO_ACCESS)
         .and_then(|v| AuthorityInfoAccessSyntax::from_der(v).ok())
         .into_iter()

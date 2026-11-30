@@ -20,8 +20,8 @@
 #![cfg(feature = "dane")]
 
 use pkix_chain::{
-    verify_tls_server, verify_tls_server_dane, CertificateWithDer, DaneConfig, DaneFailurePolicy,
-    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TlsAuthorization,
+    CertificateWithDer, DaneConfig, DaneFailurePolicy, DefaultVerifier, Error, NoAiaFetcher,
+    NoRevocation, TlsAuthorization, verify_tls_server, verify_tls_server_dane,
 };
 use pkix_dane::{
     DaneError, DnssecStatus, TlsaMatchingType, TlsaRecord, TlsaResponse, TlsaSelector, TlsaUsage,
@@ -58,8 +58,10 @@ struct Presented {
 fn presented() -> Presented {
     Presented {
         chain: vec![held(VALID_EE_DER), held(GOOD_CA_DER)],
-        anchors: vec![TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
-            .expect("fixture CA is a usable trust anchor")],
+        anchors: vec![
+            TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+                .expect("fixture CA is a usable trust anchor"),
+        ],
     }
 }
 

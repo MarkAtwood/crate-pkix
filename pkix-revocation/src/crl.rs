@@ -4,12 +4,12 @@
 
 use crate::{Error, RevocationChecker};
 use der::{Decode as _, Encode as _};
-use pkix_path::{names_match, AnchorCrlSign, SignatureVerifier, TrustAnchor};
+use pkix_path::{AnchorCrlSign, SignatureVerifier, TrustAnchor, names_match};
 use spki::der::referenced::OwnedToRef as _;
 use x509_cert::{
+    Certificate,
     crl::{CertificateList, RevokedCert},
     ext::pkix::crl::CrlReason,
-    Certificate,
 };
 
 // `Cow` is owned by `alloc` and re-exported by `std`. Importing it under one
@@ -1094,14 +1094,13 @@ impl<V: SignatureVerifier> CrlChecker<V> {
         //     not cover every reason can prove "revoked" but not "not
         //     revoked". Combining several partitioned CRLs into a full
         //     reasons mask is not implemented, so fail safe.
-        if status.is_ok() {
-            if let Some(reasons) = parsed_idp.and_then(|idp| idp.only_some_reasons) {
-                if !covers_all_reasons(reasons) {
-                    return Err(Error::OutOfScope(
-                        crate::OutOfScopeReason::CrlOnlySomeReasons,
-                    ));
-                }
-            }
+        if status.is_ok()
+            && let Some(reasons) = parsed_idp.and_then(|idp| idp.only_some_reasons)
+            && !covers_all_reasons(reasons)
+        {
+            return Err(Error::OutOfScope(
+                crate::OutOfScopeReason::CrlOnlySomeReasons,
+            ));
         }
         status
     }
@@ -1226,13 +1225,11 @@ fn find_matching_entry<'a>(
         // should not contain this extension; if one does, ignoring it
         // here matches the conservative interpretation used by major
         // verifiers.
-        if is_indirect {
-            if let Some(exts) = entry.crl_entry_extensions.as_deref() {
-                if let Some(ce_ext) = exts.iter().find(|e| e.extn_id == OID_CERTIFICATE_ISSUER) {
-                    effective =
-                        Cow::Owned(parse_certificate_issuer_dn(ce_ext.extn_value.as_bytes())?);
-                }
-            }
+        if is_indirect
+            && let Some(exts) = entry.crl_entry_extensions.as_deref()
+            && let Some(ce_ext) = exts.iter().find(|e| e.extn_id == OID_CERTIFICATE_ISSUER)
+        {
+            effective = Cow::Owned(parse_certificate_issuer_dn(ce_ext.extn_value.as_bytes())?);
         }
         if &entry.serial_number == cert_serial && names_match(&effective, cert_issuer) {
             if found.is_some() {

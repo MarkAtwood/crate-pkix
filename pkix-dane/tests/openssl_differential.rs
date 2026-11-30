@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use pkix_dane::{
-    verify_dane_ee, DaneError, PresentedCert, TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage,
+    DaneError, PresentedCert, TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage, verify_dane_ee,
 };
 use support::{hex, parse, secure};
 use x509_cert::Certificate;

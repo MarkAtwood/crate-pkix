@@ -3,11 +3,11 @@
 #![cfg(feature = "std")]
 
 use pkix_mta_sts::discovery::{
-    DiscoveryPlan, StsTxtRecord, TxtError, SUGGESTED_FETCH_BACKOFF_SECS,
+    DiscoveryPlan, SUGGESTED_FETCH_BACKOFF_SECS, StsTxtRecord, TxtError,
 };
 use pkix_mta_sts::{
-    in_backoff, newer_policy_published, note_failed_fetch, plan_with_store, record_fetched_policy,
-    DiscoveryConfig, InMemoryPolicyStore, PolicyStore, StsPolicy,
+    DiscoveryConfig, InMemoryPolicyStore, PolicyStore, StsPolicy, in_backoff,
+    newer_policy_published, note_failed_fetch, plan_with_store, record_fetched_policy,
 };
 
 const NOW: u64 = 1_700_000_000;

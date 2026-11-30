@@ -375,7 +375,7 @@ where
         Ok(record) => {
             return Ok(TlsAuthorization::DaneEndEntity {
                 record: record.clone(),
-            })
+            });
         }
         Err(DaneError::NoRecordsForUsage { .. } | DaneError::NoUsableRecords { .. }) => {}
         Err(e) => return Err(Error::Dane(e)),

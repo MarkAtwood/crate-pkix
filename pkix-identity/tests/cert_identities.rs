@@ -24,8 +24,8 @@
 
 use der::Decode as _;
 use pkix_identity::{
-    verify_dns_name, verify_mailbox, CertIdentities, IdentityError, MailboxName, SanMatch,
-    ServerName,
+    CertIdentities, IdentityError, MailboxName, SanMatch, ServerName, verify_dns_name,
+    verify_mailbox,
 };
 use x509_cert::Certificate;
 

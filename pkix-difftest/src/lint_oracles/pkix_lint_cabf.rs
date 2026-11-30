@@ -44,7 +44,7 @@ use pkix_lint::{LintProfile as _, LintRunner, SubjectKind};
 use pkix_profiles_cabf::WebPkiProfile;
 use x509_cert::Certificate;
 
-use super::{result_to_severity, LintOracle, LintOracleResult, NormalizedFinding, OracleSource};
+use super::{LintOracle, LintOracleResult, NormalizedFinding, OracleSource, result_to_severity};
 
 /// In-process lint oracle backed by `pkix_profiles_cabf::WebPkiProfile`'s
 /// `pkix_lint::LintProfile` impl (which bundles the CA/B Forum TLS BR

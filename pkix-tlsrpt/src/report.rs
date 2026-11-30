@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::{rfc3339_utc, ResultType};
+use crate::{ResultType, rfc3339_utc};
 
 /// Which mechanism's policy was applied (§4.4 `policy-type`).
 ///
@@ -421,11 +421,7 @@ impl ReportFilename {
     /// The extension, `json` or `json.gz` (§5.1).
     #[must_use]
     pub const fn extension(&self) -> &'static str {
-        if self.compressed {
-            "json.gz"
-        } else {
-            "json"
-        }
+        if self.compressed { "json.gz" } else { "json" }
     }
 }
 

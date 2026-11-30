@@ -9,8 +9,8 @@
 
 #![cfg(feature = "client-ureq")]
 
-use pkix_mta_sts::{in_backoff, InMemoryPolicyStore, PolicyStore};
-use pkix_mta_sts_http::{fetch_and_record, FetchError, PolicyFetcher};
+use pkix_mta_sts::{InMemoryPolicyStore, PolicyStore, in_backoff};
+use pkix_mta_sts_http::{FetchError, PolicyFetcher, fetch_and_record};
 
 const NOW: u64 = 1_700_000_000;
 const BACKOFF: u64 = 300;

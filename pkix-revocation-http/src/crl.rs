@@ -28,7 +28,7 @@
 //! [`pkix_revocation::CrlChecker::check_revocation_against_anchor`], which
 //! verifies the CRL against the anchor's subject and SPKI.
 
-use crate::{extract_cdp_http_urls, FetchRequest, HttpCrlFetcher, RevocationFetcher};
+use crate::{FetchRequest, HttpCrlFetcher, RevocationFetcher, extract_cdp_http_urls};
 use pkix_path::{SignatureVerifier, TrustAnchor};
 use pkix_revocation::{CrlChecker, Error as RevError, RevocationChecker};
 use x509_cert::Certificate;

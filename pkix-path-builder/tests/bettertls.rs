@@ -61,7 +61,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
-use pkix_path_builder::{build_path, CertPool};
+use pkix_path_builder::{CertPool, build_path};
 use x509_cert::Certificate;
 
 /// Per-fixture metadata produced by `tests/fixtures/bettertls/extract.py`.

@@ -18,12 +18,12 @@
 //! rule through `keyAgreement` and prove nothing about `encipherOnly`.
 
 use pkix_chain::{
-    verify_time_stamper, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, ProfileViolationKind,
-    TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, ProfileViolationKind, TrustAnchor,
+    verify_time_stamper,
 };
 use pkix_profiles::BasicTimeStampingProfile;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_800_000_000; // 2027-01-15, inside the fixtures' window
 

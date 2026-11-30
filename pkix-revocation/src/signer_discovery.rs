@@ -31,9 +31,9 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use der::{asn1::OctetString, Decode as _};
+use der::{Decode as _, asn1::OctetString};
 use pkix_path::names_match;
-use x509_cert::{crl::CertificateList, Certificate};
+use x509_cert::{Certificate, crl::CertificateList};
 
 /// OID for `AuthorityKeyIdentifier` extension (RFC 5280 §4.2.1.1) —
 /// id-ce-authorityKeyIdentifier: 2.5.29.35.
@@ -137,10 +137,10 @@ pub fn discover_crl_signer<'a>(
     // (1) AKI/SKI walk.
     if let Some(aki_key_id) = crl_authority_key_id(crl) {
         for cert in bundle {
-            if let Some(ski) = cert_subject_key_id(cert) {
-                if ski.as_bytes() == aki_key_id.as_bytes() {
-                    return Some(cert);
-                }
+            if let Some(ski) = cert_subject_key_id(cert)
+                && ski.as_bytes() == aki_key_id.as_bytes()
+            {
+                return Some(cert);
             }
         }
         // AKI present but no SKI match: do not silently fall back to DN match.
@@ -284,10 +284,10 @@ fn find_parent<'a>(
             if core::ptr::eq(candidate, cert) {
                 continue;
             }
-            if let Some(ski) = skis[i].as_ref() {
-                if ski.as_bytes() == aki.as_bytes() {
-                    return Some(candidate);
-                }
+            if let Some(ski) = skis[i].as_ref()
+                && ski.as_bytes() == aki.as_bytes()
+            {
+                return Some(candidate);
             }
         }
         // AKI present but nothing in the bundle carries the matching SKI.

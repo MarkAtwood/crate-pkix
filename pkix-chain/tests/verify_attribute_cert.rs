@@ -31,13 +31,13 @@
 
 use pkix_ac::{AttributeCertificate, Targeting};
 use pkix_chain::{
-    verify_attribute_cert, AcRevocation, AttributeCertError, AttributeCertProfileViolation, Error,
-    NoAiaFetcher, NoRevocation,
+    AcRevocation, AttributeCertError, AttributeCertProfileViolation, Error, NoAiaFetcher,
+    NoRevocation, verify_attribute_cert,
 };
 use pkix_path::{DefaultVerifier, TrustAnchor};
 use pkix_profiles::Rfc5280Profile;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 /// Inside every fixture's window.
 const NOW: u64 = 1_767_225_600; // 2026-01-01T00:00:00Z

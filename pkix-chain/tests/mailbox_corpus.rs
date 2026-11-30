@@ -16,14 +16,14 @@
 //! Tracks PKIX-fmtv.23.
 
 use pkix_chain::{
-    verify_smime_recipient, verify_smime_signer, DefaultVerifier, Error, IdentityError,
-    MailboxName, NoAiaFetcher, NoRevocation,
+    DefaultVerifier, Error, IdentityError, MailboxName, NoAiaFetcher, NoRevocation,
+    verify_smime_recipient, verify_smime_signer,
 };
 use pkix_path::Error as PathError;
 use pkix_profiles::{BasicSmimeProfile, Rfc5280Profile};
 
 mod common;
-use common::{anchors, load_fixture, NOW};
+use common::{NOW, anchors, load_fixture};
 
 /// Expected outcome of running either wrapper on a corpus case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

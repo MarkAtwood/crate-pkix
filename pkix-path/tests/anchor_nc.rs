@@ -10,7 +10,7 @@ mod support {
     pub mod raw_cert;
 }
 
-use der::{asn1::OctetString, Decode as _};
+use der::{Decode as _, asn1::OctetString};
 use pkix_path::{AnchorDefect, DefaultVerifier, TrustAnchor, ValidationPolicy};
 use x509_cert::Certificate;
 

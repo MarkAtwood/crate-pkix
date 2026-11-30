@@ -2,11 +2,11 @@
 
 #![cfg(all(feature = "mta-sts-http", feature = "dane"))]
 
+use pkix_tlsrpt::ResultType;
 use pkix_tlsrpt::classify::{
     classify_chain_error, classify_dane_failure, classify_fetch_error, classify_path_error,
     classify_policy_outcome,
 };
-use pkix_tlsrpt::ResultType;
 
 // ---------------------------------------------------------------------------
 // MTA-STS policy outcomes

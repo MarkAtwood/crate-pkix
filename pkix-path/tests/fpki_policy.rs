@@ -44,11 +44,11 @@
 
 #![cfg(feature = "rsa")]
 
-use der::asn1::ObjectIdentifier;
 use der::Decode as _;
+use der::asn1::ObjectIdentifier;
 use pkix_path::{
-    validate_path, DefaultVerifier, Error, PolicyTreeNode, TrustAnchor, ValidatedPath,
-    ValidationPolicy,
+    DefaultVerifier, Error, PolicyTreeNode, TrustAnchor, ValidatedPath, ValidationPolicy,
+    validate_path,
 };
 use x509_cert::Certificate;
 

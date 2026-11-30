@@ -12,8 +12,8 @@
 
 use std::io;
 
-use crate::classify::{Class, Classified};
 use crate::OracleName;
+use crate::classify::{Class, Classified};
 
 /// Options controlling markdown rendering.
 #[derive(Clone, Debug)]
@@ -252,8 +252,8 @@ fn verdict_pair_to_json(pair: &(OracleName, crate::Verdict)) -> serde_json::Valu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::classify::{classify, sort_by_severity};
     use crate::Verdict;
+    use crate::classify::{classify, sort_by_severity};
 
     fn pass() -> Verdict {
         Verdict::Pass

@@ -8,7 +8,7 @@
 //! All fixtures have notBefore=2026-01-01 and notAfter ≥ 2030-01-01.
 
 use der::Decode as _;
-use pkix_chain_simple::{verify_simple, Error};
+use pkix_chain_simple::{Error, verify_simple};
 use pkix_path::TrustAnchor;
 use x509_cert::Certificate;
 

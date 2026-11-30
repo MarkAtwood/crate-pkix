@@ -31,8 +31,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::corpus::{filter_non_certificate_blocks, Corpus, CorpusItem};
 use crate::Chain;
+use crate::corpus::{Corpus, CorpusItem, filter_non_certificate_blocks};
 
 /// Corpus implementation that walks a directory for chain.pem-style bundles.
 #[derive(Debug)]

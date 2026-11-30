@@ -17,7 +17,7 @@
 
 use std::path::PathBuf;
 
-use pkix_difftest::{oracles, Chain, Verdict};
+use pkix_difftest::{Chain, Verdict, oracles};
 
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")

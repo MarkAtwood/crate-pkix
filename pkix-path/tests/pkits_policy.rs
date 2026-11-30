@@ -24,7 +24,7 @@
 
 #[path = "pkits_helper.rs"]
 mod pkits_helper;
-use pkits_helper::{pkits_cert, pkits_trust_anchor, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_cert, pkits_trust_anchor};
 use pkix_path::{DefaultVerifier, ValidationPolicy};
 
 // NIST test-policy OIDs (2.16.840.1.101.3.2.1.48.N)
@@ -231,7 +231,10 @@ fn pkits_4_8_3_sp3_different_policies_p1_p2_fail() {
         false,
         false,
     );
-    assert!(result.is_err(), "4.8.3 sp3: explicit_policy, {{P1,P2}} set, empty intersection → should fail; got {result:?}");
+    assert!(
+        result.is_err(),
+        "4.8.3 sp3: explicit_policy, {{P1,P2}} set, empty intersection → should fail; got {result:?}"
+    );
 }
 
 /// 4.8.4 Different Policies Test4

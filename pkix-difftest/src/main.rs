@@ -26,14 +26,14 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use pkix_difftest::classify::{classify, sort_by_severity, Classified};
+use pkix_difftest::classify::{Classified, classify, sort_by_severity};
+use pkix_difftest::corpus::Corpus;
 use pkix_difftest::corpus::limbo::LimboCorpus;
 use pkix_difftest::corpus::pem_multi::PemMultiCorpus;
 use pkix_difftest::corpus::pem_tree::PemTreeCorpus;
 use pkix_difftest::corpus::pkits::PkitsCorpus;
-use pkix_difftest::corpus::Corpus;
-use pkix_difftest::report::{write_json, write_markdown, MarkdownOptions};
-use pkix_difftest::{oracles, Chain, OracleName, Verdict};
+use pkix_difftest::report::{MarkdownOptions, write_json, write_markdown};
+use pkix_difftest::{Chain, OracleName, Verdict, oracles};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -187,7 +187,7 @@ struct RunOpts {
 #[cfg(feature = "lint-oracles")]
 fn lint_limbo(manifest: &std::path::Path, ids: Option<&std::path::Path>) -> ExitCode {
     use pkix_difftest::lint_oracles::{
-        pkix_lint_cabf::PkixLintCabfOracle, pkix_lint_rfc5280::PkixLintRfc5280Oracle, LintOracle,
+        LintOracle, pkix_lint_cabf::PkixLintCabfOracle, pkix_lint_rfc5280::PkixLintRfc5280Oracle,
     };
     use pkix_lint::SubjectKind;
 
@@ -253,10 +253,10 @@ fn lint_limbo(manifest: &std::path::Path, ids: Option<&std::path::Path>) -> Exit
         let Some(id) = tc.get("id").and_then(serde_json::Value::as_str) else {
             continue;
         };
-        if let Some(w) = &wanted {
-            if !w.iter().any(|x| x == id) {
-                continue;
-            }
+        if let Some(w) = &wanted
+            && !w.iter().any(|x| x == id)
+        {
+            continue;
         }
 
         // (PEM, SubjectKind, role label) for every certificate the

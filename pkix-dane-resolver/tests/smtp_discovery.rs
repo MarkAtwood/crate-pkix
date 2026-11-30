@@ -13,9 +13,9 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 
+use pkix_dane::DnssecStatus;
 use pkix_dane::record::{TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage};
 use pkix_dane::smtp_lookup::{MxAnswer, MxRecord, SmtpDaneConfig};
-use pkix_dane::DnssecStatus;
 use pkix_dane_resolver::{AsyncSmtpDiscovery, SmtpDiscovery, SmtpDiscoveryStep};
 
 fn tlsa() -> TlsaRecord {

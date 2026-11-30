@@ -1,8 +1,8 @@
 //! TLSA RDATA parsing, field-octet round-trips, and owner-name construction.
 
 use pkix_dane::{
-    record::TlsaRecord, DaneError, TlsaMatchingType, TlsaName, TlsaProtocol, TlsaSelector,
-    TlsaUsage,
+    DaneError, TlsaMatchingType, TlsaName, TlsaProtocol, TlsaSelector, TlsaUsage,
+    record::TlsaRecord,
 };
 
 // -------------------------------------------------------------------------

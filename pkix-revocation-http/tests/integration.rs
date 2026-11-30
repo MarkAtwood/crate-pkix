@@ -32,13 +32,13 @@ use der::{Decode, Encode};
 use pkix_path::DefaultVerifier;
 use pkix_revocation::{Error as RevError, RevocationChecker};
 use pkix_revocation_http::{
-    clients::ureq::UreqFetcher, FetchError, FetchRequest, FetchResponse, HttpCrlFetcher,
-    RevocationFetcher,
+    FetchError, FetchRequest, FetchResponse, HttpCrlFetcher, RevocationFetcher,
+    clients::ureq::UreqFetcher,
 };
+use x509_cert::Certificate;
+use x509_cert::ext::pkix::CrlDistributionPoints;
 use x509_cert::ext::pkix::crl::dp::DistributionPoint;
 use x509_cert::ext::pkix::name::{DistributionPointName, GeneralName, GeneralNames};
-use x509_cert::ext::pkix::CrlDistributionPoints;
-use x509_cert::Certificate;
 
 const CA: &[u8] = include_bytes!("fixtures/http-ca.der");
 const LEAF_GOOD: &[u8] = include_bytes!("fixtures/http-leaf-good.der");

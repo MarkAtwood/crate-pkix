@@ -417,18 +417,18 @@ fn verify_rsa_pss(
     // parameters, the signature must use the same hash and MGF and a salt
     // at least as long. We check the hash and MGF; a key restricted that
     // way still verifies only signatures that match its own parameters.
-    if issuer_spki.algorithm.oid == OID_RSASSA_PSS {
-        if let Some(key_params) = issuer_spki.algorithm.parameters {
-            let key_params_der = key_params
-                .to_der()
-                .map_err(|_| VerificationError::malformed_key())?;
-            let key_params = RsaPssParamsOwned::from_der(&key_params_der)
-                .map_err(|_| VerificationError::malformed_key())?;
-            let key_hash =
-                rfc4055_hash(&key_params.hash).ok_or_else(VerificationError::unsupported_key)?;
-            if key_hash != hash || params.salt_len < key_params.salt_len {
-                return Err(VerificationError::unsupported_key());
-            }
+    if issuer_spki.algorithm.oid == OID_RSASSA_PSS
+        && let Some(key_params) = issuer_spki.algorithm.parameters
+    {
+        let key_params_der = key_params
+            .to_der()
+            .map_err(|_| VerificationError::malformed_key())?;
+        let key_params = RsaPssParamsOwned::from_der(&key_params_der)
+            .map_err(|_| VerificationError::malformed_key())?;
+        let key_hash =
+            rfc4055_hash(&key_params.hash).ok_or_else(VerificationError::unsupported_key)?;
+        if key_hash != hash || params.salt_len < key_params.salt_len {
+            return Err(VerificationError::unsupported_key());
         }
     }
     let key = rsa_public_key(&issuer_spki, true)?;

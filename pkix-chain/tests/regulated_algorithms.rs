@@ -29,12 +29,12 @@
 //! Run: cargo test -p pkix-chain --test regulated_algorithms
 
 use pkix_chain::{
-    verify_chain, Error, NoAiaFetcher, NoRevocation, PathBuildError, PathError, SignatureVerifier,
-    TrustAnchor, ValidationPolicy, VerificationError, VerificationErrorKind,
+    Error, NoAiaFetcher, NoRevocation, PathBuildError, PathError, SignatureVerifier, TrustAnchor,
+    ValidationPolicy, VerificationError, VerificationErrorKind, verify_chain,
 };
 
 mod common;
-use common::{load_fixture, NOW};
+use common::{NOW, load_fixture};
 
 /// Stands in for a build without a given backend, or a regulator that
 /// forbids it. Reports what such a verifier reports: not that the

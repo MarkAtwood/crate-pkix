@@ -18,11 +18,11 @@
 
 mod pkits_helper;
 
-use pkits_helper::{pkits_cert, pkits_trust_anchor, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_cert, pkits_trust_anchor};
 
 use pkix_path::{
-    validate_path, AlgorithmIdentifierRef, DefaultVerifier, SignatureVerifier,
-    SubjectPublicKeyInfoRef, ValidationPolicy, VerificationError,
+    AlgorithmIdentifierRef, DefaultVerifier, SignatureVerifier, SubjectPublicKeyInfoRef,
+    ValidationPolicy, VerificationError, validate_path,
 };
 use x509_cert::Certificate;
 

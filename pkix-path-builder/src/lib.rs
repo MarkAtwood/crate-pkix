@@ -59,11 +59,11 @@ extern crate alloc;
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
-use der::referenced::OwnedToRef as _;
 use der::Decode as _;
+use der::referenced::OwnedToRef as _;
 use pkix_path::PathCertificate;
-use x509_cert::spki;
 use x509_cert::Certificate;
+use x509_cert::spki;
 
 /// An unordered collection of certificates used as input to path building.
 ///
@@ -1296,7 +1296,7 @@ where
             // assessed 47 near-misses and then ran out reported exactly
             // what a search that ran out on its first frame reported.
             Some(Err(Error::BudgetExceeded { .. })) => {
-                return Err(Error::budget_exceeded(tried, last_error))
+                return Err(Error::budget_exceeded(tried, last_error));
             }
             Some(Err(e)) => return Err(e),
             // Iterator exhausted.

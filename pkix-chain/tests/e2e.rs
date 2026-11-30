@@ -11,8 +11,8 @@
 //!   `PKITS_PAST` = 1970-01-01 00:00:00 UTC = 0  (before notBefore)
 
 use pkix_chain::{
-    verify_chain, verify_chain_default, DefaultVerifier, NoAiaFetcher, NoRevocation,
-    RevocationChecker, Verifier,
+    DefaultVerifier, NoAiaFetcher, NoRevocation, RevocationChecker, Verifier, verify_chain,
+    verify_chain_default,
 };
 use pkix_path::{TrustAnchor, ValidationPolicy};
 use x509_cert::Certificate;

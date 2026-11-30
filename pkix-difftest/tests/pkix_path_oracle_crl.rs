@@ -18,9 +18,9 @@
 
 use std::path::PathBuf;
 
-use pkix_difftest::corpus::pkits::PkitsCorpus;
 use pkix_difftest::corpus::Corpus;
-use pkix_difftest::{oracles, Chain, Verdict};
+use pkix_difftest::corpus::pkits::PkitsCorpus;
+use pkix_difftest::{Chain, Verdict, oracles};
 
 /// Load a PKITS testcase by name and return its `Chain`. Panics if the
 /// testcase is not present in the shipped vectors manifest.

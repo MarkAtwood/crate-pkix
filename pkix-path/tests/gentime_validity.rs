@@ -21,11 +21,11 @@
 #![cfg(all(feature = "p256", feature = "std"))]
 
 use pkix_path::{
-    tbs_certificate_der, validate_path, DefaultVerifier, SignatureVerifier, TrustAnchor,
-    ValidationPolicy,
+    DefaultVerifier, SignatureVerifier, TrustAnchor, ValidationPolicy, tbs_certificate_der,
+    validate_path,
 };
-use x509_cert::der::{Decode as _, Encode as _};
 use x509_cert::Certificate;
+use x509_cert::der::{Decode as _, Encode as _};
 
 /// 2030-01-01T00:00:00Z, inside every fixture's validity window.
 const NOW: u64 = 1_893_456_000;

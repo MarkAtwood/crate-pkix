@@ -37,8 +37,10 @@ fn parse(der: &[u8]) -> x509_cert::Certificate {
 fn verifier() -> PkixServerCertVerifier {
     // No CryptoProvider: the chain and the handshake signatures both go
     // through pkix-path, so rustls's crypto is not consulted here.
-    PkixServerCertVerifier::new(vec![TrustAnchor::from_cert(parse(&fixture("root.der")))
-        .expect("fixture CA is a usable trust anchor")])
+    PkixServerCertVerifier::new(vec![
+        TrustAnchor::from_cert(parse(&fixture("root.der")))
+            .expect("fixture CA is a usable trust anchor"),
+    ])
 }
 
 fn verify(v: &PkixServerCertVerifier, leaf: &str, name: &str, now: u64) -> Result<(), RustlsError> {

@@ -24,8 +24,8 @@
 mod pkits_helper;
 
 use der::asn1::ObjectIdentifier;
-use pkits_helper::{pkits_cert, pkits_trust_anchor, PKITS_NOW};
-use pkix_path::{validate_path, DefaultVerifier, DnAttrRule, Error, ValidationPolicy};
+use pkits_helper::{PKITS_NOW, pkits_cert, pkits_trust_anchor};
+use pkix_path::{DefaultVerifier, DnAttrRule, Error, ValidationPolicy, validate_path};
 
 // NIST test-policy OIDs (2.16.840.1.101.3.2.1.48.N)
 const P1: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.2.1.48.1");

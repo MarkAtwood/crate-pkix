@@ -339,7 +339,7 @@ pub fn verify_smtp_name<'a>(
 
         // RFC 7672 §3.1.3, taking the MAY. See PkixUsageUnusable.
         TlsaUsage::PkixTa | TlsaUsage::PkixEe => {
-            return Err(SmtpNameError::PkixUsageUnusable { usage })
+            return Err(SmtpNameError::PkixUsageUnusable { usage });
         }
 
         other => return Err(SmtpNameError::UsageUnsupported { usage: other }),
@@ -371,7 +371,7 @@ pub fn verify_smtp_name<'a>(
             Err(pkix_identity::IdentityError::NoMatchingSan) => saw_a_presented_name = true,
             Err(pkix_identity::IdentityError::MissingSan) => {}
             Err(pkix_identity::IdentityError::MalformedSan) => {
-                return Err(SmtpNameError::MalformedSan)
+                return Err(SmtpNameError::MalformedSan);
             }
             // IdentityError is #[non_exhaustive]; a variant added later is
             // treated as "this identifier did not match" rather than as a

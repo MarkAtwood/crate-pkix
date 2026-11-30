@@ -34,7 +34,7 @@
 //! PEM framing, and the corruption is a known constant `b"\xff\xfe\x00\x01"`.
 
 use pkix_path::{AnchorDefect, Error as PathError};
-use pkix_truststore::{from_der, from_der_iter, from_pem, Error, RejectedAnchor, TrustAnchor};
+use pkix_truststore::{Error, RejectedAnchor, TrustAnchor, from_der, from_der_iter, from_pem};
 
 const MALFORMED_NC_DER_PATH: &str = "tests/fixtures/anchor-malformed-nc.der";
 const MALFORMED_NC_PEM_PATH: &str = "tests/fixtures/anchor-malformed-nc.pem";

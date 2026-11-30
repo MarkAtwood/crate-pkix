@@ -12,7 +12,7 @@
 #![cfg(feature = "p256")]
 
 use der::Decode as _;
-use pkix_path::{validate_path, DefaultVerifier, Error, TrustAnchor, ValidationPolicy};
+use pkix_path::{DefaultVerifier, Error, TrustAnchor, ValidationPolicy, validate_path};
 use x509_cert::Certificate;
 
 const NOW: u64 = 1_798_761_600; // 2027-01-01T00:00:00Z

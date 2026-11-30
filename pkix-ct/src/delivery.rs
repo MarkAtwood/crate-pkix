@@ -71,8 +71,8 @@ pub fn sct_list_from_tls_extension(tls_ext_payload: &[u8]) -> Result<SctList> {
 #[cfg_attr(docsrs, doc(cfg(feature = "ocsp")))]
 pub fn sct_list_from_ocsp_response(ocsp_response_der: &[u8]) -> Result<Option<SctList>> {
     use crate::Error;
-    use der::asn1::ObjectIdentifier;
     use der::Decode;
+    use der::asn1::ObjectIdentifier;
     use x509_ocsp::{BasicOcspResponse, OcspResponse, OcspResponseStatus};
 
     // OID 1.3.6.1.4.1.11129.2.4.5 — id-pkix-ocsp-ct-sct (RFC 6962 §3.3).

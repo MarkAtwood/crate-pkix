@@ -9,8 +9,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use pkix_difftest::corpus::pem_tree::PemTreeCorpus;
 use pkix_difftest::corpus::Corpus;
+use pkix_difftest::corpus::pem_tree::PemTreeCorpus;
 
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")

@@ -16,7 +16,7 @@
 
 #[path = "pkits_helper.rs"]
 mod pkits_helper;
-use pkits_helper::{pkits_cert, pkits_trust_anchor, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_cert, pkits_trust_anchor};
 use pkix_path::{DefaultVerifier, ValidationPolicy};
 
 const P1: der::asn1::ObjectIdentifier =

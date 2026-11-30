@@ -16,7 +16,7 @@
 //! certificate conforms to anything. They answer questions about its
 //! contents, and the lints draw the conclusions.
 
-use der::{asn1::ObjectIdentifier, Decode as _, Encode as _};
+use der::{Decode as _, Encode as _, asn1::ObjectIdentifier};
 use x509_cert::Certificate;
 
 /// `BasicConstraints` extension OID — RFC 5280 §4.2.1.9.

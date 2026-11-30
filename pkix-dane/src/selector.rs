@@ -43,8 +43,8 @@ use der::Encode as _;
 use sha2::Digest as _;
 use x509_cert::Certificate;
 
-use crate::record::{TlsaMatchingType, TlsaRecord, TlsaSelector};
 use crate::DaneError;
+use crate::record::{TlsaMatchingType, TlsaRecord, TlsaSelector};
 
 // ---------------------------------------------------------------------------
 // PresentedCert

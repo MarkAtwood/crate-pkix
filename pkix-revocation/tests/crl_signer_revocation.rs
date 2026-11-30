@@ -17,9 +17,9 @@
 
 use der::Decode as _;
 use pkix_path::DefaultVerifier;
-use pkix_revocation::{discover_crl_signer, CrlChecker, RevocationChecker as _};
-use x509_cert::crl::CertificateList;
+use pkix_revocation::{CrlChecker, RevocationChecker as _, discover_crl_signer};
 use x509_cert::Certificate;
+use x509_cert::crl::CertificateList;
 
 const NOW: u64 = 1_580_000_000; // 2020-01-26, inside every PKITS CRL window
 

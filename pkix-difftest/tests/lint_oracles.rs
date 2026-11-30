@@ -17,7 +17,7 @@
 #![cfg(feature = "lint-oracles")]
 
 use pkix_difftest::lint_oracles::{
-    pkix_lint_cabf::PkixLintCabfOracle, zlint::ZlintOracle, LintOracle, OracleSource,
+    LintOracle, OracleSource, pkix_lint_cabf::PkixLintCabfOracle, zlint::ZlintOracle,
 };
 
 /// Returns `true` when `zlint` is on PATH. Probe via spawn so this test

@@ -5,7 +5,7 @@
 //! behaviour that needs a live server — redirects not followed, the
 //! destination policy — is in `live_server.rs`.
 
-use pkix_mta_sts_http::{policy_request_url, well_known_path, FetchError, FetcherConfig};
+use pkix_mta_sts_http::{FetchError, FetcherConfig, policy_request_url, well_known_path};
 
 // ---------------------------------------------------------------------------
 // §3.3 status rules

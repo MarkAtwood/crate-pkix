@@ -18,7 +18,7 @@
 //! purpose marker for S/MIME identity, mirroring `id-kp-serverAuth` in
 //! the TLS server context.
 
-use der::{asn1::ObjectIdentifier, Decode as _};
+use der::{Decode as _, asn1::ObjectIdentifier};
 use x509_cert::Certificate;
 
 use crate::{Lint, LintResult, Scope, Severity, SubjectKind};

@@ -12,9 +12,9 @@
 
 use std::path::PathBuf;
 
-use pkix_difftest::corpus::pkits::PkitsCorpus;
-use pkix_difftest::corpus::Corpus;
 use pkix_difftest::Verdict;
+use pkix_difftest::corpus::Corpus;
+use pkix_difftest::corpus::pkits::PkitsCorpus;
 
 fn pkits_root() -> PathBuf {
     // PKITS lives under pkix-path's tests dir at the workspace root.

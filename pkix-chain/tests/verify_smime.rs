@@ -7,13 +7,13 @@
 //! under test never participates in fixture creation.
 
 use pkix_chain::{
-    verify_smime_recipient, verify_smime_signer, DefaultVerifier, Error, IdentityError,
-    MailboxName, NoAiaFetcher, NoRevocation, TrustAnchor,
+    DefaultVerifier, Error, IdentityError, MailboxName, NoAiaFetcher, NoRevocation, TrustAnchor,
+    verify_smime_recipient, verify_smime_signer,
 };
 use pkix_profiles::Rfc5280Profile;
 
 mod common;
-use common::{load_fixture, BEFORE, NOW};
+use common::{BEFORE, NOW, load_fixture};
 
 // ---------------------------------------------------------------------------
 // verify_smime_signer: positive path

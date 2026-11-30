@@ -23,9 +23,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use pkix_difftest::corpus::pkits::PkitsCorpus;
 use pkix_difftest::corpus::Corpus;
-use pkix_difftest::{oracles, Verdict};
+use pkix_difftest::corpus::pkits::PkitsCorpus;
+use pkix_difftest::{Verdict, oracles};
 
 /// Vectors pkix-path is known not to satisfy, each with its reason.
 ///

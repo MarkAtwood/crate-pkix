@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 
 use pkix_truststore_system::{
-    candidate_bundle_files, candidate_cert_dirs, from_bundle_file, from_cert_dir, Error, Source,
-    SSL_CERT_DIR, SSL_CERT_FILE,
+    Error, SSL_CERT_DIR, SSL_CERT_FILE, Source, candidate_bundle_files, candidate_cert_dirs,
+    from_bundle_file, from_cert_dir,
 };
 
 /// A real CA certificate, taken from the workspace's own fixtures so the

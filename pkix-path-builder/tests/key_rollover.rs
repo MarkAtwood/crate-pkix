@@ -18,7 +18,7 @@
 
 use der::Decode as _;
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
-use pkix_path_builder::{build_first_valid_path, CertPool, Error};
+use pkix_path_builder::{CertPool, Error, build_first_valid_path};
 use x509_cert::Certificate;
 
 const NOW: u64 = 1_798_761_600; // 2027-01-01T00:00:00Z

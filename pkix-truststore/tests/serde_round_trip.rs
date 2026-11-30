@@ -8,7 +8,7 @@
 
 #![cfg(feature = "serde")]
 
-use pkix_truststore::{from_der, from_der_iter, from_pem, Error, IoFailure};
+use pkix_truststore::{Error, IoFailure, from_der, from_der_iter, from_pem};
 use std::io;
 
 /// `Error::NoCertificates` (unit variant) round-trips.

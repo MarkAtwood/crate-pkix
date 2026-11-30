@@ -57,7 +57,7 @@ use x509_cert::Certificate;
 
 use crate::Error;
 
-use pkix_dane::smtp::{verify_smtp_name, SmtpNameCheck, SmtpNameError};
+use pkix_dane::smtp::{SmtpNameCheck, SmtpNameError, verify_smtp_name};
 use pkix_dane::smtp_lookup::DeliveryTarget;
 use pkix_dane::{DaneError, PresentedCert, TlsaRecord, TlsaUsage};
 use pkix_path::{
@@ -355,7 +355,7 @@ where
                 record: record.clone(),
                 path: None,
                 matched_identity: None,
-            })
+            });
         }
         Err(DaneError::NoRecordsForUsage { .. }) => {}
         Err(other) => {
@@ -392,7 +392,7 @@ where
                 Err(e) => {
                     return Ok(SmtpDaneVerdict::Failed(
                         SmtpDaneFailure::PathValidationFailed(e),
-                    ))
+                    ));
                 }
             };
 

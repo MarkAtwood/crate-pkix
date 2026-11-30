@@ -8,13 +8,13 @@
 
 #![cfg(feature = "client-ureq")]
 
-use pkix_revocation_http::clients::ureq::{UreqFetcher, MAX_REDIRECTS};
+use pkix_revocation_http::clients::ureq::{MAX_REDIRECTS, UreqFetcher};
 use pkix_revocation_http::{FetchError, FetchRequest, RevocationFetcher};
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
 
 fn serve_once(listener: TcpListener, response: String) {
     std::thread::spawn(move || {

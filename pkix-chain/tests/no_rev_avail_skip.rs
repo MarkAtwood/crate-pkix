@@ -38,8 +38,8 @@
 // and std, so this needs no feature gate of its own.
 
 use der::Decode as _;
-use pkix_chain::sans_io::{revocation_targets, RevocationTarget};
-use pkix_path::{validate_path, DefaultVerifier, TrustAnchor, ValidationPolicy};
+use pkix_chain::sans_io::{RevocationTarget, revocation_targets};
+use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy, validate_path};
 use x509_cert::Certificate;
 
 /// 2030-01-01T00:00:00Z, inside every fixture's validity window.

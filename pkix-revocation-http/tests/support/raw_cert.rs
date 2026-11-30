@@ -10,12 +10,12 @@
 use der::asn1::BitString;
 use der::{Decode, Encode, Sequence};
 use spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
+use x509_cert::Certificate;
 use x509_cert::certificate::Version;
 use x509_cert::ext::Extensions;
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
 use x509_cert::time::Validity;
-use x509_cert::Certificate;
 
 /// Mirror of RFC 5280 `TBSCertificate` with public fields.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]

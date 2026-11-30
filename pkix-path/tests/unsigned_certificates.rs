@@ -42,14 +42,14 @@ mod support {
     pub mod raw_cert;
 }
 
-use der::{asn1::BitString, Decode as _};
+use der::{Decode as _, asn1::BitString};
 use pkix_path::{
-    validate_path, DefaultVerifier, Error, SignatureVerifier, TrustAnchor, ValidationPolicy,
-    VerificationErrorKind,
+    DefaultVerifier, Error, SignatureVerifier, TrustAnchor, ValidationPolicy,
+    VerificationErrorKind, validate_path,
 };
 use spki::{AlgorithmIdentifierOwned, AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
-use x509_cert::der::{asn1::ObjectIdentifier, Encode as _};
 use x509_cert::Certificate;
+use x509_cert::der::{Encode as _, asn1::ObjectIdentifier};
 
 use support::raw_cert::edit_cert;
 

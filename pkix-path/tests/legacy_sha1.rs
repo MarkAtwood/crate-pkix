@@ -16,9 +16,9 @@
 #![cfg(any(feature = "rsa-sha1", feature = "ecdsa-sha1"))]
 
 use pkix_path::{SignatureVerifier, VerificationErrorKind};
-use spki::der::referenced::OwnedToRef as _;
-use spki::der::Decode as _;
 use spki::SubjectPublicKeyInfoRef;
+use spki::der::Decode as _;
+use spki::der::referenced::OwnedToRef as _;
 
 const MSG: &[u8] = b"pkix-path legacy SHA-1 verification test vector";
 

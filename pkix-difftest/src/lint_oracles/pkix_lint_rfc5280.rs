@@ -41,6 +41,7 @@
 
 use der::Decode as _;
 use pkix_lint::{
+    Lint, LintRunner, SubjectKind,
     rfc5280::{
         Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280ExplicitTextEncodingLint,
         Rfc5280ExtensionCriticalityLint, Rfc5280ExtensionCriticalityPreferenceLint,
@@ -50,11 +51,10 @@ use pkix_lint::{
         Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
         Rfc5280SkiRequiredLint, Rfc9608NoRevAvailEncodingLint, Rfc9608NoRevAvailExclusiveLint,
     },
-    Lint, LintRunner, SubjectKind,
 };
 use x509_cert::Certificate;
 
-use super::{result_to_severity, LintOracle, LintOracleResult, NormalizedFinding, OracleSource};
+use super::{LintOracle, LintOracleResult, NormalizedFinding, OracleSource, result_to_severity};
 
 /// Oracle over `pkix-lint`'s RFC 5280 profile lints.
 #[derive(Debug)]

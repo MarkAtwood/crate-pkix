@@ -13,9 +13,9 @@
 
 use crate::ocsp::request_build_failed;
 use crate::{
-    build_ocsp_request, build_ocsp_request_for_anchor, extract_aia_http_urls, AsyncHttpOcspFetcher,
-    AsyncRevocationChecker, AsyncRevocationFetcher, FetchRequest, OcspRequestBytes,
-    OCSP_REQUEST_CT,
+    AsyncHttpOcspFetcher, AsyncRevocationChecker, AsyncRevocationFetcher, FetchRequest,
+    OCSP_REQUEST_CT, OcspRequestBytes, build_ocsp_request, build_ocsp_request_for_anchor,
+    extract_aia_http_urls,
 };
 use async_trait::async_trait;
 use pkix_path::{SignatureVerifier, TrustAnchor};

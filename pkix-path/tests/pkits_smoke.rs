@@ -9,7 +9,7 @@
 #[path = "pkits_helper.rs"]
 mod pkits_helper;
 
-use pkits_helper::{pkits_validate, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_validate};
 
 /// PKITS §4.1.1 — Valid Certificate Path Test 1.
 ///

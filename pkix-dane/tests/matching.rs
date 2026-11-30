@@ -11,12 +11,12 @@
 mod support;
 
 use pkix_dane::{
-    matches, matching_records, verify_dane_ee, verify_pkix_ee, DaneError, DnssecStatus,
-    NoTlsaResolver, TlsaMatchingType, TlsaName, TlsaProtocol, TlsaResolver, TlsaResponse,
-    TlsaSelector, TlsaUsage,
+    DaneError, DnssecStatus, NoTlsaResolver, TlsaMatchingType, TlsaName, TlsaProtocol,
+    TlsaResolver, TlsaResponse, TlsaSelector, TlsaUsage, matches, matching_records, verify_dane_ee,
+    verify_pkix_ee,
 };
 use support::{
-    digest, parse, presented, record, secure, sha256_record, LEAF_DER, LEAF_SPKI_DER, OTHER_DER,
+    LEAF_DER, LEAF_SPKI_DER, OTHER_DER, digest, parse, presented, record, secure, sha256_record,
 };
 
 // -------------------------------------------------------------------------
@@ -425,9 +425,11 @@ fn no_tlsa_resolver_reports_disabled_rather_than_failure() {
 
     let batch = NoTlsaResolver.batch_resolve(&[name.clone(), name]);
     assert_eq!(batch.len(), 2);
-    assert!(batch
-        .iter()
-        .all(|r| r == &Err(DaneError::ResolutionDisabled)));
+    assert!(
+        batch
+            .iter()
+            .all(|r| r == &Err(DaneError::ResolutionDisabled))
+    );
 }
 
 /// A response whose every record is unusable has no usable record.

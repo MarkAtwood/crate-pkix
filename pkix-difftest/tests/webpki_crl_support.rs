@@ -32,8 +32,8 @@
 
 use std::collections::BTreeMap;
 
-use pkix_difftest::corpus::pkits::PkitsCorpus;
 use pkix_difftest::corpus::Corpus;
+use pkix_difftest::corpus::pkits::PkitsCorpus;
 use webpki::OwnedCertRevocationList;
 
 #[test]

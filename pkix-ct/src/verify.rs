@@ -55,11 +55,11 @@
 //! Unsupported combinations return [`Error::UnsupportedSignatureAlgorithm`].
 
 use alloc::vec::Vec;
-use der::asn1::ObjectIdentifier;
 use der::Decode as _;
+use der::asn1::ObjectIdentifier;
 use sha2::{Digest, Sha256};
-use x509_cert::spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 use x509_cert::Certificate;
+use x509_cert::spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 
 use pkix_path::SignatureVerifier;
 
@@ -1321,10 +1321,10 @@ fn log_window_contains(log: &CtLog, timestamp_ms: u64) -> bool {
         // inside its window.
         UsableFrom::Never => return false,
     }
-    if let Some(hi) = log.retired_at_ms {
-        if timestamp_ms >= hi {
-            return false;
-        }
+    if let Some(hi) = log.retired_at_ms
+        && timestamp_ms >= hi
+    {
+        return false;
     }
     true
 }

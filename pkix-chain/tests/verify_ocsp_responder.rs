@@ -18,15 +18,15 @@
 //! caller's checker for the responder leaf only.
 
 use pkix_chain::{
-    verify_ocsp_responder, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, OcspDelegationKind,
-    RevocationChecker, TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, OcspDelegationKind, RevocationChecker,
+    TrustAnchor, verify_ocsp_responder,
 };
 use pkix_profiles::BasicOcspResponderProfile;
 use pkix_revocation::Error as RevocationError;
 use x509_cert::Certificate;
 
 mod common;
-use common::{load_fixture, NOW};
+use common::{NOW, load_fixture};
 
 /// A `RevocationChecker` that reports every cert as revoked. Used to
 /// drive the nocheck-bypass tests: with this checker, `chain[0]` must

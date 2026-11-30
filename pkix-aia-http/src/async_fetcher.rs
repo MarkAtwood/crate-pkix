@@ -345,10 +345,10 @@ mod reqwest_backend {
         // generic transport failure — the two call for different responses.
         let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&e);
         while let Some(err) = source {
-            if let Some(io) = err.downcast_ref::<std::io::Error>() {
-                if io.kind() == std::io::ErrorKind::PermissionDenied {
-                    return AiaError::DestinationNotAllowed(io.to_string());
-                }
+            if let Some(io) = err.downcast_ref::<std::io::Error>()
+                && io.kind() == std::io::ErrorKind::PermissionDenied
+            {
+                return AiaError::DestinationNotAllowed(io.to_string());
             }
             source = err.source();
         }
@@ -411,9 +411,11 @@ mod tests {
         ];
         let results = NoAsyncAiaFetcher.batch_fetch(&uris).await;
         assert_eq!(results.len(), uris.len());
-        assert!(results
-            .iter()
-            .all(|r| r == &Err(AiaError::FetchingDisabled)));
+        assert!(
+            results
+                .iter()
+                .all(|r| r == &Err(AiaError::FetchingDisabled))
+        );
     }
 
     #[tokio::test]

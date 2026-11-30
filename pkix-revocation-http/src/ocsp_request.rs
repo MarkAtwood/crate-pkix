@@ -4,16 +4,16 @@
 //! specifies the HTTP transport (`POST` with `Content-Type:
 //! application/ocsp-request`). [`build_ocsp_request`] produces both.
 
+use der::Encode;
 use der::asn1::{Null, OctetString};
 use der::oid::AssociatedOid;
-use der::Encode;
 use pkix_path::TrustAnchor;
 use sha1::Digest;
+use x509_cert::Certificate;
 use x509_cert::name::Name;
 use x509_cert::serial_number::SerialNumber;
 use x509_cert::spki::AlgorithmIdentifierOwned;
-use x509_cert::Certificate;
-use x509_ocsp::{builder::OcspRequestBuilder, CertId, Request};
+use x509_ocsp::{CertId, Request, builder::OcspRequestBuilder};
 
 /// Hash algorithm used in the `CertID.hashAlgorithm` field of an OCSP
 /// request (RFC 6960 §4.1.1).

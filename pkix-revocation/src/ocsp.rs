@@ -4,7 +4,7 @@
 
 use crate::{Error, RevocationChecker};
 use der::{Decode as _, Encode as _};
-use pkix_path::{names_match, CertificateWithDer, SignatureVerifier, TrustAnchor};
+use pkix_path::{CertificateWithDer, SignatureVerifier, TrustAnchor, names_match};
 use spki::der::referenced::OwnedToRef as _;
 use x509_cert::Certificate;
 use x509_ocsp::{BasicOcspResponse, CertStatus, OcspResponse, OcspResponseStatus, ResponderId};

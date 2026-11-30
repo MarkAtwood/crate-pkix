@@ -15,11 +15,11 @@
 //! Oracle: `pkix_lint::LintProfile::lints` on each profile, and the
 //! baseline function itself.
 
-use pkix_lint::{check_shape, LintProfile, SubjectKind};
+use pkix_lint::{LintProfile, SubjectKind, check_shape};
 use pkix_profiles::{
-    rfc5280_baseline_lints, BasicCodeSigningProfile, BasicOcspResponderProfile, BasicSmimeProfile,
-    BasicSmtpMtaProfile, BasicTimeStampingProfile, BasicTlsClientProfile, BasicTlsProfile,
-    Rfc5280Profile,
+    BasicCodeSigningProfile, BasicOcspResponderProfile, BasicSmimeProfile, BasicSmtpMtaProfile,
+    BasicTimeStampingProfile, BasicTlsClientProfile, BasicTlsProfile, Rfc5280Profile,
+    rfc5280_baseline_lints,
 };
 
 fn ids(p: &dyn LintProfile) -> Vec<String> {

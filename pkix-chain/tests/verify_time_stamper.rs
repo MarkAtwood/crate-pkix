@@ -10,13 +10,13 @@
 //! `verify_time_stamper` enforces this post-validation.
 
 use pkix_chain::{
-    verify_time_stamper, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, ProfileViolationKind,
-    TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, ProfileViolationKind, TrustAnchor,
+    verify_time_stamper,
 };
 use pkix_profiles::BasicTimeStampingProfile;
 
 mod common;
-use common::{load_fixture, BEFORE, NOW};
+use common::{BEFORE, NOW, load_fixture};
 
 // ---------------------------------------------------------------------------
 // Positive path

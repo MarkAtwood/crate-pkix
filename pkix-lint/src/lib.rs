@@ -2300,11 +2300,7 @@ pub fn check_shape(
     let failed = findings
         .iter()
         .any(|f| matches!(f.result, LintResult::Error(_) | LintResult::Fatal(_)));
-    if failed {
-        Err(findings)
-    } else {
-        Ok(findings)
-    }
+    if failed { Err(findings) } else { Ok(findings) }
 }
 
 // ---------------------------------------------------------------------------
@@ -3837,9 +3833,11 @@ mod tests {
         let findings = check_shape(&cert, SubjectKind::Leaf, 0, &profile)
             .expect_err("an Error finding fails the shape check");
         assert_eq!(findings.len(), 2);
-        assert!(findings
-            .iter()
-            .any(|f| matches!(f.result, LintResult::Pass)));
+        assert!(
+            findings
+                .iter()
+                .any(|f| matches!(f.result, LintResult::Pass))
+        );
     }
 
     #[test]

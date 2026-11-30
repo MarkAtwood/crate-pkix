@@ -28,7 +28,7 @@
 //! and its size is asserted independently before the loader runs.
 
 use pkix_truststore::{
-    from_der_file_with_cap, from_pem_file, from_pem_file_with_cap, Error, DEFAULT_FILE_SIZE_CAP,
+    DEFAULT_FILE_SIZE_CAP, Error, from_der_file_with_cap, from_pem_file, from_pem_file_with_cap,
 };
 use std::io::{ErrorKind, Write as _};
 

@@ -33,7 +33,7 @@
 #[path = "pkits_helper.rs"]
 mod pkits_helper;
 
-use pkits_helper::{pkits_validate, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_validate};
 
 // ---------------------------------------------------------------------------
 // §4.5 Verifying Paths with Self-Issued Certificates — PASS subset

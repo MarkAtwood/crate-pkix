@@ -19,8 +19,8 @@ use std::sync::Mutex;
 use pkix_aia::{AiaError, AiaFetcher};
 use pkix_chain::{DefaultVerifier, NoRevocation, Verifier};
 use pkix_path::{TrustAnchor, ValidationPolicy};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW_UNIX: u64 = 1_900_000_000;
 const DIR: &str = "tests/fixtures/aia-orphan-shapes";
@@ -237,8 +237,8 @@ fn a_certificate_correctness_failure_costs_no_fetch() {
 /// extension, which is why this conjunct had no test.
 #[test]
 fn the_orphan_walk_skips_an_anchor_issued_certificate() {
-    use pkix_chain::sans_io::{BuildStep, ChainBuildState, ChainBuilder};
     use pkix_chain::AiaConfig;
+    use pkix_chain::sans_io::{BuildStep, ChainBuildState, ChainBuilder};
 
     let anchors = [TrustAnchor::from_cert(load("anchored-root.der"))
         .expect("fixture CA is a usable trust anchor")];

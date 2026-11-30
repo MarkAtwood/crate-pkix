@@ -287,8 +287,8 @@ mod sth {
     use std::fs;
 
     use pkix_ct::{
-        merkle_leaf_hash, CtLog, CtLogList, Error, MerkleAuditPath, SctVerifier, SignedTreeHead,
-        UsableFrom,
+        CtLog, CtLogList, Error, MerkleAuditPath, SctVerifier, SignedTreeHead, UsableFrom,
+        merkle_leaf_hash,
     };
     use pkix_path::DefaultVerifier;
 

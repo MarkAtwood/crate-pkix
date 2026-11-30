@@ -26,10 +26,10 @@ use alloc::{collections::BTreeMap, collections::BTreeSet, vec::Vec};
 use std::{collections::BTreeMap, collections::BTreeSet, vec::Vec};
 
 use der::asn1::ObjectIdentifier;
-use x509_cert::ext::pkix::certpolicy::{CertificatePolicies, PolicyQualifierInfo};
 use x509_cert::ext::pkix::PolicyMappings;
+use x509_cert::ext::pkix::certpolicy::{CertificatePolicies, PolicyQualifierInfo};
 
-use crate::{PolicyTreeNode, OID_ANY_POLICY};
+use crate::{OID_ANY_POLICY, PolicyTreeNode};
 
 /// One node of the policy graph (RFC 9618 §4, `valid_policy_graph`).
 ///

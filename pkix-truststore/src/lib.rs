@@ -219,17 +219,17 @@ fn read_file_capped(path: &Path, cap: u64) -> Result<Vec<u8>> {
     // Fast-path rejection on metadata. `metadata().len()` is 0 for
     // unsized streams (FIFOs, /dev/zero) so do not treat 0 as a
     // pre-passing signal — fall through to the take-bounded read.
-    if let Ok(meta) = file.metadata() {
-        if meta.len() > cap {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                format!(
-                    "trust-anchor file is {} bytes; exceeds {cap}-byte cap",
-                    meta.len(),
-                ),
-            )
-            .into());
-        }
+    if let Ok(meta) = file.metadata()
+        && meta.len() > cap
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!(
+                "trust-anchor file is {} bytes; exceeds {cap}-byte cap",
+                meta.len(),
+            ),
+        )
+        .into());
     }
     let mut bytes = Vec::new();
     let mut limited = file.take(cap.saturating_add(1));

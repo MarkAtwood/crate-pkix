@@ -43,8 +43,8 @@ use std::sync::Mutex;
 use pkix_aia::{AiaError, AiaFetcher};
 use pkix_chain::{DefaultVerifier, NoRevocation, Verifier};
 use pkix_path::{TrustAnchor, ValidationPolicy};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const DIR: &str = "fixtures/aia-expired-root-repair";
 

@@ -7,12 +7,12 @@ mod support {
     pub mod raw_cert;
 }
 
-use der::asn1::{BitString, ObjectIdentifier, OctetString};
 use der::Decode as _;
+use der::asn1::{BitString, ObjectIdentifier, OctetString};
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
 use pkix_path_builder::{
-    build_path, build_path_candidates, build_path_candidates_with_config, CertPool,
-    PathBuilderConfig,
+    CertPool, PathBuilderConfig, build_path, build_path_candidates,
+    build_path_candidates_with_config,
 };
 use x509_cert::Certificate;
 

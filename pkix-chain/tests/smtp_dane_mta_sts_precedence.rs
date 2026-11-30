@@ -13,8 +13,8 @@
 #![cfg(feature = "mta-sts")]
 
 use pkix_chain::{
-    combine_smtp_transport_security, SmtpDaneFailure, SmtpDaneVerdict, SmtpTransportDenial,
-    SmtpTransportSecurity,
+    SmtpDaneFailure, SmtpDaneVerdict, SmtpTransportDenial, SmtpTransportSecurity,
+    combine_smtp_transport_security,
 };
 use pkix_dane::{TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage};
 use pkix_mta_sts::PolicyOutcome;

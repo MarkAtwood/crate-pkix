@@ -48,7 +48,7 @@ use pkix_path::{SignatureVerifier, TrustAnchor, ValidationPolicy};
 use pkix_path_builder::CertPool;
 use x509_cert::Certificate;
 
-use crate::{aia_extract, aia_response, orphans_on_paths, AiaConfig, Error};
+use crate::{AiaConfig, Error, aia_extract, aia_response, orphans_on_paths};
 use pkix_path::ValidatedPath;
 
 /// What the path builder could make of the certificate pool as it stands.
@@ -231,10 +231,10 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
             // `NoPathFound`, which would leave a caller whose fetcher
             // handles the scheme with no indication that a URI existed at
             // all, let alone that this crate dropped it.
-            if state.last_aia_error.is_none() {
-                if let Some(uri) = excluded_uri {
-                    return BuildStep::Failed(Error::Aia(AiaError::UriUnsupported(uri)));
-                }
+            if state.last_aia_error.is_none()
+                && let Some(uri) = excluded_uri
+            {
+                return BuildStep::Failed(Error::Aia(AiaError::UriUnsupported(uri)));
             }
             return BuildStep::Failed(state.last_aia_error.clone().map_or(
                 Error::PathBuild(pkix_path_builder::Error::NoPathFound),

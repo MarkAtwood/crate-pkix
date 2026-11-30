@@ -338,7 +338,7 @@ fn convert_server_name(
         _ => {
             return Err(RustlsError::InvalidCertificate(CertificateError::Other(
                 rustls::OtherError(Arc::new(UnsupportedServerName)),
-            )))
+            )));
         }
     };
 

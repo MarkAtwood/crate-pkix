@@ -19,7 +19,7 @@ use std::path::PathBuf;
 
 use der::Decode as _;
 use pkix_path::{DefaultVerifier, SignatureVerifier, TrustAnchor, ValidationPolicy};
-use pkix_path_builder::{build_first_valid_path, CertPool};
+use pkix_path_builder::{CertPool, build_first_valid_path};
 use x509_cert::Certificate;
 
 const NOW_UNIX: u64 = 1_900_000_000;

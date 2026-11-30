@@ -18,7 +18,7 @@ use der::Decode as _;
 use x509_cert::Certificate;
 
 use pkix_dane::record::TlsaUsage;
-use pkix_dane::smtp::{verify_smtp_name, SmtpIdentities, SmtpNameCheck, SmtpNameError};
+use pkix_dane::smtp::{SmtpIdentities, SmtpNameCheck, SmtpNameError, verify_smtp_name};
 
 const CHAINED: &str = "dane-test-chained.example.com";
 const LEAF: &str = "dane-test-leaf.example.com";

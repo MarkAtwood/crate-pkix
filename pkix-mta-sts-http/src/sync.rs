@@ -4,10 +4,10 @@ use std::io::Read as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pkix_mta_sts::{policy_url, StsPolicy};
+use pkix_mta_sts::{StsPolicy, policy_url};
 use pkix_net_guard::{GuardedResolver, RefusedDestination};
 
-use crate::{check_media_type, check_status, FetchError, FetcherConfig};
+use crate::{FetchError, FetcherConfig, check_media_type, check_status};
 
 /// Fetches MTA-STS policies over HTTPS, enforcing RFC 8461 §3.3.
 ///
@@ -126,10 +126,10 @@ fn map_ureq_error(e: ureq::Error, policy_domain: &str) -> FetchError {
         }
         // ureq reports a handshake failure here, with the concrete
         // rustls::Error as the payload, so this is an exact determination.
-        if let Some(inner) = io.get_ref() {
-            if let Some(cert) = crate::certificate_failure(inner) {
-                return FetchError::TlsValidation(cert);
-            }
+        if let Some(inner) = io.get_ref()
+            && let Some(cert) = crate::certificate_failure(inner)
+        {
+            return FetchError::TlsValidation(cert);
         }
     }
     if let Some(cert) = crate::certificate_failure(&e) {

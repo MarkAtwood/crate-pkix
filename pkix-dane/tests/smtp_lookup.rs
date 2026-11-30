@@ -8,11 +8,11 @@
 
 #![cfg(feature = "smtp")]
 
+use pkix_dane::DnssecStatus;
 use pkix_dane::record::{TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage};
 use pkix_dane::smtp_lookup::{
-    resolve_with, DelayReason, MxAnswer, MxRecord, MxResolution, MxStep, RrsetTrust, SmtpDaneConfig,
+    DelayReason, MxAnswer, MxRecord, MxResolution, MxStep, RrsetTrust, SmtpDaneConfig, resolve_with,
 };
-use pkix_dane::DnssecStatus;
 
 /// A usable DANE-EE(3) / SPKI / SHA-256 record.
 fn tlsa() -> TlsaRecord {

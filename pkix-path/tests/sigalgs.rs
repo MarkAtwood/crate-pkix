@@ -22,9 +22,9 @@ mod support {
 
 use der::Decode as _;
 use pkix_path::{
-    validate_path, DefaultVerifier, EcdsaP256Verifier, EcdsaP384Verifier, EcdsaP521Verifier,
-    Ed25519Verifier, Error, RsaPkcs1v15Sha256Verifier, RsaPssVerifier, SignatureVerifier,
-    TrustAnchor, ValidationPolicy, VerificationErrorKind,
+    DefaultVerifier, EcdsaP256Verifier, EcdsaP384Verifier, EcdsaP521Verifier, Ed25519Verifier,
+    Error, RsaPkcs1v15Sha256Verifier, RsaPssVerifier, SignatureVerifier, TrustAnchor,
+    ValidationPolicy, VerificationErrorKind, validate_path,
 };
 use x509_cert::Certificate;
 

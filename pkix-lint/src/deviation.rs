@@ -1044,10 +1044,10 @@ impl DeviationStore {
         // could never match cert-side 'Müller'. (PKIX-hy2e.8)
         if deviation.scope.kind == SCOPE_KIND_ISSUER_DN_CONTAINS {
             for (name, value) in &mut deviation.scope.props {
-                if name == PROP_ISSUER_DN_SUBSTRING {
-                    if let ScopePropValue::Text(s) = value {
-                        *s = s.to_lowercase();
-                    }
+                if name == PROP_ISSUER_DN_SUBSTRING
+                    && let ScopePropValue::Text(s) = value
+                {
+                    *s = s.to_lowercase();
                 }
             }
         }
@@ -1111,7 +1111,7 @@ impl DeviationStore {
     /// unknown id, which is the common case in a run: most lints have
     /// no deviation, and that lookup should not cost a walk of the
     /// store.
-    fn candidates(&self, lint_id: &str) -> impl Iterator<Item = &Deviation> {
+    fn candidates(&self, lint_id: &str) -> impl Iterator<Item = &Deviation> + use<'_> {
         let wanted = crate::ids::canonical_lint_id(lint_id);
         self.by_target
             .get(wanted)
@@ -2658,9 +2658,11 @@ mod tests {
         let cert = load_cert();
         let mut store = DeviationStore::new();
         store.add(make_deviation("only", "test.lint")).expect("add");
-        assert!(store
-            .find_deviation("some.other.lint", &cert, 1_000_000)
-            .is_none());
+        assert!(
+            store
+                .find_deviation("some.other.lint", &cert, 1_000_000)
+                .is_none()
+        );
     }
 
     /// Canonicalisation must survive the index, in both directions: the

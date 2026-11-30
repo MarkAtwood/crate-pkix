@@ -22,12 +22,12 @@
 #![cfg(feature = "dane")]
 
 use pkix_chain::{
-    verify_smtp_server_dane, CertificateWithDer, DefaultVerifier, NoAiaFetcher, NoRevocation,
-    SmtpDaneFailure, SmtpDaneVerdict,
+    CertificateWithDer, DefaultVerifier, NoAiaFetcher, NoRevocation, SmtpDaneFailure,
+    SmtpDaneVerdict, verify_smtp_server_dane,
 };
+use pkix_dane::DnssecStatus;
 use pkix_dane::record::{TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage};
 use pkix_dane::smtp_lookup::{DeliveryTarget, MxAnswer, MxResolution, MxStep, SmtpDaneConfig};
-use pkix_dane::DnssecStatus;
 use pkix_profiles::BasicSmtpMtaProfile;
 
 const PKITS_NOW: u64 = 1_577_836_800;

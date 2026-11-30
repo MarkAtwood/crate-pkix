@@ -18,11 +18,11 @@
 //!
 //! Run with `cargo bench -p pkix-bench`.
 
-use criterion::{criterion_group, criterion_main, Criterion};
-use pkix_bench::{nocrypto, pkix, wp, CHAINS};
+use criterion::{Criterion, criterion_group, criterion_main};
+use pkix_bench::{CHAINS, nocrypto, pkix, wp};
 use pkix_path::DefaultVerifier;
 use std::hint::black_box;
-use webpki::{anchor_from_trusted_cert, EndEntityCert, KeyUsage, ALL_VERIFICATION_ALGS};
+use webpki::{ALL_VERIFICATION_ALGS, EndEntityCert, KeyUsage, anchor_from_trusted_cert};
 
 fn end_to_end(c: &mut Criterion) {
     let mut g = c.benchmark_group("end-to-end");

@@ -27,8 +27,8 @@ use std::path::PathBuf;
 use der::Decode as _;
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
 use pkix_path_builder::{
-    build_first_valid_path, build_first_valid_path_with_config, build_path, build_path_candidates,
-    CertPool, Error, PathBuilderConfig,
+    CertPool, Error, PathBuilderConfig, build_first_valid_path, build_first_valid_path_with_config,
+    build_path, build_path_candidates,
 };
 use x509_cert::Certificate;
 

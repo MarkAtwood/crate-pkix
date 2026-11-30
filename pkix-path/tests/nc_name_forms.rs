@@ -14,9 +14,9 @@
 //!
 //! Fixture rationale: `tests/fixtures/nc-name-forms/gen.py`.
 
-use pkix_path::{validate_path, DefaultVerifier, Error, TrustAnchor, ValidationPolicy};
-use x509_cert::der::Decode as _;
+use pkix_path::{DefaultVerifier, Error, TrustAnchor, ValidationPolicy, validate_path};
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_600_000_000; // 2020-09-13, inside the fixtures' window
 const DIR: &str = "tests/fixtures/nc-name-forms";

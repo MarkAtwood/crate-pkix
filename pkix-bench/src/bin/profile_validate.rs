@@ -21,7 +21,7 @@
 //!   workspace.
 //! * `both` — the two together, which is what `no-crypto` measures.
 
-use pkix_bench::{nocrypto, pkix, CHAINS};
+use pkix_bench::{CHAINS, nocrypto, pkix};
 use std::hint::black_box;
 
 fn main() {

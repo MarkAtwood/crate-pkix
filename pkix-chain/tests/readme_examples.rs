@@ -27,9 +27,9 @@
 #![allow(dead_code, unused_variables)]
 
 use pkix_chain::{
-    verify_chain, verify_chain_default, verify_code_signer, verify_smime_signer,
-    verify_time_stamper, verify_tls_client_dns, verify_tls_server, DefaultVerifier, MailboxName,
-    NoAiaFetcher, NoRevocation, ServerName, TrustAnchor, ValidationPolicy,
+    DefaultVerifier, MailboxName, NoAiaFetcher, NoRevocation, ServerName, TrustAnchor,
+    ValidationPolicy, verify_chain, verify_chain_default, verify_code_signer, verify_smime_signer,
+    verify_time_stamper, verify_tls_client_dns, verify_tls_server,
 };
 // The CRL and OCSP examples name checkers that live behind those
 // features. Gated so this guard compiles in a default build too — it did

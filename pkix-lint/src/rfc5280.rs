@@ -74,13 +74,13 @@
 
 use std::borrow::Cow;
 
-use der::{asn1::ObjectIdentifier, Decode as _};
+use der::{Decode as _, asn1::ObjectIdentifier};
 use x509_cert::Certificate;
 
 use crate::{
+    Lint, LintParameter, LintResult, ParameterError, Scope, Severity, SubjectKind,
     cert::{asserts_ca, find_extension, is_self_issued, is_unsigned_certificate},
-    truncate_for_detail, Lint, LintParameter, LintResult, ParameterError, Scope, Severity,
-    SubjectKind,
+    truncate_for_detail,
 };
 
 // ---------------------------------------------------------------------------
@@ -2576,10 +2576,10 @@ impl Lint for Rfc5280ExtensionCriticalityPreferenceLint {
             else {
                 continue;
             };
-            if let Some(applies) = pref.applies {
-                if !applies(cert, ext) {
-                    continue;
-                }
+            if let Some(applies) = pref.applies
+                && !applies(cert, ext)
+            {
+                continue;
             }
             if ext.critical == pref.prefer_critical {
                 continue;
@@ -4176,7 +4176,7 @@ mod tests {
         authority_cert_issuer: bool,
         authority_cert_serial_number: bool,
     ) -> Vec<u8> {
-        use x509_cert::ext::pkix::{name::GeneralName, AuthorityKeyIdentifier};
+        use x509_cert::ext::pkix::{AuthorityKeyIdentifier, name::GeneralName};
         AuthorityKeyIdentifier {
             key_identifier: key_identifier
                 .map(|k| der::asn1::OctetString::new(k).expect("wrap keyIdentifier")),
@@ -4200,7 +4200,7 @@ mod tests {
         permitted: Option<&[x509_cert::ext::pkix::name::GeneralName]>,
         excluded: Option<&[x509_cert::ext::pkix::name::GeneralName]>,
     ) -> Vec<u8> {
-        use x509_cert::ext::pkix::{constraints::name::GeneralSubtree, NameConstraints};
+        use x509_cert::ext::pkix::{NameConstraints, constraints::name::GeneralSubtree};
         let wrap = |names: Option<&[x509_cert::ext::pkix::name::GeneralName]>| {
             names.map(|ns| {
                 ns.iter()
@@ -6320,7 +6320,7 @@ mod tests {
     #[test]
     fn aia_non_empty_accepts_one_access_description() {
         use x509_cert::ext::pkix::{
-            name::GeneralName, AccessDescription, AuthorityInfoAccessSyntax,
+            AccessDescription, AuthorityInfoAccessSyntax, name::GeneralName,
         };
         let value = AuthorityInfoAccessSyntax(vec![AccessDescription {
             // id-ad-ocsp, RFC 5280 §4.2.2.1.

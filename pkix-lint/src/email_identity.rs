@@ -123,11 +123,11 @@
 //! unsourced and the two over-claimed severities were corrected.
 
 use der::{
-    asn1::{ObjectIdentifier, Utf8StringRef},
     Decode as _,
+    asn1::{ObjectIdentifier, Utf8StringRef},
 };
-use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::Certificate;
+use x509_cert::ext::pkix::name::GeneralName;
 
 use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
 
@@ -316,7 +316,7 @@ fn smtp_utf8_mailboxes(cert: &Certificate) -> Result<Vec<String>, LintResult> {
                         "SubjectAltName id-on-SmtpUTF8Mailbox otherName value is not a \
                          valid UTF8String; RFC 9598 §3 defines SmtpUTF8Mailbox ::= \
                          UTF8String (SIZE (1..MAX))",
-                    ))
+                    ));
                 }
             }
         }

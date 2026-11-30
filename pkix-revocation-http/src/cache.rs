@@ -685,10 +685,10 @@ impl RevocationCache for InMemoryCache {
     #[cfg(feature = "crl")]
     fn put_crl_unless_rollback(&self, key: CrlCacheKey, entry: CachedCrl) -> bool {
         let mut guard = self.crl.write().unwrap_or_else(PoisonError::into_inner);
-        if let Some(existing) = guard.get(&key) {
-            if is_rollback(Some(existing.as_ref()), &entry) {
-                return false;
-            }
+        if let Some(existing) = guard.get(&key)
+            && is_rollback(Some(existing.as_ref()), &entry)
+        {
+            return false;
         }
         guard.insert(key, Arc::new(entry));
         true
@@ -699,10 +699,10 @@ impl RevocationCache for InMemoryCache {
     #[cfg(feature = "ocsp")]
     fn put_ocsp_unless_staler(&self, key: OcspCacheKey, entry: CachedOcspResponse) -> bool {
         let mut guard = self.ocsp.write().unwrap_or_else(PoisonError::into_inner);
-        if let Some(existing) = guard.get(&key) {
-            if is_staler_ocsp(Some(existing.as_ref()), entry.this_update()) {
-                return false;
-            }
+        if let Some(existing) = guard.get(&key)
+            && is_staler_ocsp(Some(existing.as_ref()), entry.this_update())
+        {
+            return false;
         }
         guard.insert(key, Arc::new(entry));
         true
@@ -2156,7 +2156,7 @@ mod tests {
     #[cfg(feature = "ocsp")]
     #[test]
     fn carried_cert_id_identity_matches_the_encoded_request_body() {
-        use crate::{build_ocsp_request, OcspHashAlg};
+        use crate::{OcspHashAlg, build_ocsp_request};
         const CA: &[u8] = include_bytes!("../tests/fixtures/http-ca.der");
         const LEAF: &[u8] = include_bytes!("../tests/fixtures/http-leaf-good.der");
         let leaf = Certificate::from_der(LEAF).unwrap();
@@ -2193,7 +2193,7 @@ mod tests {
     #[cfg(feature = "ocsp")]
     #[test]
     fn carried_cert_id_identity_matches_the_body_in_the_anchor_flow() {
-        use crate::{build_ocsp_request_for_anchor, OcspHashAlg};
+        use crate::{OcspHashAlg, build_ocsp_request_for_anchor};
         const CA: &[u8] = include_bytes!("../tests/fixtures/http-ca.der");
         const LEAF: &[u8] = include_bytes!("../tests/fixtures/http-leaf-good.der");
         let leaf = Certificate::from_der(LEAF).unwrap();
@@ -2525,7 +2525,7 @@ mod tests {
             // advertises ("http://ocsp.example.com/" per ocsp.rs tests).
             // Rebuild the request to recover the identity the wrapper
             // keyed by — the builder carries it, so no decode is needed.
-            use crate::{build_ocsp_request, OcspHashAlg};
+            use crate::{OcspHashAlg, build_ocsp_request};
             let req = build_ocsp_request(&cert(LEAF_GOOD), &cert(CA), OcspHashAlg::Sha256).unwrap();
             let key = OcspCacheKey {
                 cert_serial: req.cert_serial,
@@ -2540,7 +2540,7 @@ mod tests {
 
         /// The cache key the wrapper will look under for this fixture.
         fn fixture_key() -> OcspCacheKey {
-            use crate::{build_ocsp_request, OcspHashAlg};
+            use crate::{OcspHashAlg, build_ocsp_request};
             let req = build_ocsp_request(&cert(LEAF_GOOD), &cert(CA), OcspHashAlg::Sha256).unwrap();
             OcspCacheKey {
                 cert_serial: req.cert_serial,

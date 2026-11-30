@@ -13,11 +13,11 @@
 
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
 use pkix_path_builder::{
-    build_first_valid_path, build_path_candidates, build_path_candidates_with_config, CertPool,
-    Error, PathBuilderConfig,
+    CertPool, Error, PathBuilderConfig, build_first_valid_path, build_path_candidates,
+    build_path_candidates_with_config,
 };
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 /// 2020-01-26, inside the PKITS validity window.
 const PKITS_NOW: u64 = 1_580_000_000;

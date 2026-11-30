@@ -90,13 +90,13 @@ pub mod discovery;
 pub mod store;
 
 pub use discovery::{
-    plan, policy_host, policy_to_apply, policy_url, txt_name, CachedPolicy, DiscoveryPlan,
-    StsTxtRecord, TxtError,
+    CachedPolicy, DiscoveryPlan, StsTxtRecord, TxtError, plan, policy_host, policy_to_apply,
+    policy_url, txt_name,
 };
 
 pub use store::{
-    in_backoff, newer_policy_published, note_failed_fetch, plan_with_store, record_fetched_policy,
-    DiscoveryConfig, PolicyStore,
+    DiscoveryConfig, PolicyStore, in_backoff, newer_policy_published, note_failed_fetch,
+    plan_with_store, record_fetched_policy,
 };
 
 #[cfg(feature = "std")]

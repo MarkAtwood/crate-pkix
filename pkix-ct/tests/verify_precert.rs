@@ -139,9 +139,10 @@ fn tbs_reconstruction_is_bit_exact() {
     let v = SctVerifier::new(precert_oracle_log_list(), DefaultVerifier);
 
     // Baseline: untampered must verify.
-    assert!(v
-        .verify_sct_for_precert(&sct, &leaf_der, &issuer_der)
-        .is_ok());
+    assert!(
+        v.verify_sct_for_precert(&sct, &leaf_der, &issuer_der)
+            .is_ok()
+    );
 
     // Walk every reasonable mid-TBS offset and confirm tampering each
     // breaks verification. Skip offsets that lie in the SCT-list
@@ -384,7 +385,7 @@ mod embedded {
     //! the loop helper that reports which logs' SCTs in a final
     //! cert's SCT-list extension verify against a [`CtLogList`].
 
-    use super::{precert_oracle_log_list, read_fixture, DefaultVerifier, Error, SctVerifier};
+    use super::{DefaultVerifier, Error, SctVerifier, precert_oracle_log_list, read_fixture};
 
     /// The embedded-SCT entry points take the certificate's own DER,
     /// not a parsed certificate: the `precert_entry` signed input is

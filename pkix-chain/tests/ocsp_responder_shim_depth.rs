@@ -28,13 +28,13 @@
 //! `fixtures/ocsp-depth2/gen.py`.
 
 use pkix_chain::{
-    verify_ocsp_responder, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, RevocationChecker,
-    TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, RevocationChecker, TrustAnchor,
+    verify_ocsp_responder,
 };
 use pkix_profiles::BasicOcspResponderProfile;
 use pkix_revocation::Error as RevocationError;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 mod common;
 use common::NOW;

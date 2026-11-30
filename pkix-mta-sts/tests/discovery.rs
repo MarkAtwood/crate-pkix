@@ -1,10 +1,10 @@
 //! RFC 8461 §3.1 TXT records and the §3.3 / §5.1 cache rules.
 
-use pkix_mta_sts::discovery::{
-    plan, policy_host, policy_to_apply, policy_url, txt_name, CachedPolicy, DiscoveryPlan,
-    StsTxtRecord, TxtError, MAX_POLICY_ID_LEN, SUGGESTED_REFRESH_INTERVAL_SECS,
-};
 use pkix_mta_sts::StsPolicy;
+use pkix_mta_sts::discovery::{
+    CachedPolicy, DiscoveryPlan, MAX_POLICY_ID_LEN, SUGGESTED_REFRESH_INTERVAL_SECS, StsTxtRecord,
+    TxtError, plan, policy_host, policy_to_apply, policy_url, txt_name,
+};
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 1_700_000_000;

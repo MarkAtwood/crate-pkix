@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use hickory_proto::dnssec::{Algorithm, Proof, PublicKeyBuf, TrustAnchors};
 use hickory_proto::rr::{RData, Record, RecordType};
 use hickory_resolver::config::{NameServerConfig, ResolverConfig};
-use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use hickory_resolver::net::NetError;
+use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use hickory_resolver::net::{DnsError, NoRecords};
 use hickory_resolver::{Resolver, TokioResolver};
 use pkix_dane::{
@@ -15,7 +15,7 @@ use pkix_dane::{
     TlsaUsage,
 };
 
-use crate::{upstream_from_environment, AsyncTlsaResolver, ResolverError, UpstreamConfig};
+use crate::{AsyncTlsaResolver, ResolverError, UpstreamConfig, upstream_from_environment};
 
 /// A DNSSEC-validating TLSA resolver built on hickory.
 ///
@@ -267,11 +267,7 @@ pub(crate) const fn weaker(a: DnssecStatus, b: DnssecStatus) -> DnssecStatus {
             DnssecStatus::Secure => 3,
         }
     }
-    if rank(a) <= rank(b) {
-        a
-    } else {
-        b
-    }
+    if rank(a) <= rank(b) { a } else { b }
 }
 
 /// Converts hickory's TLSA rdata into this workspace's record type.

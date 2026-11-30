@@ -32,13 +32,13 @@
 use std::path::PathBuf;
 
 use pkix_chain::{
-    verify_time_stamper, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor, verify_time_stamper,
 };
 use pkix_difftest::oracles;
 use pkix_difftest::{Chain, InitialPolicyInputs, Verdict};
 use pkix_profiles::BasicTimeStampingProfile;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_780_272_000;
 const BEFORE: u64 = 0;

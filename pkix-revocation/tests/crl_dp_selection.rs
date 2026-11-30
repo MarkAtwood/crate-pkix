@@ -17,7 +17,7 @@
 //! `unrelated_crl_*` below are the tests that fail for such a caller.
 
 use der::Decode as _;
-use pkix_revocation::{crl_applies_to, Error};
+use pkix_revocation::{Error, crl_applies_to};
 use x509_cert::Certificate;
 
 fn file(dir: &str, name: &str, ext: &str) -> Vec<u8> {

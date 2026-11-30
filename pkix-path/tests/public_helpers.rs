@@ -11,10 +11,10 @@
 //! The fixtures are this crate's existing self-signed and chain
 //! certificates; neither helper needs a shape they do not already have.
 
-use pkix_path::{cert_is_ca, tbs_certificate_der, DefaultVerifier, SignatureVerifier};
+use pkix_path::{DefaultVerifier, SignatureVerifier, cert_is_ca, tbs_certificate_der};
 use spki::der::referenced::OwnedToRef as _;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 fn load(name: &str) -> Certificate {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

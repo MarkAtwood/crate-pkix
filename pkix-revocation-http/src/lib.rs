@@ -309,7 +309,7 @@ pub use cache::CachedHttpOcspFetcher;
 pub use cache::{
     CachedCrl, CachedOcspResponse, CrlCacheKey, InMemoryCache, OcspCacheKey, RevocationCache,
 };
-pub use extract::{extract_aia_http_urls, extract_cdp_http_urls, AiaUrls};
+pub use extract::{AiaUrls, extract_aia_http_urls, extract_cdp_http_urls};
 #[cfg(any(feature = "crl", feature = "ocsp"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "crl", feature = "ocsp"))))]
 pub use time::{SystemClock, TimeSource};
@@ -390,7 +390,7 @@ pub(crate) const OCSP_REQUEST_CT: &str = "application/ocsp-request";
 #[cfg(feature = "ocsp")]
 #[cfg_attr(docsrs, doc(cfg(feature = "ocsp")))]
 pub use ocsp_request::{
-    build_ocsp_request, build_ocsp_request_for_anchor, BuildError, OcspHashAlg, OcspRequestBytes,
+    BuildError, OcspHashAlg, OcspRequestBytes, build_ocsp_request, build_ocsp_request_for_anchor,
 };
 
 /// Errors returned by the URL-extraction helpers

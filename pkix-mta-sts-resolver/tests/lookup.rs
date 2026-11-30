@@ -9,7 +9,7 @@
 //! default. Run them with `--ignored` when a network is available.
 
 use pkix_mta_sts::discovery::{DiscoveryPlan, TxtError};
-use pkix_mta_sts::{plan, CachedPolicy, StsPolicy};
+use pkix_mta_sts::{CachedPolicy, StsPolicy, plan};
 use pkix_mta_sts_resolver::{LookupErrorKind, MtaStsResolver, ResolverError};
 
 const NOW: u64 = 1_700_000_000;

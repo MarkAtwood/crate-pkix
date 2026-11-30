@@ -15,7 +15,7 @@
 //! The bad-certificate cases need a server presenting one, so they use
 //! `badssl.com` and are `#[ignore]`d. Run with `cargo test -- --ignored`.
 
-use pkix_mta_sts_http::{certificate_failure, FetchError};
+use pkix_mta_sts_http::{FetchError, certificate_failure};
 
 const BAD_CERT_HOSTS: &[&str] = &["expired", "self-signed", "untrusted-root"];
 

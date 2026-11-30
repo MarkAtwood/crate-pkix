@@ -1,6 +1,6 @@
 //! RFC 8461 §3.2 policy parsing and §4.1 MX matching.
 
-use pkix_mta_sts::{Mode, PolicyError, PolicyOutcome, StsPolicy, MAX_AGE_LIMIT};
+use pkix_mta_sts::{MAX_AGE_LIMIT, Mode, PolicyError, PolicyOutcome, StsPolicy};
 
 /// The example policy from RFC 8461 §3.2, verbatim.
 const RFC_EXAMPLE: &str = "version: STSv1\r\n\

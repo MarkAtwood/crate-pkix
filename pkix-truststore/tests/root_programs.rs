@@ -47,9 +47,9 @@
 //! presence from `x509-cert`, and fingerprints from `sha2` over the PEM
 //! bodies as they sit on disk.
 
-use der::{asn1::ObjectIdentifier, Document};
+use der::{Document, asn1::ObjectIdentifier};
 use pkix_path::{AnchorDefect, Error as PathError};
-use pkix_truststore::{from_pem, LoadedAnchors};
+use pkix_truststore::{LoadedAnchors, from_pem};
 // Behind the `fs` feature (PKIX-raox), with the one test that uses it.
 #[cfg(feature = "fs")]
 use pkix_truststore::from_der_file;

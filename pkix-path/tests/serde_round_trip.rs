@@ -20,7 +20,7 @@
 
 use der::{Decode, Encode};
 use pkix_path::{
-    validate_path, DefaultVerifier, DnAttrRule, Error, TrustAnchor, ValidatedPath, ValidationPolicy,
+    DefaultVerifier, DnAttrRule, Error, TrustAnchor, ValidatedPath, ValidationPolicy, validate_path,
 };
 use x509_cert::Certificate;
 

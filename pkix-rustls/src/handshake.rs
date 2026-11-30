@@ -53,8 +53,8 @@ use der::{Decode as _, Encode as _};
 use rustls::client::danger::HandshakeSignatureValid;
 use rustls::{CertificateError, Error as RustlsError, PeerMisbehaved, SignatureScheme};
 use rustls_pki_types::CertificateDer;
-use x509_cert::spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 use x509_cert::Certificate;
+use x509_cert::spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 
 use pkix_path::SignatureVerifier;
 

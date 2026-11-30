@@ -9,7 +9,7 @@
 mod pkits_helper;
 
 use der::Decode as _;
-use pkits_helper::{pkits_validate, PKITS_NOW};
+use pkits_helper::{PKITS_NOW, pkits_validate};
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
 use x509_cert::Certificate;
 

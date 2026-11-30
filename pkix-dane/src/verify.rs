@@ -15,11 +15,11 @@
 use alloc::vec::Vec;
 
 use pkix_path::TrustAnchor;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 use crate::record::{TlsaMatchingType, TlsaRecord, TlsaSelector};
-use crate::selector::{matches, PresentedCert};
+use crate::selector::{PresentedCert, matches};
 use crate::{DaneError, TlsaResponse, TlsaUsage};
 
 /// Verifies a certificate against the DANE-EE (usage 3) records in `response`.

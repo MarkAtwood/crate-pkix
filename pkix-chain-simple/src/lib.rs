@@ -73,13 +73,13 @@
 
 pub use pkix_path;
 
-use der::asn1::ObjectIdentifier;
 use der::Decode;
+use der::asn1::ObjectIdentifier;
 use pkix_path::{
     DefaultVerifier, Error as PathError, TrustAnchor, ValidatedPath, ValidationPolicy,
 };
-use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};
 use x509_cert::Certificate;
+use x509_cert::ext::pkix::{BasicConstraints, KeyUsage};
 
 // ---------------------------------------------------------------------------
 // Allowed signature algorithm OIDs

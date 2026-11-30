@@ -13,7 +13,7 @@
 use der::Decode as _;
 use pkix_path::DefaultVerifier;
 use pkix_revocation::{
-    check_revocation_with_crls, CrlChecker, Error, OutOfScopeReason, RevocationChecker as _,
+    CrlChecker, Error, OutOfScopeReason, RevocationChecker as _, check_revocation_with_crls,
 };
 use x509_cert::Certificate;
 

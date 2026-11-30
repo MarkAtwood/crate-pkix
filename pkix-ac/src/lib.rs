@@ -57,9 +57,9 @@ use alloc::vec::Vec;
 use der::asn1::ObjectIdentifier;
 use der::referenced::OwnedToRef as _;
 use der::{Decode as _, Encode as _};
+use x509_cert::Certificate;
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::spki::SubjectPublicKeyInfoRef;
-use x509_cert::Certificate;
 
 use pkix_path::SignatureVerifier;
 
@@ -201,7 +201,7 @@ impl AttributeCertificate {
         // dNSName, and checking only the form accepts an empty DN.
         match v2.issuer_name.as_deref() {
             None | Some([]) => {
-                return Err(Error::ProfileViolation(ProfileViolation::IssuerNameMissing))
+                return Err(Error::ProfileViolation(ProfileViolation::IssuerNameMissing));
             }
             Some([GeneralName::DirectoryName(dn)]) => {
                 if dn.is_empty() {
@@ -211,12 +211,12 @@ impl AttributeCertificate {
             Some([_]) => {
                 return Err(Error::ProfileViolation(
                     ProfileViolation::IssuerNameNotDirectoryName,
-                ))
+                ));
             }
             Some(_) => {
                 return Err(Error::ProfileViolation(
                     ProfileViolation::IssuerNameNotSingular,
-                ))
+                ));
             }
         }
         // §4.2.3: neither of these may appear in the v2 form.
@@ -430,7 +430,7 @@ impl AttributeCertificate {
             _ => {
                 return Err(Error::ProfileViolation(
                     ProfileViolation::IssuerUniqueIdMismatch,
-                ))
+                ));
             }
         }
 
@@ -650,10 +650,10 @@ impl AttributeCertificate {
             // the only option when the subject is an empty DN, which
             // RFC 5280 requires a subjectAltName for — could never
             // match anything.
-            if let GeneralName::DirectoryName(dn) = name {
-                if pkix_path::names_match(dn, tbs.subject()) {
-                    return true;
-                }
+            if let GeneralName::DirectoryName(dn) = name
+                && pkix_path::names_match(dn, tbs.subject())
+            {
+                return true;
             }
             return subject_alt_names(holder_cert)
                 .is_some_and(|sans| sans.iter().any(|san| general_names_match(name, san)));
@@ -1049,7 +1049,7 @@ impl AttributeCertificate {
                 // forbidden target is non-conforming whether or not this
                 // verifier happens to be named elsewhere in the list.
                 types::Target::TargetCert(_) => {
-                    return Err(Error::ProfileViolation(ProfileViolation::TargetCertUsed))
+                    return Err(Error::ProfileViolation(ProfileViolation::TargetCertUsed));
                 }
             }
         }

@@ -17,9 +17,9 @@
 
 use std::path::{Path, PathBuf};
 
-use pkix_difftest::corpus::limbo::LimboCorpus;
-use pkix_difftest::corpus::Corpus;
 use pkix_difftest::Verdict;
+use pkix_difftest::corpus::Corpus;
+use pkix_difftest::corpus::limbo::LimboCorpus;
 
 // ---------------------------------------------------------------------------
 // PEM source — pulled out of the shared good-chain.pem fixture so each test

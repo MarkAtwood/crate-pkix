@@ -189,9 +189,11 @@ async fn the_null_resolver_reports_disabled() {
         .batch_resolve(&[name.clone(), name])
         .await;
     assert_eq!(batch.len(), 2);
-    assert!(batch
-        .iter()
-        .all(|r| r == &Err(pkix_dane::DaneError::ResolutionDisabled)));
+    assert!(
+        batch
+            .iter()
+            .all(|r| r == &Err(pkix_dane::DaneError::ResolutionDisabled))
+    );
 }
 
 // -------------------------------------------------------------------------

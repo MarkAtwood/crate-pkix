@@ -105,7 +105,7 @@ use std::path::Path;
 use der::Decode as _;
 use pem_rfc7468 as pem;
 use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy};
-use pkix_path_builder::{build_first_valid_path, CertPool};
+use pkix_path_builder::{CertPool, build_first_valid_path};
 use serde::Deserialize;
 use x509_cert::Certificate;
 
@@ -590,7 +590,7 @@ fn expected_peer_names(tc: &Testcase) -> io::Result<Vec<String>> {
                         "testcase {}: unsupported expected_peer_name kind {other:?}",
                         tc.id
                     ),
-                ))
+                ));
             }
         }
     }

@@ -40,7 +40,7 @@
 //! Fixtures: `tests/fixtures/san-identity/` (see `gen.py`).
 
 use der::Decode as _;
-use pkix_path::{validate_path, DefaultVerifier, Error, TrustAnchor, ValidationPolicy};
+use pkix_path::{DefaultVerifier, Error, TrustAnchor, ValidationPolicy, validate_path};
 use x509_cert::Certificate;
 
 const NOW: u64 = 1_800_000_000; // 2027-01-15

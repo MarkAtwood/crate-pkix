@@ -86,7 +86,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::parse::{lint_ids_from_catalog, ParseError};
+use super::parse::{ParseError, lint_ids_from_catalog};
 
 /// Output of [`resolve_profile`]: the ordered list of Control ids the
 /// composed Profile selects, plus the parameter overrides it carries.
@@ -476,37 +476,37 @@ where
     }
 
     // Walk modify.set-parameters[] on this Profile (outermost layer).
-    if let Some(modify) = prof.get("modify").and_then(|m| m.as_object()) {
-        if let Some(set_params) = modify.get("set-parameters") {
-            let entries = set_params
-                .as_array()
-                .ok_or(ParseError::ProfileSetParametersNotArray)?;
-            for (entry_index, entry) in entries.iter().enumerate() {
-                let entry_obj = entry
-                    .as_object()
-                    .ok_or(ParseError::ProfileSetParameterNotObject { entry_index })?;
-                let param_id = entry_obj
-                    .get("param-id")
-                    .and_then(|v| v.as_str())
-                    .ok_or(ParseError::ProfileSetParameterMissingId { entry_index })?;
-                if param_id.is_empty() {
-                    return Err(ParseError::ProfileSetParameterIdEmpty { entry_index });
-                }
-                let values = entry_obj
-                    .get("values")
-                    .and_then(|v| v.as_array())
-                    .ok_or(ParseError::ProfileSetParameterValuesNotArray { entry_index })?;
-                if values.is_empty() {
-                    return Err(ParseError::ProfileSetParameterValuesEmpty { entry_index });
-                }
-                let value = values[0]
-                    .as_str()
-                    .ok_or(ParseError::ProfileSetParameterValueNotString { entry_index })?;
-                parameter_overrides.push(ParameterOverride {
-                    param_id: param_id.to_owned(),
-                    value: value.to_owned(),
-                });
+    if let Some(modify) = prof.get("modify").and_then(|m| m.as_object())
+        && let Some(set_params) = modify.get("set-parameters")
+    {
+        let entries = set_params
+            .as_array()
+            .ok_or(ParseError::ProfileSetParametersNotArray)?;
+        for (entry_index, entry) in entries.iter().enumerate() {
+            let entry_obj = entry
+                .as_object()
+                .ok_or(ParseError::ProfileSetParameterNotObject { entry_index })?;
+            let param_id = entry_obj
+                .get("param-id")
+                .and_then(|v| v.as_str())
+                .ok_or(ParseError::ProfileSetParameterMissingId { entry_index })?;
+            if param_id.is_empty() {
+                return Err(ParseError::ProfileSetParameterIdEmpty { entry_index });
             }
+            let values = entry_obj
+                .get("values")
+                .and_then(|v| v.as_array())
+                .ok_or(ParseError::ProfileSetParameterValuesNotArray { entry_index })?;
+            if values.is_empty() {
+                return Err(ParseError::ProfileSetParameterValuesEmpty { entry_index });
+            }
+            let value = values[0]
+                .as_str()
+                .ok_or(ParseError::ProfileSetParameterValueNotString { entry_index })?;
+            parameter_overrides.push(ParameterOverride {
+                param_id: param_id.to_owned(),
+                value: value.to_owned(),
+            });
         }
     }
 
@@ -1252,10 +1252,12 @@ mod tests {
         }
         // And it is reported as a depth problem, not mistaken for a
         // cycle — the two have different remedies.
-        assert!(resolve_profile(&outer, &|h: &str| sources.get(h))
-            .unwrap_err()
-            .to_string()
-            .contains("nested deeper"));
+        assert!(
+            resolve_profile(&outer, &|h: &str| sources.get(h))
+                .unwrap_err()
+                .to_string()
+                .contains("nested deeper")
+        );
     }
 
     /// A chain right at the limit still resolves. Without this the test

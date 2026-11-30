@@ -9,10 +9,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use pkix_mta_sts::{policy_url, StsPolicy};
+use pkix_mta_sts::{StsPolicy, policy_url};
 use pkix_net_guard::GuardedAsyncResolver;
 
-use crate::{check_media_type, check_status, FetchError, FetcherConfig};
+use crate::{FetchError, FetcherConfig, check_media_type, check_status};
 
 /// Fetches MTA-STS policies over HTTPS, asynchronously.
 #[derive(Debug, Clone)]

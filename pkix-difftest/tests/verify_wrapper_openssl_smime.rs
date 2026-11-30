@@ -23,14 +23,14 @@
 use std::path::PathBuf;
 
 use pkix_chain::{
-    verify_smime_recipient, verify_smime_signer, DefaultVerifier, Error, IdentityError,
-    MailboxName, NoAiaFetcher, NoRevocation, TrustAnchor,
+    DefaultVerifier, Error, IdentityError, MailboxName, NoAiaFetcher, NoRevocation, TrustAnchor,
+    verify_smime_recipient, verify_smime_signer,
 };
 use pkix_difftest::oracles;
 use pkix_difftest::{Chain, InitialPolicyInputs, Verdict};
 use pkix_profiles::Rfc5280Profile;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_780_272_000;
 

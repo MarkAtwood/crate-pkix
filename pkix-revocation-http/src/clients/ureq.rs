@@ -198,10 +198,9 @@ impl RevocationFetcher for UreqFetcher {
             .get(::ureq::http::header::CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse::<u64>().ok())
+            && promised > limit as u64
         {
-            if promised > limit as u64 {
-                return Err(FetchError::TooLarge);
-            }
+            return Err(FetchError::TooLarge);
         }
 
         let mut reader = response.into_body().into_reader();

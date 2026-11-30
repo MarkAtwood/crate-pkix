@@ -9,12 +9,12 @@
 mod support;
 
 use pkix_dane::{
-    matches_spki, verify_dane_ta, verify_pkix_ta, DaneError, DnssecStatus, PresentedCert,
-    TlsaMatchingType, TlsaResponse, TlsaSelector, TlsaUsage, TrustAnchorSource,
+    DaneError, DnssecStatus, PresentedCert, TlsaMatchingType, TlsaResponse, TlsaSelector,
+    TlsaUsage, TrustAnchorSource, matches_spki, verify_dane_ta, verify_pkix_ta,
 };
 use support::{
-    digest, parse, presented, record, secure, sha256_record, CA_DER, CA_SPKI_DER, CHAIN_LEAF_DER,
-    LEAF_DER,
+    CA_DER, CA_SPKI_DER, CHAIN_LEAF_DER, LEAF_DER, digest, parse, presented, record, secure,
+    sha256_record,
 };
 use x509_cert::Certificate;
 

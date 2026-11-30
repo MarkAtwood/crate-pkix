@@ -41,8 +41,8 @@
 //! which is not double-wrapped).
 
 use alloc::vec::Vec;
-use der::asn1::OctetString;
 use der::Decode;
+use der::asn1::OctetString;
 
 use crate::{Error, Result};
 

@@ -144,7 +144,7 @@ members = [
 # at 0.2.0, which is why that version number no longer matches the stub serving
 # as 0.1.0 on crates.io. scripts/check-registry-divergence.sh keeps that honest.
 version      = "0.2.1"
-edition      = "2021"
+edition      = "2024"
 rust-version = "1.88"
 license      = "Apache-2.0 OR MIT"
 repository   = "https://github.com/MarkAtwood/crate-pkix"

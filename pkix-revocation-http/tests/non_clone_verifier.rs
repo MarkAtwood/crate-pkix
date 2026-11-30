@@ -17,8 +17,8 @@
 
 #![cfg(all(feature = "crl", feature = "ocsp"))]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use der::Decode as _;
 use pkix_path::{

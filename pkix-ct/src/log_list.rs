@@ -228,8 +228,8 @@ mod google_schema {
     use super::{CtLog, CtLogList, UsableFrom};
     use crate::{Error, Result};
     use alloc::vec::Vec;
-    use base64::engine::general_purpose::STANDARD as BASE64;
     use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
     use serde::Deserialize;
 
     /// Top-level shape of <https://www.gstatic.com/ct/log_list/v3/log_list.json>.

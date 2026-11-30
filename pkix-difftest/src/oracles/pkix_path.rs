@@ -30,14 +30,14 @@ use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use der::Decode;
-use pkix_identity::{verify_dns_name, ServerName};
-use pkix_path::{validate_path, DefaultVerifier, TrustAnchor, ValidationPolicy};
+use pkix_identity::{ServerName, verify_dns_name};
+use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy, validate_path};
 use pkix_revocation::{
-    check_revocation_with_crls, crl_applies_to, CrlChecker, Error as RevError,
-    RevocationChecker as _,
+    CrlChecker, Error as RevError, RevocationChecker as _, check_revocation_with_crls,
+    crl_applies_to,
 };
-use x509_cert::crl::CertificateList;
 use x509_cert::Certificate;
+use x509_cert::crl::CertificateList;
 
 use crate::{Chain, Verdict};
 
@@ -104,7 +104,7 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
         Err(e) => {
             return Ok(Verdict::Fail {
                 reason: format!("{e}"),
-            })
+            });
         }
     };
     let validation_chain: Vec<Certificate> = certs.into_iter().take(last).collect();

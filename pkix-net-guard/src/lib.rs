@@ -133,7 +133,7 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 #[cfg(feature = "ureq")]
 #[cfg_attr(docsrs, doc(cfg(feature = "ureq")))]
 mod sync_resolver {
-    use super::{is_public, refusal_message, RefusedDestination};
+    use super::{RefusedDestination, is_public, refusal_message};
     use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
     use ureq::unversioned::transport::NextTimeout;
 

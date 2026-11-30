@@ -29,10 +29,10 @@ use std::collections::HashMap;
 
 use pkix_aia::{AiaError, AiaFetcher};
 use pkix_aia_http::HttpFetcher;
-use pkix_chain::{verify_chain, DefaultVerifier, NoAiaFetcher, NoRevocation};
+use pkix_chain::{DefaultVerifier, NoAiaFetcher, NoRevocation, verify_chain};
 use pkix_path::{TrustAnchor, ValidationPolicy};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const ROOT_DER: &[u8] = include_bytes!("fixtures/root.der");
 const INTERMEDIATE_DER: &[u8] = include_bytes!("fixtures/intermediate.der");

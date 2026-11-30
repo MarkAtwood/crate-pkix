@@ -21,9 +21,9 @@
 #![cfg(all(feature = "p256", feature = "std"))]
 
 use der::asn1::ObjectIdentifier;
-use pkix_path::{validate_path, DefaultVerifier, DnAttrRule, Error, TrustAnchor, ValidationPolicy};
-use x509_cert::der::Decode as _;
+use pkix_path::{DefaultVerifier, DnAttrRule, Error, TrustAnchor, ValidationPolicy, validate_path};
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 /// 2030-01-01T00:00:00Z, inside every fixture's validity window.
 const NOW: u64 = 1_893_456_000;

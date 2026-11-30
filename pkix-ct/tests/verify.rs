@@ -178,8 +178,8 @@ fn rejects_real_world_cert_with_retired_logs_as_unknown() {
     // and absent from the oracle log list. Each SCT in that fixture
     // should resolve to UnknownLog when verified against this list.
     use pkix_ct::SctList;
-    use x509_cert::der::DecodePem;
     use x509_cert::Certificate;
+    use x509_cert::der::DecodePem;
     let pem = fs::read_to_string("tests/fixtures/cryptography-scts.pem").unwrap();
     let cert = Certificate::from_pem(&pem).unwrap();
     let exts = cert.tbs_certificate().extensions().unwrap();
@@ -270,7 +270,7 @@ fn rejects_unsupported_signature_algorithm() {
 fn rejects_unsupported_version() {
     let mut sct = load_oracle_sct();
     sct.version = 1; // RFC 9162 v2 — not deployed, parser would have caught
-                     // it, but exercise the SctVerifier guard explicitly.
+    // it, but exercise the SctVerifier guard explicitly.
     let logs = oracle_log_list();
     let v = SctVerifier::new(logs, DefaultVerifier);
     let cert_der = read_fixture("cert.der");

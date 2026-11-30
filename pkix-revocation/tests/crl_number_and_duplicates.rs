@@ -48,7 +48,7 @@
 use der::{Decode as _, Encode as _};
 use pkix_path::{DefaultVerifier, TrustAnchor};
 use pkix_revocation::{CrlChecker, Error, RevocationChecker as _};
-use x509_cert::{crl::CertificateList, Certificate};
+use x509_cert::{Certificate, crl::CertificateList};
 
 const NOW: u64 = 1_780_272_000;
 const DIR: &str = "tests/fixtures/indirect-crl-crlsign";

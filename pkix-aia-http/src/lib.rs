@@ -362,13 +362,12 @@ pub(crate) fn is_http_scheme(uri: &str) -> bool {
 /// [`AiaError::IoFailure`]. Per-request timeouts surface as
 /// [`AiaError::Timeout`].
 fn map_ureq_err(e: ureq::Error) -> AiaError {
-    if let ureq::Error::Io(io) = &e {
-        if let Some(refused) = io
+    if let ureq::Error::Io(io) = &e
+        && let Some(refused) = io
             .get_ref()
             .and_then(|i| i.downcast_ref::<RefusedDestination>())
-        {
-            return AiaError::DestinationNotAllowed(refused.0.clone());
-        }
+    {
+        return AiaError::DestinationNotAllowed(refused.0.clone());
     }
     match e {
         ureq::Error::StatusCode(code) => AiaError::HttpStatus(code),

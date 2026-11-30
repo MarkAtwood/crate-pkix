@@ -57,15 +57,16 @@
 
 use core::fmt::Write as _;
 
-use der::{asn1::ObjectIdentifier, Decode as _};
+use der::{Decode as _, asn1::ObjectIdentifier};
 use x509_cert::{
-    ext::pkix::{name::GeneralName, AuthorityKeyIdentifier, SubjectAltName, SubjectKeyIdentifier},
     Certificate,
+    ext::pkix::{AuthorityKeyIdentifier, SubjectAltName, SubjectKeyIdentifier, name::GeneralName},
 };
 
 use pkix_lint::{
+    Lint, LintResult, Scope, Severity, SubjectKind,
     cert::{asserts_ca, find_extension, is_self_issued},
-    truncate_for_detail, Lint, LintResult, Scope, Severity, SubjectKind,
+    truncate_for_detail,
 };
 
 // ---------------------------------------------------------------------------
@@ -923,7 +924,7 @@ fn cn_is_a_san_value(cn: &str, san: &SubjectAltName) -> bool {
         match entry {
             GeneralName::DnsName(dns) if dns.as_str() == cn => return true,
             GeneralName::IpAddress(octets) if cn_spells_ip_address(cn, octets.as_bytes()) => {
-                return true
+                return true;
             }
             _ => {}
         }
@@ -1842,7 +1843,7 @@ impl Lint for CabfCrlReasonCodeLint {
                              CA/B Forum TLS BR §7.2.2 represents that by omitting the \
                              extension",
                             entry.serial_number
-                        ))
+                        ));
                     }
                     CrlReason::CertificateHold => {
                         return LintResult::error(format!(
@@ -1851,7 +1852,7 @@ impl Lint for CabfCrlReasonCodeLint {
                              NOT be included for a Certificate subject to these \
                              Requirements",
                             entry.serial_number
-                        ))
+                        ));
                     }
                     _ => {}
                 }

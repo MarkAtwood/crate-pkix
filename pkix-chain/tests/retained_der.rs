@@ -25,11 +25,11 @@
 
 use pkix_aia::{AiaError, AiaFetcher};
 use pkix_chain::{
-    verify_chain, verify_chain_default, CertificateWithDer, DefaultVerifier, Error, NoRevocation,
-    TrustAnchor, ValidationPolicy,
+    CertificateWithDer, DefaultVerifier, Error, NoRevocation, TrustAnchor, ValidationPolicy,
+    verify_chain, verify_chain_default,
 };
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 /// Serves one certificate at one URI and nothing else, so no test here
 /// touches the network.

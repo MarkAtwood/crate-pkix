@@ -116,10 +116,10 @@ mod verify;
 
 pub use name::{TlsaName, TlsaProtocol};
 pub use record::{TlsaMatchingType, TlsaRecord, TlsaSelector, TlsaUsage};
-pub use selector::{matches, matches_spki, matching_records, PresentedCert};
+pub use selector::{PresentedCert, matches, matches_spki, matching_records};
 pub use verify::{
-    verify_dane_ee, verify_dane_ta, verify_pkix_ee, verify_pkix_ta, DaneTrustAnchor,
-    TrustAnchorSource,
+    DaneTrustAnchor, TrustAnchorSource, verify_dane_ee, verify_dane_ta, verify_pkix_ee,
+    verify_pkix_ta,
 };
 
 // ---------------------------------------------------------------------------

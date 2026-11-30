@@ -17,8 +17,8 @@
 
 mod support;
 
-use pkix_dane::{matches, verify_dane_ee, TlsaMatchingType, TlsaSelector, TlsaUsage};
-use support::{digest, parse, presented, record, secure, sha256_record, LEAF_DER};
+use pkix_dane::{TlsaMatchingType, TlsaSelector, TlsaUsage, matches, verify_dane_ee};
+use support::{LEAF_DER, digest, parse, presented, record, secure, sha256_record};
 use x509_cert::der::Encode as _;
 
 const GENTIME_DER: &[u8] = include_bytes!("fixtures/gentime-leaf.der");

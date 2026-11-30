@@ -27,8 +27,8 @@
 
 use pkix_path::DefaultVerifier;
 use pkix_revocation::{Error, OcspChecker, RevocationChecker as _};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 /// 2026-06-01T00:00:00Z, after every fixture's `producedAt` -- a response
 /// claiming to come from the future is refused earlier, as malformed.

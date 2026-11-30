@@ -17,8 +17,8 @@ use pkix_revocation_http::{
     CachedHttpCrlFetcher, CachedHttpOcspFetcher, FetchError, FetchRequest, FetchResponse,
     HttpCrlFetcher, HttpOcspFetcher, InMemoryCache, RevocationFetcher,
 };
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use x509_cert::Certificate;
 
 /// 2026-06-01T00:00:00Z — inside the review CRL and OCSP windows.
@@ -163,7 +163,7 @@ fn review_cached_http_ocsp_fetcher_checks_anchor_issued_cert() {
 /// anchor (same bytes as the issuer-certificate flow for the same CA).
 #[test]
 fn anchor_ocsp_request_matches_issuer_request() {
-    use pkix_revocation_http::{build_ocsp_request, build_ocsp_request_for_anchor, OcspHashAlg};
+    use pkix_revocation_http::{OcspHashAlg, build_ocsp_request, build_ocsp_request_for_anchor};
     let leaf = cert("leaf-serial2.der");
     for alg in [OcspHashAlg::Sha1, OcspHashAlg::Sha256] {
         let by_issuer = build_ocsp_request(&leaf, &cert("ca.der"), alg).unwrap();

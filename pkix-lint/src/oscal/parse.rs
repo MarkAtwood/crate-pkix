@@ -29,10 +29,10 @@
 //! All malformed-input paths return a descriptive [`ParseError`] rather
 //! than panicking, per the bead acceptance criterion.
 
+use crate::Severity;
 use crate::deviation::{
     Deviation, DeviationAction, DeviationAddError, DeviationScope, DeviationStore,
 };
-use crate::Severity;
 use serde_json::Value;
 
 /// Error returned by [`deviation_store_from_risks`].
@@ -484,10 +484,9 @@ impl std::fmt::Display for ParseError {
                 f,
                 "Risk at index {index} could not be added to the store: {source}"
             ),
-            Self::MissingOscalVersion => write!(
-                f,
-                "OSCAL document is missing metadata.oscal-version"
-            ),
+            Self::MissingOscalVersion => {
+                write!(f, "OSCAL document is missing metadata.oscal-version")
+            }
             Self::UnsupportedOscalVersion { found } => write!(
                 f,
                 "unsupported OSCAL version '{found}'; pkix-lint accepts {:?}",
@@ -977,10 +976,10 @@ fn parse_evidence_uri(links: Option<&Value>) -> Option<String> {
             None => continue,
         };
         let rel = obj.get("rel").and_then(Value::as_str);
-        if rel == Some("reference") {
-            if let Some(href) = obj.get("href").and_then(Value::as_str) {
-                return Some(href.to_string());
-            }
+        if rel == Some("reference")
+            && let Some(href) = obj.get("href").and_then(Value::as_str)
+        {
+            return Some(href.to_string());
         }
     }
     None
@@ -1113,9 +1112,9 @@ pub fn lint_ids_from_catalog(value: &Value) -> Result<Vec<String>, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::deviation::{Deviation, DeviationAction, DeviationScope, DeviationStore};
     use crate::Severity;
-    use serde_json::{json, Value};
+    use crate::deviation::{Deviation, DeviationAction, DeviationScope, DeviationStore};
+    use serde_json::{Value, json};
 
     // -----------------------------------------------------------------
     // Round-trip closure: emit -> parse -> Eq

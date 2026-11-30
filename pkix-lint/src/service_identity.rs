@@ -68,9 +68,9 @@
 //!
 //! [cabf_tls_br]: https://docs.rs/pkix-lint-cabf/latest/pkix_lint_cabf/cabf_tls_br/
 
-use der::{asn1::ObjectIdentifier, Decode as _};
-use x509_cert::ext::pkix::name::GeneralName;
+use der::{Decode as _, asn1::ObjectIdentifier};
 use x509_cert::Certificate;
+use x509_cert::ext::pkix::name::GeneralName;
 
 use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
 

@@ -11,11 +11,11 @@ use std::sync::Mutex;
 
 use pkix_aia::{AiaError, AiaFetcher};
 use pkix_chain::{
-    verify_chain, AiaConfig, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, Verifier,
+    AiaConfig, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, Verifier, verify_chain,
 };
 use pkix_path::{TrustAnchor, ValidationPolicy};
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW_UNIX: u64 = 1_900_000_000;
 

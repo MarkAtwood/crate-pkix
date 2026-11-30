@@ -17,7 +17,7 @@
 
 use std::path::PathBuf;
 
-use pkix_difftest::{oracles, Chain, InitialPolicyInputs, Verdict};
+use pkix_difftest::{Chain, InitialPolicyInputs, Verdict, oracles};
 
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
@@ -97,8 +97,8 @@ fn openssl_oracle_returns_err_when_binary_missing() {
 ///   is independently asserted in `tests/corpus_pkits.rs`. This test asserts
 ///   only how the openssl oracle reacts to a Chain that carries CRLs.
 fn pkits_chain(name: &str) -> Chain {
-    use pkix_difftest::corpus::pkits::PkitsCorpus;
     use pkix_difftest::corpus::Corpus;
+    use pkix_difftest::corpus::pkits::PkitsCorpus;
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("workspace root")

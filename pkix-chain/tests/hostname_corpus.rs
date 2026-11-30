@@ -10,13 +10,13 @@
 //! Tracks PKIX-fmtv.22.
 
 use pkix_chain::{
-    verify_tls_server, DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation,
-    ServerName,
+    DefaultVerifier, Error, IdentityError, NoAiaFetcher, NoRevocation, ServerName,
+    verify_tls_server,
 };
 use pkix_profiles::{BasicTlsProfile, Rfc5280Profile};
 
 mod common;
-use common::{anchors, load_fixture, NOW};
+use common::{NOW, anchors, load_fixture};
 
 /// Expected outcome of running `verify_tls_server` on a corpus case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

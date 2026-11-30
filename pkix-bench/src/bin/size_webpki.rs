@@ -19,7 +19,7 @@
 
 use pki_types::{CertificateDer, UnixTime};
 use std::time::Duration;
-use webpki::{anchor_from_trusted_cert, EndEntityCert, KeyUsage};
+use webpki::{EndEntityCert, KeyUsage, anchor_from_trusted_cert};
 
 const LEAF: &[u8] = include_bytes!("../../fixtures/rsa2048-d3/00-leaf.der");
 const INTERMEDIATE: &[u8] = include_bytes!("../../fixtures/rsa2048-d3/01-intermediate.der");

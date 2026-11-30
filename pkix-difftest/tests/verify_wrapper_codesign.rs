@@ -36,11 +36,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use pkix_chain::{
-    verify_code_signer, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor,
+    DefaultVerifier, Error, NoAiaFetcher, NoRevocation, TrustAnchor, verify_code_signer,
 };
 use pkix_profiles::BasicCodeSigningProfile;
-use x509_cert::der::Decode as _;
 use x509_cert::Certificate;
+use x509_cert::der::Decode as _;
 
 const NOW: u64 = 1_780_272_000;
 

@@ -30,8 +30,8 @@
 
 use std::borrow::Cow;
 
-use crate::deviation::DeviatedFinding;
 use crate::Finding;
+use crate::deviation::DeviatedFinding;
 
 #[cfg(feature = "serde")]
 use crate::de_cow_static;

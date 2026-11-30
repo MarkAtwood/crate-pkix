@@ -274,7 +274,7 @@ pub mod wp {
     use pki_types::{CertificateDer, UnixTime};
     use std::time::Duration;
     use webpki::{
-        anchor_from_trusted_cert, EndEntityCert, Error, ExtendedKeyUsageValidator, KeyPurposeIdIter,
+        EndEntityCert, Error, ExtendedKeyUsageValidator, KeyPurposeIdIter, anchor_from_trusted_cert,
     };
 
     /// An Extended Key Usage policy that accepts every certificate.
@@ -427,7 +427,7 @@ pub mod nocrypto {
     #[cfg(feature = "_webpki")]
     mod for_webpki {
         use pki_types::{
-            alg_id, AlgorithmIdentifier, InvalidSignature, SignatureVerificationAlgorithm,
+            AlgorithmIdentifier, InvalidSignature, SignatureVerificationAlgorithm, alg_id,
         };
 
         /// A [`SignatureVerificationAlgorithm`] that accepts everything
