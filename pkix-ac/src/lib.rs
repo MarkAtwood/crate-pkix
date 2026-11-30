@@ -50,6 +50,7 @@
 
 extern crate alloc;
 
+pub mod seam;
 pub mod types;
 
 use alloc::vec::Vec;
