@@ -86,6 +86,16 @@
 //!   parsed target. No CIDR / range matching; that is not a SAN-binding
 //!   concern.
 //!
+//!   Byte-exact includes the IPv4-mapped form. `::ffff:192.0.2.1`
+//!   parses, per RFC 4291 §2.2, and yields the 16-byte address — so it
+//!   matches a 16-byte `iPAddress` SAN holding those bytes and does
+//!   **not** match a 4-byte SAN holding `192.0.2.1`. An `iPAddress` SAN
+//!   is raw octets (RFC 5280 §4.2.1.6), so a certificate asserting the
+//!   IPv4 address asserts four of them, and treating the forms as
+//!   interchangeable would let such a certificate authenticate a
+//!   connection to an IPv6 address. A caller who wants both accepted
+//!   asks twice.
+//!
 //! # Thread-safety and panic contract
 //!
 //! - All public types ([`ServerName`], [`MailboxName`], [`IdentityError`])
@@ -203,6 +213,13 @@ impl<'a> ServerName<'a> {
     ///   leading dots, embedded empty labels, and the bare string `"."` are
     ///   rejected.
     ///
+    /// Every one of those reports [`IdentityError::MalformedInput`],
+    /// deliberately. A caller does not branch on *which* rule a string
+    /// broke -- the disposition is the same for all of them, reject the
+    /// input -- so a variant per rule would be API surface nobody
+    /// matches on. The rules are listed here because that is where a
+    /// caller writing its own operator-facing diagnostic needs them.
+    ///
     /// Bare wildcards (`"*.example.com"`) are **not** valid as a target
     /// identity — wildcards only make sense as SAN entries on a
     /// certificate. This function rejects any input containing `'*'`.
@@ -267,6 +284,13 @@ impl<'a> ServerName<'a> {
 
     /// Parse an IP address literal (IPv4 dotted-quad or IPv6, with or
     /// without surrounding brackets).
+    ///
+    /// IPv6 accepts all three textual forms of RFC 4291 §2.2, including
+    /// the dotted-quad tail — `::ffff:192.0.2.1`, `64:ff9b::192.0.2.33`.
+    /// Note what that does and does not imply for matching: the result
+    /// is the 16-byte address, so a mapped literal matches a 16-byte
+    /// `iPAddress` SAN and not a 4-byte one for the same IPv4 address.
+    /// The crate-level Limitations section says why.
     ///
     /// IPv6 zone identifiers (the `%zone` suffix in RFC 6874) are not
     /// supported and cause [`IdentityError::MalformedInput`].
@@ -625,6 +649,183 @@ impl core::fmt::Display for IdentityError {
 
 impl core::error::Error for IdentityError {}
 
+/// Which SAN entry satisfied a match, borrowed from the
+/// [`CertIdentities`] it came from.
+///
+/// The `verify_*` functions answer "does this certificate claim this
+/// identity" and nothing more. That is the right answer for a gate, and
+/// the wrong one for everything downstream of it: a TLS validator
+/// logging "certificate vended for example.com via the `*.example.com`
+/// wildcard" had to walk the SAN again afterwards, and an audit trail
+/// recording which entry bound the identity paid for a second parse to
+/// learn what the first one already knew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SanMatch<'a> {
+    /// A `dNSName` equal to the target, case-insensitively.
+    DnsExact(&'a str),
+    /// A wildcard `dNSName` whose pattern covers the target. Carries the
+    /// pattern as the certificate spells it — `*.example.com`, not the
+    /// name it matched — because the pattern is what an operator needs
+    /// to see to judge whether the binding is as narrow as they meant.
+    DnsWildcard(&'a str),
+    /// An `iPAddress`, as the raw 4 or 16 octets the certificate holds.
+    IpAddress(&'a [u8]),
+    /// An `rfc822Name`.
+    Rfc822Name(&'a str),
+    /// An `SmtpUTF8Mailbox` `otherName` (RFC 9598).
+    SmtpUtf8Mailbox(&'a str),
+}
+
+/// A certificate's Subject Alternative Name, decoded once.
+///
+/// Every `verify_*` function calls [`find_san`] and so re-decodes the
+/// extension: a verifier checking one certificate against N candidate
+/// identities paid N decodes, and a truststore adapter asking "what
+/// identities does this anchored certificate claim?" had no way to
+/// enumerate them without asking one question at a time. AGENTS.md
+/// non-negotiable #6 names batch validation and prevalidation as
+/// supported use cases, and this is the seam they need.
+///
+/// The `verify_*` functions are now thin wrappers over this, so there is
+/// one matching implementation rather than two that can drift.
+///
+/// ```ignore
+/// let ids = CertIdentities::from_cert(&cert)?;
+/// for candidate in candidates {
+///     match ids.match_dns_name(&candidate) {
+///         Ok(SanMatch::DnsWildcard(pattern)) => {
+///             log::info!("{candidate} matched via {pattern}");
+///         }
+///         Ok(m) => log::info!("{candidate} matched {m:?}"),
+///         Err(IdentityError::NoMatchingSan) => continue,
+///         Err(e) => return Err(e),
+///     }
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct CertIdentities {
+    san: SubjectAltName,
+}
+
+impl CertIdentities {
+    /// Decode the certificate's Subject Alternative Name.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::MissingSan`] when the extension is absent,
+    /// [`IdentityError::DuplicateSan`] when it appears more than once,
+    /// and [`IdentityError::MalformedSan`] when it does not decode —
+    /// the same three the `verify_*` functions report, raised once here
+    /// instead of once per question.
+    pub fn from_cert(cert: &Certificate) -> Result<Self, IdentityError> {
+        Ok(Self {
+            san: find_san(cert)?,
+        })
+    }
+
+    /// Every `dNSName` the certificate claims, in certificate order.
+    ///
+    /// Includes wildcard patterns verbatim. Nothing is normalised: a
+    /// caller comparing these itself must apply the same rules
+    /// [`Self::match_dns_name`] does, which is a reason to prefer that
+    /// method over hand-rolling a comparison.
+    pub fn dns_names(&self) -> impl Iterator<Item = &str> {
+        self.san.0.iter().filter_map(|e| match e {
+            GeneralName::DnsName(d) => Some(d.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Every `iPAddress` the certificate claims, as raw octets.
+    ///
+    /// Four or sixteen bytes each (RFC 5280 §4.2.1.6). A SAN carrying
+    /// any other length is yielded as-is rather than skipped: it is the
+    /// certificate's content, and a caller auditing what a certificate
+    /// claims should see a malformed claim rather than have it hidden.
+    /// [`Self::match_dns_name`] will not match one, because no parsed
+    /// target has that length.
+    pub fn ip_addresses(&self) -> impl Iterator<Item = &[u8]> {
+        self.san.0.iter().filter_map(|e| match e {
+            GeneralName::IpAddress(ip) => Some(ip.as_bytes()),
+            _ => None,
+        })
+    }
+
+    /// Every `rfc822Name` the certificate claims.
+    pub fn rfc822_names(&self) -> impl Iterator<Item = &str> {
+        self.san.0.iter().filter_map(|e| match e {
+            GeneralName::Rfc822Name(m) => Some(m.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Match a server identity, reporting which entry bound it.
+    ///
+    /// Same rules as [`verify_dns_name`], which delegates here.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::NoMatchingSan`] when no entry matches.
+    pub fn match_dns_name(&self, name: &ServerName<'_>) -> Result<SanMatch<'_>, IdentityError> {
+        match &name.repr {
+            ServerNameRepr::Dns(target) => {
+                for entry in self.san.0.iter() {
+                    if let GeneralName::DnsName(san_dns) = entry {
+                        let pattern = san_dns.as_str();
+                        if matches_dns_san(pattern, target.as_ref()) {
+                            return Ok(if pattern.starts_with("*.") {
+                                SanMatch::DnsWildcard(pattern)
+                            } else {
+                                SanMatch::DnsExact(pattern)
+                            });
+                        }
+                    }
+                }
+            }
+            ServerNameRepr::Ip(target) => {
+                for entry in self.san.0.iter() {
+                    if let GeneralName::IpAddress(san_ip) = entry {
+                        if san_ip.as_bytes() == target.as_bytes() {
+                            return Ok(SanMatch::IpAddress(san_ip.as_bytes()));
+                        }
+                    }
+                }
+            }
+        }
+        Err(IdentityError::NoMatchingSan)
+    }
+
+    /// Match a mailbox identity, reporting which entry bound it.
+    ///
+    /// Same rules as [`verify_mailbox`], which delegates here.
+    ///
+    /// # Errors
+    ///
+    /// [`IdentityError::NoMatchingSan`] when no entry matches.
+    pub fn match_mailbox(&self, mailbox: &MailboxName<'_>) -> Result<SanMatch<'_>, IdentityError> {
+        for entry in self.san.0.iter() {
+            if !san_entry_matches_mailbox(entry, mailbox) {
+                continue;
+            }
+            return Ok(match entry {
+                GeneralName::Rfc822Name(m) => SanMatch::Rfc822Name(m.as_str()),
+                // `san_entry_matches_mailbox` decoded the value to
+                // compare it; it is a UTF8String by construction of
+                // that match arm, so this cannot be the other arm.
+                GeneralName::OtherName(other) => {
+                    match der::asn1::Utf8StringRef::try_from(&other.value) {
+                        Ok(s) => SanMatch::SmtpUtf8Mailbox(s.as_str()),
+                        Err(_) => return Err(IdentityError::MalformedSan),
+                    }
+                }
+                _ => return Err(IdentityError::NoMatchingSan),
+            });
+        }
+        Err(IdentityError::NoMatchingSan)
+    }
+}
+
 /// Verify that `cert` authorizes `name` per RFC 6125 §6.4.
 ///
 /// Walks `cert`'s Subject Alternative Name extension. Returns `Ok(())`
@@ -664,28 +865,13 @@ impl core::error::Error for IdentityError {}
 /// - [`IdentityError::NoMatchingSan`] — the SAN extension is present and
 ///   well-formed, but no entry matches the requested identity.
 pub fn verify_dns_name(cert: &Certificate, name: &ServerName<'_>) -> Result<(), IdentityError> {
-    let san = find_san(cert)?;
-    match &name.repr {
-        ServerNameRepr::Dns(target) => {
-            for entry in san.0.iter() {
-                if let GeneralName::DnsName(san_dns) = entry {
-                    if matches_dns_san(san_dns.as_str(), target.as_ref()) {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        ServerNameRepr::Ip(target) => {
-            for entry in san.0.iter() {
-                if let GeneralName::IpAddress(san_ip) = entry {
-                    if san_ip.as_bytes() == target.as_bytes() {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-    }
-    Err(IdentityError::NoMatchingSan)
+    // Delegates so there is one matching implementation rather than two
+    // that can drift. A caller who wants to know WHICH entry matched, or
+    // who is asking about several identities and does not want to decode
+    // the extension once per question, uses `CertIdentities` directly.
+    CertIdentities::from_cert(cert)?
+        .match_dns_name(name)
+        .map(|_| ())
 }
 
 /// Verify that `cert` authorizes `name`, considering the Subject DN
@@ -880,13 +1066,10 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 /// - [`IdentityError::NoMatchingSan`] — the SAN extension is well-formed
 ///   but no entry matches.
 pub fn verify_mailbox(cert: &Certificate, mailbox: &MailboxName<'_>) -> Result<(), IdentityError> {
-    let san = find_san(cert)?;
-    for entry in san.0.iter() {
-        if san_entry_matches_mailbox(entry, mailbox) {
-            return Ok(());
-        }
-    }
-    Err(IdentityError::NoMatchingSan)
+    // See `verify_dns_name` on why this delegates.
+    CertIdentities::from_cert(cert)?
+        .match_mailbox(mailbox)
+        .map(|_| ())
 }
 
 /// Returns true if `entry` is a mailbox-shaped SAN entry that matches
@@ -1173,9 +1356,22 @@ fn parse_ipv4(s: &str) -> Option<[u8; 4]> {
 }
 
 fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
-    // Reject IPv4-in-IPv6 (e.g. ::ffff:192.0.2.1) for now — the canonical
-    // 16-byte form is unambiguous so a future extension can add this
-    // without API change. RFC 5952 strictness keeps the parser small.
+    // Accepts RFC 4291 §2.2 form 3, `x:x:x:x:x:x:d.d.d.d`, including the
+    // common `::ffff:192.0.2.1` mapped form. The dotted tail occupies
+    // the last two groups and must be last; a dot anywhere else is
+    // malformed.
+    //
+    // WHAT PARSING IT DOES NOT DO. The result is the 16-byte address,
+    // so `::ffff:192.0.2.1` matches a 16-byte iPAddress SAN holding
+    // those bytes and does NOT match a 4-byte SAN holding 192.0.2.1.
+    // That is deliberate and fail-closed: an iPAddress SAN is raw
+    // octets (RFC 5280 §4.2.1.6), a certificate asserting the IPv4
+    // address asserts four of them, and treating the two as
+    // interchangeable would let a certificate for an IPv4 address
+    // authenticate a connection to an IPv6 one. RFC 6125 and RFC 9525
+    // say nothing about the mapped form, so the narrow reading is the
+    // safe one. `ip_addresses` reports what the certificate actually
+    // carries, and a caller who wants both forms accepted can ask twice.
     let mut groups: Vec<u16> = Vec::with_capacity(8);
     let mut zero_run_at: Option<usize> = None;
     let mut iter = s.split(':').peekable();
@@ -1211,6 +1407,21 @@ fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
                 break;
             }
             continue;
+        }
+        // A dotted-quad tail (RFC 4291 §2.2 form 3). Only valid as the
+        // final component: anything after it would be a group beyond
+        // the 128th bit.
+        if part.contains('.') {
+            if iter.peek().is_some() {
+                return None;
+            }
+            let quad = parse_ipv4(part)?;
+            groups.push(u16::from_be_bytes([quad[0], quad[1]]));
+            groups.push(u16::from_be_bytes([quad[2], quad[3]]));
+            if groups.len() > 8 {
+                return None;
+            }
+            break;
         }
         // Hex digits only: `u16::from_str_radix` would also accept a
         // leading '+'.
@@ -1409,6 +1620,70 @@ mod tests {
     // -----------------------------------------------------------------
     // ServerName::ip_address
     // -----------------------------------------------------------------
+
+    /// RFC 4291 §2.2 form 3: `x:x:x:x:x:x:d.d.d.d`, including the
+    /// `::ffff:` mapped form operators actually write in config.
+    ///
+    /// Oracle: `core::net::Ipv6Addr`, which accepts the same RFC 4291
+    /// grammar. This crate is no_std -- which is why the parser is
+    /// hand-rolled -- and `core::net` is available to compare against.
+    #[test]
+    fn ip_address_accepts_ipv4_in_ipv6() {
+        for s in [
+            "::ffff:192.0.2.1",
+            "::192.0.2.1",
+            "64:ff9b::192.0.2.33",
+            "2001:db8:0:0:0:0:192.0.2.1",
+            "2001:db8::192.0.2.1",
+        ] {
+            let ours =
+                ServerName::ip_address(s).unwrap_or_else(|e| panic!("{s} should parse: {e:?}"));
+            let theirs: core::net::Ipv6Addr = s.parse().expect("core::net parses it too");
+            assert_eq!(
+                ours.as_ip_bytes().expect("an IP ServerName"),
+                &theirs.octets()[..],
+                "{s}"
+            );
+        }
+    }
+
+    /// The dotted tail is only valid last, and only as a dotted quad.
+    #[test]
+    fn ip_address_rejects_a_misplaced_or_malformed_dotted_tail() {
+        for s in [
+            "::ffff:192.0.2.1:1", // a group after the tail
+            "::192.0.2",          // three octets
+            "::192.0.2.1.5",      // five
+            "::1.2.3.256",        // out of range
+            "::192.0.2.01",       // leading zero, per parse_ipv4
+            "1.2.3.4::",          // tail first
+            "::ffff:192.0.2.1:",  // trailing colon after the tail
+        ] {
+            assert!(ServerName::ip_address(s).is_err(), "{s} must not parse");
+        }
+    }
+
+    /// A mapped address does NOT match a 4-byte iPAddress SAN for the
+    /// same IPv4 address, and this is the deliberate part.
+    ///
+    /// An iPAddress SAN is raw octets (RFC 5280 §4.2.1.6), so a
+    /// certificate asserting 192.0.2.1 asserts four of them. Treating
+    /// the 16-byte mapped form as equivalent would let a certificate
+    /// issued for an IPv4 address authenticate a connection to an IPv6
+    /// one. RFC 6125 and RFC 9525 say nothing about the mapped form,
+    /// so the narrow reading is the safe one.
+    #[test]
+    fn a_mapped_address_is_not_the_same_identity_as_its_ipv4_form() {
+        let mapped = ServerName::ip_address("::ffff:192.0.2.1").expect("parses");
+        let plain = ServerName::ip_address("192.0.2.1").expect("parses");
+        assert_eq!(mapped.as_ip_bytes().expect("ip").len(), 16);
+        assert_eq!(plain.as_ip_bytes().expect("ip").len(), 4);
+        assert_ne!(
+            mapped.as_ip_bytes().expect("ip"),
+            plain.as_ip_bytes().expect("ip"),
+            "the two forms are different byte strings and so different identities"
+        );
+    }
 
     #[test]
     fn ip_address_v4() {

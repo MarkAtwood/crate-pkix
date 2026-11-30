@@ -286,6 +286,19 @@ workspace produces no certificates, so they are not linted. The
 predicate is public for a downstream crate that does.
 """
 
+# Cited by pkix-identity for the IPv4-in-IPv6 textual form, section 2.2
+# form 3 (`x:x:x:x:x:x:d.d.d.d`), which ServerName::ip_address accepts.
+[rfc4291]
+disposition = "context"
+why = """
+IP Version 6 Addressing Architecture. Section 2.2 gives the three
+textual forms of an IPv6 address; form 3 is the dotted-quad tail that
+`::ffff:192.0.2.1` uses. pkix-identity parses it and deliberately does
+NOT treat the result as equivalent to a 4-byte iPAddress SAN for the
+same IPv4 address -- an iPAddress SAN is raw octets, so the two forms
+are different byte strings and different identities.
+"""
+
 [rfc4985]
 disposition = "context"
 why = """
