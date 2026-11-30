@@ -160,6 +160,43 @@ impl OracleName {
         }
     }
 
+    /// Whether this oracle applies [`Chain::required_leaf_ekus`].
+    ///
+    /// Same abstention rule as [`honours_peer_identity`]: an oracle that
+    /// cannot be told which purpose to require would vote on a question
+    /// it was never asked, so it abstains on any chain that states one.
+    ///
+    /// Only pkix-path applies it, and the other three are three
+    /// different reasons rather than one:
+    ///
+    /// * **webpki** does require a purpose, but not a *chosen* one. Its
+    ///   entry points are per-purpose -- `verify_is_valid_tls_server_cert`
+    ///   requires `serverAuth` -- so it cannot be asked for
+    ///   `clientAuth` through the adapter this harness uses, and 10 of
+    ///   the corpus's 14 EKU testcases ask for exactly that. An oracle
+    ///   that answers a fixed purpose is not answering the testcase.
+    /// * **openssl** has `-purpose`, so it is wirable, but its purposes
+    ///   are coarser than EKU OIDs (`sslserver` implies serverAuth plus
+    ///   key-usage and basic-constraints expectations), so the mapping
+    ///   is not an identity and wiring it is a separate decision about
+    ///   what the oracle is then being asked.
+    /// * **pyca** builds a `ServerVerifier` or `ClientVerifier`, which
+    ///   is the same per-purpose shape as webpki's.
+    ///
+    /// So unlike peer identity -- wirable for three of four -- this one
+    /// is pkix-path alone until someone decides what a coarse purpose
+    /// flag means as a vote. PKIX-bnh7 records that; the corpus states a
+    /// purpose on 14 of 9,807 testcases, so the abstention costs little.
+    ///
+    /// [`honours_peer_identity`]: Self::honours_peer_identity
+    #[must_use]
+    pub fn honours_required_eku(self) -> bool {
+        match self {
+            Self::PkixPath => true,
+            Self::OpenSsl | Self::Pyca | Self::Webpki => false,
+        }
+    }
+
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -332,6 +369,30 @@ pub struct Chain {
     /// is required to accept, so one that fails is a failure of the
     /// testcase.
     pub expected_peer_names: Vec<String>,
+
+    /// Extended Key Usage purposes the leaf is required to assert, as
+    /// x509-limbo spells them (`"serverAuth"`, `"clientAuth"`).
+    ///
+    /// The third input of this shape, after the §6.1.1 policy inputs
+    /// and the peer identity: a corpus states it, the loader parsed it,
+    /// and no oracle applied it -- so a chain whose leaf carries the
+    /// wrong purpose verified anyway and the disagreement read as
+    /// pkix-path being wrong. `rfc5280::eku::ee-wrong-eku` was exactly
+    /// that: a leaf asserting only `clientAuth`, a testcase asking for
+    /// `serverAuth`, and a PASS.
+    ///
+    /// Empty means the corpus states no purpose and the oracle checks
+    /// the path alone. Every entry must be asserted by the leaf for the
+    /// chain to pass; `anyExtendedKeyUsage` does not satisfy a specific
+    /// purpose, which is `ValidationPolicy::required_leaf_eku`'s rule
+    /// and not something this field decides.
+    ///
+    /// Strings rather than OIDs because that is what the corpus holds
+    /// and because an oracle that expresses purposes some other way --
+    /// `openssl verify -purpose sslserver`, say -- needs the name, not
+    /// the OID. The pkix-path oracle maps them. An unrecognised name is
+    /// the loader's problem, not every oracle's.
+    pub required_leaf_ekus: Vec<String>,
 }
 
 impl Chain {
@@ -392,6 +453,8 @@ impl Chain {
             // A bare PEM bundle states no peer identity and no §6.1.1
             // inputs.
             expected_peer_names: Vec::new(),
+            // A PEM bundle states no EKU requirement.
+            required_leaf_ekus: Vec::new(),
             initial_policy_inputs: InitialPolicyInputs::default(),
             aux_certs_der: Vec::new(),
             certs_der: der_blocks,
@@ -612,6 +675,7 @@ BBBB
         // with no parsing contract at the harness layer. Oracles parse it.
         let chain = Chain {
             expected_peer_names: Vec::new(),
+            required_leaf_ekus: Vec::new(),
             initial_policy_inputs: InitialPolicyInputs::default(),
             aux_certs_der: Vec::new(),
             certs_der: vec![vec![0u8; 4], vec![1u8; 4]],

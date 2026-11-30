@@ -130,6 +130,32 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     policy.initial_explicit_policy = inputs.explicit_policy;
     policy.initial_any_policy_inhibit = inputs.any_policy_inhibit;
 
+    // Extended Key Usage purposes the testcase requires of the leaf.
+    // Unlike the peer identity below, this is not a separate check run
+    // after validation: `validate_path` already enforces it, so the
+    // only job here is to translate the corpus's spelling into OIDs.
+    //
+    // An unrecognised purpose is a hard error rather than a silent
+    // skip. Dropping it would make the oracle answer a weaker question
+    // than the testcase asked and call the result agreement, which is
+    // the whole failure mode this wiring exists to fix.
+    if !chain.required_leaf_ekus.is_empty() {
+        let mut oids = Vec::with_capacity(chain.required_leaf_ekus.len());
+        for name in &chain.required_leaf_ekus {
+            oids.push(eku_oid(name).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "{}: testcase requires EKU {name:?}, which this \
+                         oracle cannot map to an OID",
+                        chain.label
+                    ),
+                )
+            })?);
+        }
+        policy.required_leaf_eku = Some(oids);
+    }
+
     match validate_path(&validation_chain, &anchors, &policy, &DefaultVerifier) {
         Ok(_) => {}
         Err(e) => {
@@ -175,6 +201,29 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     }
 
     Ok(Verdict::Pass)
+}
+
+/// Map an x509-limbo Extended Key Usage purpose to its OID.
+///
+/// Only the purposes the corpus actually states. `None` for anything
+/// else, which the caller turns into an error rather than a skip: an
+/// oracle that quietly ignores a requirement it was given votes on a
+/// weaker question than it was asked.
+///
+/// The names are limbo's, which are the RFC 5280 §4.2.1.12 `id-kp-*`
+/// labels without the prefix. The OIDs are the arcs under
+/// `id-kp` (1.3.6.1.5.5.7.3) that §4.2.1.12's ASN.1 module defines.
+fn eku_oid(name: &str) -> Option<der::asn1::ObjectIdentifier> {
+    let s = match name {
+        "serverAuth" => "1.3.6.1.5.5.7.3.1",
+        "clientAuth" => "1.3.6.1.5.5.7.3.2",
+        "codeSigning" => "1.3.6.1.5.5.7.3.3",
+        "emailProtection" => "1.3.6.1.5.5.7.3.4",
+        "timeStamping" => "1.3.6.1.5.5.7.3.8",
+        "OCSPSigning" => "1.3.6.1.5.5.7.3.9",
+        _ => return None,
+    };
+    der::asn1::ObjectIdentifier::new(s).ok()
 }
 
 /// Walk the chain leaf-to-anchor, trying each supplied CRL against each

@@ -90,8 +90,19 @@
 //!   valid for the wrong name passes RFC 5280 §6.1 and the corpus calls
 //!   that a FAILURE, so the harness reported its own gap as pkix-path
 //!   being wrong.
-//! * `signature_algorithms`, `key_usage`, `extended_key_usage` are
-//!   inert — the corpus does not exercise them as constraints today.
+//! * `extended_key_usage` is applied: it becomes
+//!   `Chain::required_leaf_ekus`, and the pkix-path oracle sets
+//!   `ValidationPolicy::required_leaf_eku` from it. Until it was, the
+//!   third input of this shape was going unapplied after the §6.1.1
+//!   policy inputs and the peer identity, and the one testcase it
+//!   decides -- `rfc5280::eku::ee-wrong-eku`, a leaf asserting only
+//!   `clientAuth` against a testcase asking `serverAuth` -- read as
+//!   pkix-path being wrong. 14 of 9,807 testcases state a purpose, 10
+//!   `clientAuth` and 4 `serverAuth`, so the other 13 were already
+//!   agreeing by luck rather than by checking. (PKIX-bnh7)
+//! * `signature_algorithms` and `key_usage` are inert — the corpus
+//!   populates `signature_algorithms` on no testcase at all and
+//!   `key_usage` on two, so neither has an oracle yet.
 //! * `peer_certificate_key` (the EE's private key) is deserialised but
 //!   ignored — the harness does no TLS handshake.
 //! * Multi-anchor `trusted_certs` is not yet supported. If a testcase
@@ -390,6 +401,10 @@ struct FilteredTestcase {
     /// DER at iteration time like every other PEM here. Non-empty only
     /// for `has-crl` cases, which `PKIX-ady7.3` made live.
     crls_pem: Vec<String>,
+    /// Extended Key Usage purposes the testcase requires of the leaf,
+    /// carried verbatim from `extended_key_usage`. 14 of the corpus's
+    /// 9,807 testcases state one: 10 `clientAuth` and 4 `serverAuth`.
+    required_leaf_ekus: Vec<String>,
 }
 
 /// Loader for the x509-limbo corpus.
@@ -495,6 +510,7 @@ impl LimboCorpus {
                 trusted_certs_pem: tc.trusted_certs,
                 expected_peer_names: peer_names,
                 crls_pem: tc.crls,
+                required_leaf_ekus: tc.extended_key_usage,
             });
         }
 
@@ -724,6 +740,7 @@ fn build_item(tc: &FilteredTestcase) -> io::Result<CorpusItem> {
 
     let chain = Chain {
         expected_peer_names: tc.expected_peer_names.clone(),
+        required_leaf_ekus: tc.required_leaf_ekus.clone(),
         // x509-limbo testcases do not vary the §6.1.1 inputs.
         initial_policy_inputs: InitialPolicyInputs::default(),
         // Limbo ships exactly the chain; nothing is dropped.

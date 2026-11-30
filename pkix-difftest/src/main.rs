@@ -496,6 +496,17 @@ fn run_corpus(cmd: &CorpusCmd) -> std::io::Result<()> {
             if !name.honours_peer_identity() && !item.chain.expected_peer_names.is_empty() {
                 continue;
             }
+            // And for a stated Extended Key Usage purpose. The same
+            // failure shape a third time: an oracle that cannot be told
+            // which purpose to require would pass a leaf asserting the
+            // wrong one and read as disagreeing with one that checked.
+            // Only pkix-path applies it -- see
+            // `OracleName::honours_required_eku` for why webpki and
+            // pyca cannot be asked for a chosen purpose and why
+            // openssl's `-purpose` is a coarser question.
+            if !name.honours_required_eku() && !item.chain.required_leaf_ekus.is_empty() {
+                continue;
+            }
             match run_oracle(name, &item.chain) {
                 Ok(v) => verdicts.push((name, v)),
                 Err(e) => {

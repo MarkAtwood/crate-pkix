@@ -4,7 +4,7 @@
 > headline attribution has been withdrawn.**
 >
 > Everything below analyses a three-oracle run with 2,902 ground-truth
-> disagreements. The current baseline has **42**, and the old one cannot
+> disagreements. The current baseline has **37**, and the old one cannot
 > be reproduced by the current harness: `honours_peer_identity` now makes
 > OpenSSL and pyca abstain on any chain that states a peer name, which is
 > 9,796 of x509-limbo's 9,807 testcases. In the old run those two oracles

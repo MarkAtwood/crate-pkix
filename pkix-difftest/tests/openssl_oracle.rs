@@ -152,6 +152,7 @@ fn chain_from_pkix_chain_fixtures(leaf_name: &str) -> Chain {
     let root_der = std::fs::read(fix_dir.join("root.der")).expect("read root");
     Chain {
         expected_peer_names: Vec::new(),
+        required_leaf_ekus: Vec::new(),
         initial_policy_inputs: InitialPolicyInputs::default(),
         aux_certs_der: Vec::new(),
         certs_der: vec![leaf_der, root_der],

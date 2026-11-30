@@ -248,26 +248,36 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
     ),
     (
         "harness",
-        "EKU: the knob exists and the harness deliberately leaves it unset",
+        "EKU: the corpus states no requirement, so the knob cannot reach it",
         """
-        `pkix_path::ValidationPolicy::required_leaf_eku` implements
-        exactly this check, including the rule that
-        `anyExtendedKeyUsage` does not satisfy a specific OID. The limbo
-        oracle does not set it, and `oracles/pkix_path.rs` says why:
-        "Adding strictures (required SAN, EKU allowlists, RSA key floor)
-        would make pkix-path stricter than every other oracle by
-        construction -- every chain that fails an extra stricture would
-        then be classified `StricterThanWild`, which is noise, not
-        signal."
+        This group held two entries and now holds one.
+        `rfc5280::eku::ee-wrong-eku` left it: that testcase states
+        `extended_key_usage = ["serverAuth"]` against a leaf asserting
+        only `clientAuth`, the harness now carries the purpose through
+        as `Chain::required_leaf_ekus`, and the limbo oracle sets
+        `pkix_path::ValidationPolicy::required_leaf_eku` from it, so the
+        chain fails as the corpus says it should (PKIX-bnh7).
 
-        So this is the harness's configuration showing through, not a
-        missing capability. Permissive OpenSSL also accepts both and
-        rejects both under `-purpose sslserver`, which is the same knob
-        on the other side. Making the policy a CLI flag is PKIX-7nsf.5.
+        `ee-eku-empty` is not the same defect and that wiring cannot fix
+        it. Its `extended_key_usage` is the empty list -- the testcase
+        requires no purpose of the leaf -- so there is nothing for
+        `required_leaf_eku` to enforce. What makes the chain invalid is
+        the leaf's *own* extension: an `extKeyUsage` present but listing
+        no usages, which RFC 5280 section 4.2.1.12 forbids by ASN.1,
+        `ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId`.
+
+        That is an issuance defect rather than a caller-policy question,
+        so it belongs to the lint layer and not to `validate_path`. It
+        would be classified `scope` rather than `harness` if a lint
+        owned it, and none does: `rfc5280.cert.extensions.syntax` reports
+        extensions that fail to *decode*, and whether an empty SEQUENCE
+        is a decode failure depends on whether the decoder enforces the
+        SIZE constraint. PKIX-0v36 asks that question. Until it is
+        answered this stays `harness`, which is the honest class for
+        "nothing here is wired to see it".
         """,
         [
             "rfc5280::eku::ee-eku-empty",
-            "rfc5280::eku::ee-wrong-eku",
         ],
     ),
     (

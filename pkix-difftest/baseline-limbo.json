@@ -115646,13 +115646,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "rfc5280::eku::ee-wrong-eku",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "leaf certificate is missing required ExtendedKeyUsage OID(s)",
+          "verdict": "fail"
         }
       ]
     },
@@ -117162,18 +117162,6 @@
       "class": "Agreement",
       "ground_truth_agreement": false,
       "name": "rfc5280::eku::ee-eku-empty",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "rfc5280::eku::ee-wrong-eku",
       "verdicts": [
         {
           "oracle": "pkix-path",

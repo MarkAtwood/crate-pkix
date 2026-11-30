@@ -5,7 +5,7 @@ not edit. PKIX-hbzo.2 was filed because an attribution in
 `baseline-limbo-analysis.md` was unverified at this scale; the
 counts here come from the baseline and the certificates.
 
-**38 entries disagree with the corpus's own expected result.**
+**37 entries disagree with the corpus's own expected result.**
 
 ## Who dissents
 
@@ -13,7 +13,7 @@ Derived from the verdicts, never the reason strings: those move
 with OpenSSL and pyca releases, which is why `ci-diff-baseline.sh`
 strips them.
 
-- `uncorroborated` — 38
+- `uncorroborated` — 37
 
 `uncorroborated` is the whole set, and that is a property of the
 harness rather than of these chains: OpenSSL and pyca abstain on
@@ -38,7 +38,6 @@ is about profile strictness rather than path validation.
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
-| `rfc5280::eku::ee-wrong-eku` | failure | pass | pass | fail | harness |
 | `rfc5280::leaf-ku-keycertsign` | failure | pass | pass | fail | scope |
 | `rfc5280::nc::invalid-dnsname-leading-period` | failure | pass | pass | pass | scope |
 | `rfc5280::nc::nc-forbids-same-chain-ica` | success | fail | fail | fail | harness |
@@ -73,7 +72,7 @@ is about profile strictness rather than path validation.
 | `webpki::san::san-critical-with-nonempty-subject` | failure | pass | pass | pass | scope |
 
 **Permissive OpenSSL reaches the same verdict as `pkix-path` on
-33 of 38.** Two independent implementations
+32 of 37.** Two independent implementations
 accepting what the corpus expects to fail is the strongest evidence
 available here that the entry is about which rules a path validator
 owns, not about getting path validation wrong.
@@ -90,7 +89,7 @@ were classified away as out-of-scope in this very file before
 anyone wrote the test down.
 
 - **corpus-expectation** — 2
-- **harness** — 3
+- **harness** — 2
 - **scope** — 33
 
 ### scope: CABF BR CN/SAN consistency, which is a lint not a path check
@@ -160,12 +159,11 @@ Five roots carrying an AKI in various shapes -- all fields populated, only `auth
 - `webpki::aki::root-with-aki-ski-mismatch`
 - `webpki::malformed-aia`
 
-### harness: EKU: the knob exists and the harness deliberately leaves it unset
+### harness: EKU: the corpus states no requirement, so the knob cannot reach it
 
-`pkix_path::ValidationPolicy::required_leaf_eku` implements exactly this check, including the rule that `anyExtendedKeyUsage` does not satisfy a specific OID. The limbo oracle does not set it, and `oracles/pkix_path.rs` says why: "Adding strictures (required SAN, EKU allowlists, RSA key floor) would make pkix-path stricter than every other oracle by construction -- every chain that fails an extra stricture would then be classified `StricterThanWild`, which is noise, not signal." So this is the harness's configuration showing through, not a missing capability. Permissive OpenSSL also accepts both and rejects both under `-purpose sslserver`, which is the same knob on the other side. Making the policy a CLI flag is PKIX-7nsf.5.
+This group held two entries and now holds one. `rfc5280::eku::ee-wrong-eku` left it: that testcase states `extended_key_usage = ["serverAuth"]` against a leaf asserting only `clientAuth`, the harness now carries the purpose through as `Chain::required_leaf_ekus`, and the limbo oracle sets `pkix_path::ValidationPolicy::required_leaf_eku` from it, so the chain fails as the corpus says it should (PKIX-bnh7). `ee-eku-empty` is not the same defect and that wiring cannot fix it. Its `extended_key_usage` is the empty list -- the testcase requires no purpose of the leaf -- so there is nothing for `required_leaf_eku` to enforce. What makes the chain invalid is the leaf's *own* extension: an `extKeyUsage` present but listing no usages, which RFC 5280 section 4.2.1.12 forbids by ASN.1, `ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId`. That is an issuance defect rather than a caller-policy question, so it belongs to the lint layer and not to `validate_path`. It would be classified `scope` rather than `harness` if a lint owned it, and none does: `rfc5280.cert.extensions.syntax` reports extensions that fail to *decode*, and whether an empty SEQUENCE is a decode failure depends on whether the decoder enforces the SIZE constraint. PKIX-0v36 asks that question. Until it is answered this stays `harness`, which is the honest class for "nothing here is wired to see it".
 
 - `rfc5280::eku::ee-eku-empty`
-- `rfc5280::eku::ee-wrong-eku`
 
 ### harness: the harness cannot express a multi-anchor trust store
 

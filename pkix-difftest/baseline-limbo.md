@@ -13,7 +13,7 @@
 
 ## Ground-truth disagreements
 
-38 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
+37 chain(s) where pkix-path's verdict disagrees with the corpus's expected verdict. This category is orthogonal to oracle-classification — it counts pkix-path-vs-PKITS only, regardless of what the other oracles say.
 
 ### `crl::issuer-no-keyusage-extension`
 
@@ -50,13 +50,6 @@
 * Verdicts:
   * pkix-path: Pass
 
-### `rfc5280::eku::ee-wrong-eku`
-
-* Ground truth: DISAGREES
-* Class: `Agreement`
-* Verdicts:
-  * pkix-path: Pass
-
 ### `rfc5280::leaf-ku-keycertsign`
 
 * Ground truth: DISAGREES
@@ -85,7 +78,14 @@
 * Verdicts:
   * pkix-path: Pass
 
-_(28 additional ground-truth disagreement(s) omitted; see JSON report.)_
+### `rfc5280::nc::not-allowed-in-ee-noncritical`
+
+* Ground truth: DISAGREES
+* Class: `Agreement`
+* Verdicts:
+  * pkix-path: Pass
+
+_(27 additional ground-truth disagreement(s) omitted; see JSON report.)_
 
 ## Agreement (9759)
 
