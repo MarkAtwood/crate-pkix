@@ -61,7 +61,7 @@ serde = ["dep:serde", "dep:base64ct"]
 # ECDSA curves are chosen from the issuer's SubjectPublicKeyInfo, and the
 # digest from the signature algorithm (ecdsa-with-SHA256/384/512), so any
 # enabled curve verifies with any of the three digests.
-rustcrypto = ["rsa", "p256", "p384", "p521", "bp224", "bp256", "bp384", "bp512", "sm2", "ml-dsa", "ed448", "ed25519"]
+rustcrypto = ["rsa", "rsa-noncanonical-key", "p256", "p384", "p521", "bp224", "bp256", "bp384", "bp512", "sm2", "ml-dsa", "ed448", "ed25519"]
 rsa        = ["dep:rsa", "dep:sha2"]
 p256       = ["dep:p256", "dep:sha2"]
 p384       = ["dep:p384", "dep:sha2"]
@@ -105,12 +105,28 @@ rsa-sha1   = ["rsa", "dep:sha1"]
 # and they deviate in opposite directions: Germany's 3R-CA and 4R-CA omit
 # the leading zero their 0xC0000001 exponent requires, so it reads
 # negative, while Austria's a-sign Premium CA and a-sign uni pad the
-# exponent 3 to `02 04 00 00 00 03`. OpenSSL tolerates both.
+# exponent 3 to `02 04 00 00 00 03`. OpenSSL reads all four.
 #
-# OFF BY DEFAULT because it reinterprets input rather than merely
-# relaxing a length check -- see `rsa_public_key_lenient`. Nothing else
-# becomes lenient: `rsa::PublicKey::new` still applies every check it
-# applies to a conformant key.
+# IN THE DEFAULT UMBRELLA, decided deliberately rather than drifted into.
+# The measured blast radius is those four certificates out of 2,409
+# self-issued in the vendored corpus, and the lenient parse runs only
+# after the strict one has failed, so a conformant key never reaches it.
+#
+# What made it the right default: both encodings denote the same value,
+# so stripping leading zeros cannot yield a different key than intended;
+# the SPKI sits inside the signed TBSCertificate, so an attacker cannot
+# re-encode a valid certificate into another valid one; and
+# `rsa::PublicKey::new` still applies every check it applies to a
+# conformant key, so a key that is weak rather than mis-encoded is
+# refused exactly as before. Only the parse is lenient.
+#
+# The argument against was MASKING -- with this on, an operator does not
+# learn their CA emits malformed DER, because `verify_signature` has no
+# channel to report a deviation beside a success. That is real, and the
+# answer is `rsa_public_key_lenient`, which returns the deviation to a
+# caller who asks. A caller auditing a bundle calls it; a caller
+# validating a path gets the key. Turning the feature off restores the
+# refusal for anyone who would rather be told.
 rsa-noncanonical-key = ["rsa"]
 # SM2 (GB/T 32918) over SM3, OID 1.2.156.10197.1.501. Nine self-issued
 # roots in third_party/trust-stores/cn-sm2/ use it: CFCA, UniTrust, GDCA

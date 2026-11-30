@@ -698,7 +698,8 @@ fn rsa_public_key(
         .ok_or_else(VerificationError::malformed_key)?;
     match rsa::PublicKey::from_pkcs1_der(key_bytes) {
         Ok(key) => Ok(key),
-        // The lenient retry, and only when asked for at compile time.
+        // The lenient retry. In the `rustcrypto` umbrella, so this is
+        // the default path for the four certificates that need it.
         //
         // Deliberately NOT reported from here. `verify_signature`
         // returns `Result<(), VerificationError>` and has no channel for
@@ -711,8 +712,11 @@ fn rsa_public_key(
         // A caller auditing a bundle calls that; a caller validating a
         // path gets the key.
         //
-        // The feature being off by default is what keeps this honest: a
-        // build that has not opted in behaves exactly as before.
+        // Turning `rsa-noncanonical-key` OFF restores the refusal, which
+        // is what an operator who would rather be told should do. The
+        // decision to make it the default was measured: four
+        // certificates of 2,409 self-issued in the vendored corpus
+        // change answer, and nothing else does.
         #[cfg(feature = "rsa-noncanonical-key")]
         Err(_) => rsa_public_key_lenient(spki).map(|(key, _deviation)| key),
         #[cfg(not(feature = "rsa-noncanonical-key"))]
