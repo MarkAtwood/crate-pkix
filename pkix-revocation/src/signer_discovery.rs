@@ -97,6 +97,33 @@ const OID_SUBJECT_KEY_IDENTIFIER: der::asn1::ObjectIdentifier =
 /// scenario this matters in.
 ///
 /// [nwsd]: crate::CrlChecker::new_with_signer_discovery
+/// # Bundle order is observable
+///
+/// Both walks take the **first** match in `bundle` order, and that is a
+/// contract rather than an implementation detail: a caller whose bundle
+/// holds two certificates that both satisfy the same test gets the
+/// earlier one, deterministically, and reordering the bundle changes the
+/// answer.
+///
+/// It matters in different degrees for the two walks:
+///
+/// - The AKI/SKI walk is order-sensitive only for a bundle holding two
+///   certificates with the **same key identifier**, which means the same
+///   key. Either is a correct answer to "which certificate holds the key
+///   that signed this CRL", and the CRL signature check behind this
+///   accepts both.
+/// - The DN fallback is order-sensitive for any two certificates sharing
+///   the issuer's subject DN — a rollover pair, say, where the two hold
+///   *different* keys. Here the choice is load-bearing: pick the wrong
+///   one and the CRL signature check fails, so the caller sees
+///   `CrlSignatureInvalid` rather than a correct verdict. A caller with
+///   a rollover bundle and no AKI on the CRL should order the bundle
+///   newest-first, or supply CRLs that carry an AKI.
+///
+/// Sorting the bundle is therefore the caller's lever, and this function
+/// will not sort it for them: there is no ordering this crate could
+/// choose that is right for every caller, and a stable documented order
+/// is more useful than an arbitrary one.
 pub fn discover_crl_signer<'a>(
     bundle: &'a [Certificate],
     crl: &CertificateList,
@@ -149,7 +176,36 @@ pub fn discover_crl_signer<'a>(
 /// Returns `true` iff a self-signed cert is reachable. A bundle of size
 /// `N` is walked at most `N + 1` steps; cycle detection uses subject-DN
 /// equality to avoid quadratic memory.
-pub(crate) fn reaches_self_signed(bundle: &[Certificate], signer: &Certificate) -> bool {
+///
+/// # Why this is public
+///
+/// [`discover_crl_signer`] is public and this was not, so a caller doing
+/// their own discovery — picking a signer from a bundle by some rule of
+/// their own, or holding the bundle in a shape that function does not
+/// take — could not apply the same RFC 5280 §6.3.3(f) gate this crate
+/// applies internally. They would have had to reimplement the walk, and
+/// a reimplementation that got the AKI strictness wrong would answer
+/// `true` for a signer that does not reach an anchor, with no signature
+/// check behind it to catch the mistake.
+///
+/// So the pair is public together. What a caller gets is the structural
+/// half of §6.3.3(f) and nothing more: reachability, no signature
+/// verification, no revocation check on anything along the way.
+pub fn reaches_self_signed(bundle: &[Certificate], signer: &Certificate) -> bool {
+    // Decode each candidate's SKI once, here, rather than once per
+    // `find_parent` call. The walk calls `find_parent` up to
+    // `bundle.len() + 1` times and each call used to decode the SKI of
+    // every candidate it examined, so a bundle of N certificates cost
+    // O(N²) DER decodes for one construction. PKITS §4.5 bundles are two
+    // or three certificates and the difference is microseconds; the shape
+    // matters because `pkix-chain` composes this with
+    // `pkix-path-builder`, which can hand over a much larger pool.
+    //
+    // `None` for a candidate carrying no SKI, kept in place rather than
+    // filtered, so the index stays positionally aligned with `bundle` and
+    // first-match-in-bundle-order is still what the walk observes.
+    let skis: Vec<Option<OctetString>> = bundle.iter().map(cert_subject_key_id).collect();
+
     // Bounded walk: at most one step per bundle entry, plus one to detect
     // the self-signed terminator. A cycle (which should not occur in a
     // well-formed bundle) would re-visit a subject DN we've already seen.
@@ -179,7 +235,7 @@ pub(crate) fn reaches_self_signed(bundle: &[Certificate], signer: &Certificate) 
 
         // Find the parent: prefer AKI on `current` matching SKI on parent,
         // fall back to subject-DN matching `current.issuer`.
-        let parent = find_parent(bundle, current);
+        let parent = find_parent(bundle, &skis, current);
         match parent {
             Some(p) => current = p,
             None => return false,
@@ -196,15 +252,24 @@ pub(crate) fn reaches_self_signed(bundle: &[Certificate], signer: &Certificate) 
 /// Does not return `cert` itself unless it is the only DN match and is
 /// self-signed (in which case the caller's self-signed check handles it
 /// at the next iteration).
-fn find_parent<'a>(bundle: &'a [Certificate], cert: &Certificate) -> Option<&'a Certificate> {
+fn find_parent<'a>(
+    bundle: &'a [Certificate],
+    skis: &[Option<OctetString>],
+    cert: &Certificate,
+) -> Option<&'a Certificate> {
+    debug_assert_eq!(
+        skis.len(),
+        bundle.len(),
+        "`skis` is indexed by bundle position"
+    );
     if let Some(aki) = cert_authority_key_id(cert) {
-        for candidate in bundle {
+        for (i, candidate) in bundle.iter().enumerate() {
             // Skip the cert itself to prevent trivial self-loops when a
             // non-self-signed cert appears once in the bundle.
             if core::ptr::eq(candidate, cert) {
                 continue;
             }
-            if let Some(ski) = cert_subject_key_id(candidate) {
+            if let Some(ski) = skis[i].as_ref() {
                 if ski.as_bytes() == aki.as_bytes() {
                     return Some(candidate);
                 }
@@ -432,7 +497,7 @@ mod tests {
         // bridge names, wrong key. `ptr::eq` does not skip it.
         let impostor = vec![bridge.clone()];
         assert!(
-            find_parent(&impostor, &bridge).is_none(),
+            find_parent_in(&impostor, &bridge).is_none(),
             "AKI named a key absent from the bundle, so the DN match must \
              not be accepted as the parent"
         );
@@ -440,12 +505,137 @@ mod tests {
         // Control: with the certificate the AKI actually names, the walk
         // succeeds and picks that one rather than the DN twin.
         let bundle = vec![bridge.clone(), new_key_ca.clone()];
-        let parent = find_parent(&bundle, &bridge).expect("the named key is present");
+        let parent = find_parent_in(&bundle, &bridge).expect("the named key is present");
         assert_eq!(
             cert_subject_key_id(parent).expect("parent SKI").as_bytes(),
             ca_ski.as_bytes(),
             "the AKI/SKI match must win over the same-DN twin"
         );
+    }
+
+    /// A CRL with its AKI extension removed, so the DN fallback is
+    /// reachable at all.
+    ///
+    /// Every PKITS CRL carries an AKI, which is why the fallback has
+    /// never been exercised: `discover_crl_signer` takes the AKI/SKI
+    /// branch and returns before reaching it. Dropping the extension is
+    /// the only way to get there, and it is sound to do here because the
+    /// fallback's own precondition is "no AKI keyIdentifier was
+    /// present" -- the edited CRL is exactly the input the branch
+    /// exists for. The signature is invalidated by the edit and nothing
+    /// in these tests verifies it; discovery is a lookup, and the
+    /// signature check lives in `check_revocation`.
+    fn crl_without_aki(name: &str) -> CertificateList {
+        let mut crl = load_crl(&pkits_crl(name));
+        let exts = crl
+            .tbs_cert_list
+            .crl_extensions
+            .as_mut()
+            .expect("PKITS CRLs carry extensions");
+        exts.retain(|e| e.extn_id != OID_AUTHORITY_KEY_IDENTIFIER);
+        assert!(
+            crl_authority_key_id(&crl).is_none(),
+            "the point of this fixture is that the AKI is gone"
+        );
+        crl
+    }
+
+    /// Two certificates with the SAME key identifier: the first in
+    /// bundle order wins.
+    ///
+    /// Either is a correct answer -- the same key identifier means the
+    /// same key, so both hold the key that signed the CRL and the
+    /// signature check behind this accepts either. What the test pins is
+    /// that the choice is *deterministic* and documented, so a refactor
+    /// cannot quietly make it depend on something else.
+    #[test]
+    fn the_aki_ski_walk_takes_the_first_match_in_bundle_order() {
+        let ca = load_cert(&pkits_cert("BasicSelfIssuedNewKeyCACert"));
+        let crl = load_crl(&pkits_crl("BasicSelfIssuedNewKeyCACRL"));
+
+        // A second copy: same SKI bytes by construction.
+        let twin = ca.clone();
+        assert_eq!(
+            cert_subject_key_id(&ca).expect("SKI").as_bytes(),
+            cert_subject_key_id(&twin).expect("SKI").as_bytes(),
+        );
+
+        let bundle = vec![ca.clone(), twin.clone()];
+        let picked = discover_crl_signer(&bundle, &crl).expect("one of the two");
+        assert!(
+            core::ptr::eq(picked, &bundle[0]),
+            "the first match in bundle order must win"
+        );
+
+        // And the other way round, to show it is position and not
+        // identity doing the choosing.
+        let reversed = vec![twin, ca];
+        let picked = discover_crl_signer(&reversed, &crl).expect("one of the two");
+        assert!(core::ptr::eq(picked, &reversed[0]));
+    }
+
+    /// The DN fallback also takes the first match in bundle order, and
+    /// here the choice is load-bearing.
+    ///
+    /// The two certificates share the issuer's subject DN but hold
+    /// DIFFERENT keys -- a rollover pair. Pick the wrong one and the CRL
+    /// signature check downstream fails, so a caller sees
+    /// `CrlSignatureInvalid` rather than a correct verdict. That is why
+    /// the order contract is documented on the function rather than left
+    /// implicit, and why the remedy named there is for the caller to
+    /// order the bundle or supply CRLs that carry an AKI.
+    ///
+    /// Never exercised before this: every PKITS CRL carries an AKI, so
+    /// `discover_crl_signer` returned from the AKI/SKI branch and this
+    /// code was unreachable from any test.
+    #[test]
+    fn the_dn_fallback_takes_the_first_match_in_bundle_order() {
+        let crl = crl_without_aki("BasicSelfIssuedNewKeyCACRL");
+        // Both carry `CN=Basic Self-Issued New Key CA` as their subject
+        // -- the CRL's issuer -- and hold different keys. The second is
+        // the bridge certificate PKITS §4.5 uses for the rollover.
+        let new_key_ca = load_cert(&pkits_cert("BasicSelfIssuedNewKeyCACert"));
+        let old_key_ca = load_cert(&pkits_cert("BasicSelfIssuedNewKeyOldWithNewCACert"));
+
+        let crl_issuer = &crl.tbs_cert_list.issuer;
+        let matches_issuer =
+            |c: &Certificate| names_match(c.tbs_certificate().subject(), crl_issuer);
+        assert!(
+            matches_issuer(&new_key_ca) && matches_issuer(&old_key_ca),
+            "both fixtures must share the CRL issuer's DN, or this tests nothing"
+        );
+        assert_ne!(
+            cert_subject_key_id(&new_key_ca).expect("SKI").as_bytes(),
+            cert_subject_key_id(&old_key_ca).expect("SKI").as_bytes(),
+            "and must hold different keys, which is what makes the choice matter"
+        );
+
+        let bundle = vec![new_key_ca.clone(), old_key_ca.clone()];
+        let picked = discover_crl_signer(&bundle, &crl).expect("a DN match");
+        assert!(
+            core::ptr::eq(picked, &bundle[0]),
+            "first DN match in bundle order"
+        );
+
+        let reversed = vec![old_key_ca, new_key_ca];
+        let picked = discover_crl_signer(&reversed, &crl).expect("a DN match");
+        assert!(
+            core::ptr::eq(picked, &reversed[0]),
+            "and reordering the bundle changes the answer -- which is the \
+             contract, not a defect"
+        );
+    }
+
+    /// `find_parent` with the SKI index built from the bundle.
+    ///
+    /// Production callers build the index once outside the walk (that is
+    /// the point of it); a test asking one question builds it inline.
+    fn find_parent_in<'a>(
+        bundle: &'a [Certificate],
+        cert: &Certificate,
+    ) -> Option<&'a Certificate> {
+        let skis: Vec<Option<OctetString>> = bundle.iter().map(cert_subject_key_id).collect();
+        find_parent(bundle, &skis, cert)
     }
 
     /// A child with no AKI at all still falls back to the issuer-DN match,
@@ -459,7 +649,7 @@ mod tests {
         if cert_authority_key_id(&root).is_none() {
             let bundle = vec![root.clone()];
             assert!(
-                find_parent(&bundle, &root).is_some(),
+                find_parent_in(&bundle, &root).is_some(),
                 "with no AKI the DN fallback is all there is"
             );
         }

@@ -427,6 +427,54 @@ impl<V: SignatureVerifier> CrlChecker<V> {
     ///
     /// **The bundle slice is not retained.** Only the discovered signer
     /// `Certificate` is cloned and stored.
+    ///
+    /// # Contract between `bundle` and `cert_to_check`
+    ///
+    /// There is none, and that is the point worth stating: nothing here
+    /// relates the two, and nothing checks that a caller has related
+    /// them sensibly. Four questions a caller cannot answer from the
+    /// signature:
+    ///
+    /// **Must `cert_to_check` appear in `bundle`?** No. The RFC 5280
+    /// §6.3.3(f) reachability walk starts at the *discovered signer* and
+    /// goes up; it never looks at `cert_to_check`. A caller composing
+    /// this with chain validation might reasonably assume
+    /// `cert_to_check` is the leaf, `bundle` the intermediates and root,
+    /// and that this constructor sanity-checks the relationship. It does
+    /// not.
+    ///
+    /// **Must `bundle` be the same bundle the chain was built from?**
+    /// No, and this is the footgun. Discovery walks whatever `bundle`
+    /// holds. A bundle that provides a self-signed anchor for some
+    /// *unrelated* party satisfies the reachability walk, so this
+    /// returns `Ok` for a `cert_to_check` in an entirely different trust
+    /// domain. The mistake surfaces later as
+    /// [`Error::CrlIssuerMismatch`] or a signature failure at
+    /// [`RevocationChecker::check_revocation`] time, not here — so a
+    /// caller who accidentally re-used a previous chain's bundle gets no
+    /// signal at the point of the error.
+    ///
+    /// **What if `cert_to_check` is itself in `bundle`?** Nothing
+    /// special. It is a legal shape — a self-issued bridge can be both —
+    /// and the walk treats it as any other candidate.
+    ///
+    /// **What relates them, then?** The CRL. Discovery finds the
+    /// certificate in `bundle` that signed *this CRL*, and
+    /// `check_revocation` then refuses a CRL whose issuer is not
+    /// `cert_to_check`'s issuer. So a mis-wired bundle is caught, but by
+    /// the CRL rather than by either argument, and one call later than a
+    /// caller would want.
+    ///
+    /// The reason it is left this way rather than cross-checked: a
+    /// cross-check would have to decide what "consistent" means, and
+    /// every candidate rule is either too weak to catch the real mistake
+    /// (same trust domain? the unrelated-anchor bundle passes) or
+    /// stronger than RFC 5280 requires (`cert_to_check`'s issuer must be
+    /// in `bundle`? an indirect CRL legitimately breaks that). The
+    /// caller knows which bundle is which; this constructor does not.
+    ///
+    /// [`Error::CrlIssuerMismatch`]: crate::Error::CrlIssuerMismatch
+    /// [`RevocationChecker::check_revocation`]: crate::RevocationChecker::check_revocation
     pub fn new_with_signer_discovery(
         crl_der: impl AsRef<[u8]>,
         bundle: &[Certificate],
