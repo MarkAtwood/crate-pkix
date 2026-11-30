@@ -90,8 +90,8 @@ why = """
 # RFC 9654's sizes so that whoever adds nonces does not implement 8954's
 # retired 32-octet cap, and ocsp.rs records what 9654 section 3.1 says
 # about replay in a nonce's absence and which part of that this checker
-# does bound. The absent-nextUpdate branch that does the bounding has no
-# test: PKIX-3e5r.
+# does bound. The absent-nextUpdate branch that does the bounding is
+# pinned by `check_response_freshness`'s unit tests (PKIX-3e5r).
 acknowledged_updates = ["8954", "9654"]
 
 [rfc5755]

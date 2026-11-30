@@ -1,11 +1,20 @@
 //! The exact instants at which a CRL or an OCSP response stops being fresh.
 //!
 //! Four comparisons decide freshness on the CRL path and six on the OCSP
-//! path, and each appears twice: once in `check_revocation`, once in
-//! `check_revocation_against_anchor`. Every test in the suite ran at a
-//! `now` comfortably inside the validity window, so not one of those
-//! comparisons had its boundary pinned: `<` could become `<=`, or `>`
-//! become `>=`, and nothing failed.
+//! path, and each is reachable through two entry points:
+//! `check_revocation` and `check_revocation_against_anchor`. Every test
+//! in the suite ran at a `now` comfortably inside the validity window, so
+//! not one of those comparisons had its boundary pinned: `<` could become
+//! `<=`, or `>` become `>=`, and nothing failed.
+//!
+//! One OCSP comparison is not reachable from here at all, and is pinned
+//! by unit tests on `check_response_freshness` instead: a response that
+//! carries no `nextUpdate`. Proving that needs a signed response with the
+//! field absent, no fixture has one, and PKIX-3e5r records why generating
+//! one is harder than it sounds -- the generator rotates its CA key and
+//! `cryptography` 41 cannot pin an OCSP `producedAt`, so a response built
+//! today is future-dated against the clock this file and three others
+//! share. Extracting the predicate was the cheaper route.
 //!
 //! Both directions are defects. Rejecting a certificate's status one
 //! second early turns a usable CRL into `CrlExpired` and strands a caller

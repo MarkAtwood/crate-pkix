@@ -274,29 +274,19 @@ impl<V: SignatureVerifier> OcspChecker<V> {
             return Err(Error::OcspCertIdMismatch);
         }
 
-        // (8) Check validity windows.
-        //
-        // producedAt must not be in the future.  A future-dated `producedAt` is
-        // structurally suspicious — a legitimate responder cannot claim to have
-        // produced a response after "now".  This is not a case of the responder
-        // saying "unknown"; it is a malformed or tampered response, so we return
-        // `OcspMalformed` rather than `OcspStatusUnknown`.
-        if self.now_unix < produced_at {
-            return Err(Error::OcspMalformed);
-        }
-        // thisUpdate ≤ now: the SingleResponse is not yet valid (stale clock or
-        // pre-dated response).  This is the same freshness failure as a past-due
-        // nextUpdate, so return `OcspExpired` for consistent caller semantics.
-        let this_update = single.this_update.as_ref().to_unix_duration().as_secs();
-        if self.now_unix < this_update {
-            return Err(Error::OcspExpired);
-        }
-        // now ≤ nextUpdate: absent nextUpdate is treated as stale (no freshness
-        // guarantee means we cannot rely on the response).
-        let next_update = single.next_update.as_ref().ok_or(Error::OcspExpired)?;
-        if self.now_unix > next_update.as_ref().to_unix_duration().as_secs() {
-            return Err(Error::OcspExpired);
-        }
+        // (8) Check validity windows. See `check_response_freshness`,
+        // which holds all three comparisons so they can be tested
+        // without a signed response — the absent-`nextUpdate` case
+        // cannot be reached any other way.
+        check_response_freshness(
+            self.now_unix,
+            produced_at,
+            single.this_update.as_ref().to_unix_duration().as_secs(),
+            single
+                .next_update
+                .as_ref()
+                .map(|t| t.as_ref().to_unix_duration().as_secs()),
+        )?;
 
         // (9) Return based on certStatus.
         match single.cert_status {
@@ -761,6 +751,71 @@ fn resolve_signing_key_for_response<'a, V: SignatureVerifier>(
 /// responder certificate's validity period has to contain, and as the
 /// value step (8) refuses when it is in the future. Declared here rather
 /// than inline so those two cannot read it differently.
+/// The three comparisons that decide whether an OCSP `SingleResponse` is
+/// fresh enough to act on.
+///
+/// Extracted from `check_against_issuer_identity` so each comparison can
+/// be tested directly. Both `check_revocation` and
+/// `check_revocation_against_anchor` reach the OCSP freshness rules
+/// through that one method, so this is the only place the rules live.
+///
+/// # The rules
+///
+/// - `now < producedAt` → [`Error::OcspMalformed`]. A legitimate
+///   responder cannot claim to have produced a response after "now", so
+///   a future-dated `producedAt` is a malformed or tampered response
+///   rather than the responder saying "unknown".
+/// - `now < thisUpdate` → [`Error::OcspExpired`]. The response is not
+///   yet valid, from a stale clock or a pre-dated response. Reported as
+///   expired rather than malformed because it is the same freshness
+///   failure as a past-due `nextUpdate`, and a caller that handles one
+///   wants to handle the other.
+/// - `nextUpdate` absent → [`Error::OcspExpired`].
+/// - `now > nextUpdate` → [`Error::OcspExpired`].
+///
+/// Both ends are inclusive: a response is usable *at* `thisUpdate` and
+/// *at* `nextUpdate`. `tests/freshness_window_boundaries.rs` pins those
+/// instants through a signed response; the unit tests below pin the same
+/// comparisons plus the absent case.
+///
+/// # Why an absent `nextUpdate` is refused rather than accepted
+///
+/// RFC 6960 §4.2.2.1 makes `nextUpdate` optional, and its absence means
+/// "newer revocation information is available all the time". Taking that
+/// at face value would make such a response usable forever, which is the
+/// fail-open direction: the window exists to bound how long a stale
+/// response can suppress a revocation, and a response with no window
+/// cannot bound anything.
+///
+/// It also matters for replay. Without a nonce — this checker is offline
+/// and generates no requests, so there is never one — nothing binds a
+/// response to a request, and [RFC 9654][rfc9654] §3.1 notes that an
+/// on-path attacker can therefore replay an earlier response. The
+/// response's own validity window is the only bound on how long that
+/// works. A response with no `nextUpdate` has no bound at all, so
+/// refusing it is what keeps a captured response from being replayable
+/// indefinitely.
+///
+/// [rfc9654]: https://www.rfc-editor.org/rfc/rfc9654#section-3.1
+fn check_response_freshness(
+    now_unix: u64,
+    produced_at: u64,
+    this_update: u64,
+    next_update: Option<u64>,
+) -> crate::Result<()> {
+    if now_unix < produced_at {
+        return Err(Error::OcspMalformed);
+    }
+    if now_unix < this_update {
+        return Err(Error::OcspExpired);
+    }
+    let next_update = next_update.ok_or(Error::OcspExpired)?;
+    if now_unix > next_update {
+        return Err(Error::OcspExpired);
+    }
+    Ok(())
+}
+
 fn produced_at_unix_secs(basic: &BasicOcspResponse) -> u64 {
     basic
         .tbs_response_data
@@ -828,5 +883,122 @@ mod tests {
             matches!(result, Err(Error::OcspMalformed)),
             "unknown hash OID must return OcspMalformed"
         );
+    }
+
+    // --- check_response_freshness ---------------------------------------
+    //
+    // These are the comparisons `tests/freshness_window_boundaries.rs`
+    // pins through a signed response. They are repeated here because one
+    // of them -- an absent `nextUpdate` -- cannot be reached that way:
+    // it needs a response with no `nextUpdate` field, the fixture
+    // generator rotates its CA key on every run, and `cryptography` 41
+    // cannot pin an OCSP response's `producedAt`, so such a fixture
+    // would be future-dated against the clock four test files share.
+    //
+    // Oracle: RFC 6960 §4.2.2.1 for the field's optionality, and
+    // RFC 9654 §3.1 for why its absence is refused rather than taken to
+    // mean "available all the time".
+
+    /// A response inside its window, with room on both sides.
+    #[test]
+    fn freshness_accepts_a_response_inside_its_window() {
+        assert!(check_response_freshness(500, 100, 100, Some(1000)).is_ok());
+    }
+
+    /// Both ends are inclusive. These are the two instants a mutation
+    /// from `<` to `<=` (or `>` to `>=`) would move, and the reason the
+    /// boundary suite exists.
+    #[test]
+    fn freshness_is_inclusive_at_both_ends() {
+        assert!(
+            check_response_freshness(100, 100, 100, Some(1000)).is_ok(),
+            "usable at thisUpdate"
+        );
+        assert!(
+            check_response_freshness(1000, 100, 100, Some(1000)).is_ok(),
+            "usable at nextUpdate"
+        );
+    }
+
+    /// One second outside either end is refused, and both report
+    /// `OcspExpired` so a caller handling one handles the other.
+    #[test]
+    fn freshness_refuses_one_second_outside_either_end() {
+        assert!(matches!(
+            check_response_freshness(99, 50, 100, Some(1000)),
+            Err(Error::OcspExpired)
+        ));
+        assert!(matches!(
+            check_response_freshness(1001, 100, 100, Some(1000)),
+            Err(Error::OcspExpired)
+        ));
+    }
+
+    /// A future-dated `producedAt` is malformed rather than expired: a
+    /// legitimate responder cannot have produced a response after now.
+    /// Distinct from the `thisUpdate` case on purpose, and checked
+    /// first, so a response that is both reports the structural fault.
+    #[test]
+    fn freshness_reports_a_future_produced_at_as_malformed() {
+        assert!(matches!(
+            check_response_freshness(100, 101, 100, Some(1000)),
+            Err(Error::OcspMalformed)
+        ));
+        // producedAt in the future AND outside the window: malformed
+        // wins, because the comparison runs first.
+        assert!(matches!(
+            check_response_freshness(100, 101, 200, Some(1000)),
+            Err(Error::OcspMalformed)
+        ));
+    }
+
+    /// THE CASE THIS EXTRACTION EXISTS FOR. An absent `nextUpdate` is
+    /// refused, not treated as "valid indefinitely".
+    ///
+    /// RFC 6960 §4.2.2.1 makes the field optional and reads its absence
+    /// as "newer revocation information is available all the time".
+    /// Honouring that literally is the fail-open direction: the window
+    /// is what bounds how long a stale response can suppress a
+    /// revocation, and without a nonce to bind a response to a request
+    /// it is also the only bound on how long a captured response can be
+    /// replayed (RFC 9654 §3.1). A response with no `nextUpdate` bounds
+    /// neither.
+    ///
+    /// If this branch regressed to `Ok(())`, a single captured
+    /// nextUpdate-less response would be replayable forever and nothing
+    /// else in the suite would fail.
+    #[test]
+    fn freshness_refuses_a_response_with_no_next_update() {
+        assert!(
+            matches!(
+                check_response_freshness(500, 100, 100, None),
+                Err(Error::OcspExpired)
+            ),
+            "an absent nextUpdate means no freshness guarantee, so the \
+             response cannot be relied on"
+        );
+    }
+
+    /// The absent case is refused however healthy the rest of the
+    /// response looks — including at the exact instant of `thisUpdate`,
+    /// where a reader might expect "as fresh as it gets" to win.
+    #[test]
+    fn freshness_refuses_an_absent_next_update_even_at_this_update() {
+        assert!(matches!(
+            check_response_freshness(100, 100, 100, None),
+            Err(Error::OcspExpired)
+        ));
+    }
+
+    /// Order of precedence between the two refusals: a future
+    /// `producedAt` is reported as malformed even when `nextUpdate` is
+    /// also absent. Pinned because reordering the checks would silently
+    /// change which error a caller sees.
+    #[test]
+    fn freshness_prefers_malformed_over_expired() {
+        assert!(matches!(
+            check_response_freshness(100, 500, 100, None),
+            Err(Error::OcspMalformed)
+        ));
     }
 }
