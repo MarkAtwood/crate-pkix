@@ -171,3 +171,98 @@ fn check_shape_is_callable_with_every_profile() {
         );
     }
 }
+
+/// Every profile asks the §4.2.1.6 empty-subject question, and the rule
+/// is in the baseline rather than bolted onto one profile.
+///
+/// `rfc5280.cert.san.required_when_subject_empty` enforces a plain
+/// §4.2.1.6 MUST: "If the subject field contains an empty sequence,
+/// then the issuing CA MUST include a subjectAltName extension that is
+/// marked as critical." It names no use case, so no profile has a
+/// reason to skip it.
+///
+/// It was `BasicTlsProfile`-only until `PKIX-h765`, excluded from the
+/// baseline because adding it *together with*
+/// `rfc5280.cert.bc.leaf_not_ca` failed
+/// `check_basic_smime_shape_ok_on_smime_leaf`. Only the other lint
+/// fired -- `smime-self-signed-365d.der` asserts `cA=TRUE` -- and this
+/// one could not have, since that fixture's subject is not empty. Two
+/// lints excluded together because they failed together, one of them
+/// innocent.
+///
+/// Pinned so a future refactor cannot drop it back out, and pinned
+/// across all eight profiles rather than on the baseline alone, because
+/// the failure mode `rfc5280_baseline_lints` exists to prevent is a
+/// lint reaching seven of the eight.
+#[test]
+fn the_baseline_carries_the_empty_subject_san_rule() {
+    const ID: &str = "rfc5280.cert.san.required_when_subject_empty";
+
+    assert!(
+        baseline_ids().iter().any(|i| i == ID),
+        "the baseline must carry {ID}; got {:?}",
+        baseline_ids()
+    );
+
+    for (name, profile) in all_profiles() {
+        let got = ids(profile.as_ref());
+        assert_eq!(
+            got.iter().filter(|i| *i == ID).count(),
+            1,
+            "{name} must carry {ID} exactly once (twice means it is \
+             registered on top of the baseline, which panics the runner \
+             on duplicate ids); got {got:?}"
+        );
+    }
+}
+
+/// And it fires, through every profile, on a certificate that breaks
+/// the rule.
+///
+/// The test above pins the registration. Registration alone would be
+/// satisfied by a lint that can never fire, which is the shape of a
+/// check that looks like coverage and is not. So this asserts the
+/// verdict on `si-int-noncrit.der`: an empty subject with a
+/// `subjectAltName` that is present but **not** marked critical, which
+/// is precisely what §4.2.1.6 forbids.
+///
+/// `BasicSmimeProfile` is the one that matters here. It did not carry
+/// this lint before `PKIX-h765`, so before that change this
+/// certificate passed the S/MIME profile's structural checks with an
+/// empty subject and a non-critical SAN — the verdict the exclusion
+/// was quietly producing.
+#[test]
+fn the_empty_subject_san_rule_fires_through_every_profile() {
+    use der::Decode as _;
+    const ID: &str = "rfc5280.cert.san.required_when_subject_empty";
+
+    // Empty subject, SAN present, SAN not critical.
+    let cert = x509_cert::Certificate::from_der(include_bytes!(
+        "../../pkix-path/tests/fixtures/san-identity/si-int-noncrit.der"
+    ))
+    .expect("fixture is valid DER");
+
+    for (name, profile) in all_profiles() {
+        let findings = match check_shape(
+            &cert,
+            SubjectKind::IntermediateCa,
+            1_767_225_600,
+            profile.as_ref(),
+        ) {
+            Ok(f) | Err(f) => f,
+        };
+        let fired = findings
+            .iter()
+            .any(|f| f.lint_id == ID && f.result.is_finding());
+        assert!(
+            fired,
+            "{name}: {ID} must report on an empty subject whose SAN is not \
+             critical; got {:?}",
+            findings
+                .iter()
+                .filter(|f| f.result.is_finding())
+                .map(|f| &f.lint_id)
+                .collect::<Vec<_>>()
+        );
+    }
+}

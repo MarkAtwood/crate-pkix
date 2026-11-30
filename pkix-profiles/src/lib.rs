@@ -135,10 +135,10 @@ const ID_KP_OCSP_SIGNING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6
 /// # What is in, and what is deliberately not
 ///
 /// In: the extension decoders and criticality rules, the CRL profile
-/// rules, `noRevAvail`, `explicitText` encoding, the leaf `cA` check,
-/// the empty-subject SAN requirement, signature-algorithm agreement and
-/// the serial-number cap. Each of those is a rule RFC 5280 states about
-/// certificates in general.
+/// rules, `noRevAvail`, `explicitText` encoding, the empty-subject SAN
+/// requirement, signature-algorithm agreement and the serial-number
+/// cap. Each of those is a rule RFC 5280 states about certificates in
+/// general.
 ///
 /// Out: anything that assumes what the certificate is for.
 /// `rfc9525.cert.san.identifier_required` asks a TLS service-identity
@@ -147,31 +147,50 @@ const ID_KP_OCSP_SIGNING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6
 /// why `Lint`'s own rustdoc warns against a single
 /// "all rfc-conformance lints" bundle.
 ///
-/// Also out, and this one is measured rather than reasoned:
-/// `rfc5280.cert.san.required_when_subject_empty`. It looks
-/// use-case-neutral and was in `BasicTlsProfile` and NOT in
-/// `BasicSmimeProfile` before this function existed.
+/// # Why the empty-subject SAN requirement took two passes to land here
 ///
-/// It had a companion in that category, `rfc5280.cert.bc.leaf_not_ca`,
-/// and the measurement is why: adding the pair to the baseline failed
-/// `check_basic_smime_shape_ok_on_smime_leaf`, because the S/MIME
-/// fixture is self-signed and asserts `cA=TRUE`. The citation audit has
-/// since moved that lint to `pkix-lint-cabf` as
-/// `cabf.br.tls.bc.subscriber_ca_flag` — RFC 5280 §4.2.1.9 states no
-/// prohibition on a leaf asserting `cA`, only what follows when it is
-/// not asserted — so it is out of the baseline for the stronger reason
-/// that it is not an RFC lint at all.
+/// `rfc5280.cert.san.required_when_subject_empty` is a plain §4.2.1.6
+/// MUST — "If the subject field contains an empty sequence, then the
+/// issuing CA MUST include a subjectAltName extension that is marked as
+/// critical" — and says nothing about what the certificate is for, so
+/// the baseline is where it belongs.
 ///
-/// So this function is the *measured* intersection of the two profiles
-/// that already had lint sets, not a judgement about which rules are
-/// neutral. Whether the S/MIME profile should carry the leaf-not-CA
-/// check is a real question and `PKIX-h765` holds it; answering it by
-/// quietly widening a refactor would have changed a verdict without
-/// deciding anything.
+/// It was not here when this function was factored out, and the reason
+/// is worth keeping because it is a good example of a measurement
+/// reading as a judgement. It and `rfc5280.cert.bc.leaf_not_ca` were
+/// both in `BasicTlsProfile` and neither was in `BasicSmimeProfile`,
+/// and adding the *pair* to the baseline failed
+/// `check_basic_smime_shape_ok_on_smime_leaf`. So the refactor shipped
+/// the measured intersection and left the pair out, which preserved
+/// every existing verdict — what a refactor owes — while making it look
+/// as though an S/MIME certificate had some reason not to be asked
+/// about its empty subject.
+///
+/// It did not. Only `bc.leaf_not_ca` fired, because
+/// `smime-self-signed-365d.der` is self-signed and asserts `cA=TRUE`.
+/// The SAN lint could not have fired on that fixture at all: its
+/// subject is not empty, so the lint returns `Pass`. The two were
+/// excluded together because they failed together, and one of them was
+/// innocent.
+///
+/// The citation audit then removed the guilty one from this crate
+/// entirely, and adding the SAN lint to the baseline now breaks
+/// nothing — measured, not reasoned, the same way the exclusion was.
+/// `the_baseline_carries_the_empty_subject_san_rule` in
+/// `tests/lint_profile_coverage.rs` pins it, so a future refactor
+/// cannot quietly drop it back out. (`PKIX-h765`)
 ///
 /// Also out: CA/B Forum overlay rules. The SHA-1 prohibition, the RSA
 /// minimum key size and the SC-081 validity caps live on
-/// `pkix_profiles_cabf::WebPkiProfile` and `SmimeProfile`. The baseline
+/// `pkix_profiles_cabf::WebPkiProfile` and `SmimeProfile`. Two more
+/// joined them in the citation audit, having been in this set under RFC
+/// 5280 ids: `rfc5280.cert.bc.leaf_not_ca` became
+/// `cabf.br.tls.bc.subscriber_ca_flag`, and
+/// `rfc5280.cert.eku.server_auth` was deleted outright because
+/// `cabf.br.tls.eku.server_auth` already carried the rule. §4.2.1.9
+/// states no prohibition on a leaf asserting `cA` and §4.2.1.12
+/// requires no `extendedKeyUsage` purpose, so neither is excluded by
+/// taste: neither is an RFC rule. The baseline
 /// profiles here are RFC-only by intent, and a lint added to this
 /// function must respect that split.
 #[must_use]
@@ -190,6 +209,7 @@ pub fn rfc5280_baseline_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
         Box::new(pkix_lint::rfc5280::Rfc9608NoRevAvailEncodingLint),
         Box::new(pkix_lint::rfc5280::Rfc9608NoRevAvailExclusiveLint),
         Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
+        Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
         // RFC 5280 §4.1.2.2's own cap; the lint has no Default.
         Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::with_max_octets(20)),
     ]
@@ -347,11 +367,14 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
         let mut lints = rfc5280_baseline_lints();
         lints.extend([
-            // In BasicTlsProfile and not in the baseline: see
-            // `rfc5280_baseline_lints` on why this one is not shared.
-            Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint)
+            // What makes this profile a TLS profile rather than the
+            // baseline: RFC 9525's service-identity rules. Everything
+            // structural is in `rfc5280_baseline_lints`, including
+            // `rfc5280.cert.san.required_when_subject_empty`, which
+            // used to be registered here -- see PKIX-h765 on why it
+            // moved.
+            Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint)
                 as Box<dyn pkix_lint::Lint>,
-            Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
             Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
         ]);
         lints
