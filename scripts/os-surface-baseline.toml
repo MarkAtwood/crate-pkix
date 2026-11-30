@@ -81,26 +81,27 @@ sensitive caller would keep it off the hot path — but it is the reason
 that is not obvious from the crate's name.
 """
 
+# pkix-profiles and pkix-profiles-cabf were allowed `global` for nine
+# `OnceLock<Vec<Box<dyn Lint>>>` statics backing `LintProfile::lints`.
+# PKIX-viz9 held the question of whether the borrowed-slice signature was
+# worth a global; it was not. `lints` returns an owned `Vec` and the nine
+# statics are gone, so neither crate needs an allowance.
+
 [pkix-profiles]
 posture = "std-no-os"
-allow = ["global"]
+allow = []
 reason = """
-Two `OnceLock<Vec<Box<dyn Lint>>>` statics backing `LintProfile::lints`,
-which returns a borrowed slice and so needs somewhere with a lifetime
-longer than `&self`. Read-only after first initialisation and never
-mutated, so no lock is held across a caller's poll. PKIX-viz9 holds the
-question of whether the borrowed-slice signature is worth a global at
-all: this crate declares `std` for `OnceLock` and for nothing else.
+No OS surface at all: no clock, no filesystem, no network, no writable
+global. `std` is declared only because `pkix-lint` declares it, which is
+where a `no_std` conversion would have to start.
 """
 
 [pkix-profiles-cabf]
 posture = "std-no-os"
-allow = ["global"]
+allow = []
 reason = """
-Seven of the same `OnceLock<Vec<Box<dyn Lint>>>` statics as
-pkix-profiles, one per profile, six of them initialised to an empty Vec
-because their lint module does not exist yet. Same reasoning and same
-bead: PKIX-viz9.
+Same as pkix-profiles: no OS surface, and `std` only by way of
+`pkix-lint`.
 """
 
 [pkix-revocation-http]

@@ -339,26 +339,21 @@ fn web_pki_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
 impl pkix_lint::LintProfile for WebPkiProfile {
     /// Return the list of lints bundled with this profile.
     ///
-    /// The returned slice is backed by a lazily-initialized `static OnceLock`,
-    /// so calling `lints()` multiple times is cheap. The lint instances inside
-    /// the slice are different objects from those used inside a [`pkix_lint::LintRunner`]
-    /// produced by [`lint_runner`](#method.lint_runner): each call to
-    /// `lint_runner()` allocates a fresh set of instances. Both routes
-    /// source their lint types from the same private constructor; the
-    /// objects are distinct allocations. The set of lint IDs is
-    /// identical, and is
+    /// Built per call; see [`pkix_lint::LintProfile::lints`] on why this
+    /// is owned rather than a borrowed slice backed by a static. The
+    /// instances are therefore distinct from those inside a
+    /// [`pkix_lint::LintRunner`] produced by
+    /// [`lint_runner`](#method.lint_runner), which builds its own. Both
+    /// routes source their lint types from the same private
+    /// constructor, so the set of lint IDs is identical, and is
     /// [`pkix_lint_cabf::cabf_tls_br::all_lints`] plus
     /// [`pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint`], which the
     /// CA/B Forum set needs in order to work: five of its lints read an
     /// extension's contents and return `NotApplicable` when the
     /// extension does not decode, leaving the decode to that one
     /// (PKIX-64rb).
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        // `OnceLock` (stable since Rust 1.70) gives us a lazily-initialized
-        // static `Vec<Box<dyn Lint>>` whose reference outlives `&self`.
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(web_pki_lints)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        web_pki_lints()
     }
 
     /// Allocate a fresh [`pkix_lint::LintRunner`] backed by a new set of
@@ -472,10 +467,8 @@ impl pkix_lint::LintProfile for SmimeProfile {
     /// Callers needing RFC-baseline S/MIME shape checks should call
     /// `pkix_profiles::check_basic_smime_shape` separately, which bundles
     /// RFC 8551 + RFC 8398 + RFC 5280 baseline lints.
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(Vec::new)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        Vec::new()
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -604,10 +597,8 @@ impl pkix_lint::LintProfile for SmimeIndividualValidated {
     /// AGENTS.md non-negotiable #5.
     ///
     /// [`SmimeProfile`]: crate::SmimeProfile
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(Vec::new)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        Vec::new()
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -781,10 +772,8 @@ impl pkix_lint::LintProfile for SmimeIndividualValidatedMultipurpose {
     /// `pkix-policy-zlint` per AGENTS.md non-negotiable #5.
     ///
     /// [`SmimeIndividualValidated`]: crate::SmimeIndividualValidated
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(Vec::new)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        Vec::new()
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -927,10 +916,8 @@ impl pkix_lint::LintProfile for SmimeSponsorValidated {
     /// AGENTS.md non-negotiable #5.
     ///
     /// [`SmimeProfile`]: crate::SmimeProfile
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(Vec::new)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        Vec::new()
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -1111,10 +1098,8 @@ impl pkix_lint::LintProfile for SmimeSponsorValidatedMultipurpose {
     /// `pkix-policy-zlint` per AGENTS.md non-negotiable #5.
     ///
     /// [`SmimeSponsorValidated`]: crate::SmimeSponsorValidated
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(Vec::new)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        Vec::new()
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
@@ -1199,10 +1184,8 @@ impl pkix_lint::LintProfile for CodeSigningProfile {
     /// set (sibling to `cabf_tls_br`) or to rely on `pkix-policy-zlint` for
     /// comprehensive predicate coverage. Until those land, this profile's
     /// `LintProfile` impl returns no lints.
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(Vec::new)
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        Vec::new()
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {

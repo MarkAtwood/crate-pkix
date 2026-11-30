@@ -54,20 +54,27 @@
 //!
 //! # `std` requirement
 //!
-//! This crate requires `std`, for `std::sync::OnceLock`: the
-//! [`pkix_lint::LintProfile`] impls cache their lint lists in a lazily
-//! initialised `static`, and `OnceLock` is not in `core` or `alloc`.
+//! This crate requires `std` because [`pkix_lint`] does. That is the
+//! binding constraint and the only one.
 //!
-//! Not, as this said before, because [`ValidationPolicy`] "holds owned
-//! `Vec` fields that currently require the standard allocator".
-//! `ValidationPolicy` is defined in [`pkix_path`], which is
-//! `no_std` + `alloc`, and `Vec` comes from `alloc`. Nothing about the
-//! policy type stands in the way.
+//! Two earlier explanations were wrong, and both are worth naming so
+//! they are not reinstated. It was not [`ValidationPolicy`] "holding
+//! owned `Vec` fields that require the standard allocator":
+//! `ValidationPolicy` lives in [`pkix_path`], which is `no_std` +
+//! `alloc`, and `Vec` comes from `alloc`. And it was not
+//! `std::sync::OnceLock`: the [`pkix_lint::LintProfile`] impls used to
+//! back their lint lists with lazily initialised statics because
+//! `LintProfile::lints` returned a borrowed slice, which needed storage
+//! outliving `&self`. That method now returns an owned `Vec` and the
+//! statics are gone — nine of them across this crate and
+//! `pkix-profiles-cabf`, six holding an empty `Vec` for lint modules
+//! that do not exist yet.
 //!
-//! So this is a conversion nobody has done rather than a blocker, and no
-//! release is promised for it. A `no_std` consumer that wants these
-//! profiles today can construct [`ValidationPolicy`] directly, which is
-//! what the policy accessors return anyway.
+//! So a `no_std` conversion is a `pkix-lint` question rather than one
+//! for this crate, and no release is promised for it. A `no_std`
+//! consumer that wants these profiles today can construct
+//! [`ValidationPolicy`] directly, which is what the policy accessors
+//! return anyway.
 //!
 //! # Limitations
 //!
@@ -212,36 +219,33 @@ impl pkix_lint::LintProfile for BasicTlsProfile {
     /// holding the readers and not the reporter would pass a certificate
     /// whose extension no parser accepts.
     ///
-    /// The returned slice is backed by a lazily-initialized `static OnceLock`.
+    /// Built per call; see [`pkix_lint::LintProfile::lints`] on why this
+    /// is owned rather than a borrowed slice backed by a static.
     /// CA/B Forum TLS BR overlay lints (SHA-1 prohibition, RSA min-key-size,
     /// SC-081 validity caps, etc.) are NOT included here — those live on
     /// `pkix_profiles_cabf::WebPkiProfile`'s `LintProfile` impl.
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(|| {
-            vec![
-                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
-                Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
-                Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
-            ]
-        })
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        vec![
+            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
+            Box::new(pkix_lint::service_identity::Rfc9525IdentifierRequiredLint),
+            Box::new(pkix_lint::service_identity::Rfc9525DnsIdBaselineLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280EkuServerAuthLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280BasicConstraintsCaLeafLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
+        ]
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
-        pkix_lint::LintRunner::new(self.lints().to_vec())
+        pkix_lint::LintRunner::new(self.lints())
     }
 }
 
@@ -428,35 +432,32 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
     /// holding the readers and not the reporter would pass a certificate
     /// whose extension no parser accepts.
     ///
-    /// The returned slice is backed by a lazily-initialized `static OnceLock`.
+    /// Built per call; see [`pkix_lint::LintProfile::lints`] on why this
+    /// is owned rather than a borrowed slice backed by a static.
     /// CA/B Forum S/MIME BR overlay lints are NOT included here — those would
     /// live on `pkix_profiles_cabf::SmimeProfile`'s `LintProfile` impl once
     /// a S/MIME BR lint module ships in `pkix-lint-cabf`.
-    fn lints(&self) -> &[Box<dyn pkix_lint::Lint>] {
-        static LINTS: std::sync::OnceLock<Vec<Box<dyn pkix_lint::Lint>>> =
-            std::sync::OnceLock::new();
-        LINTS.get_or_init(|| {
-            vec![
-                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
-                Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint),
-                Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
-                Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),
-                Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8DomainALabelLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
-                Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
-            ]
-        })
+    fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
+        vec![
+            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailEncodingLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280NoRevAvailExclusiveLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
+            Box::new(pkix_lint::email_identity::Rfc9598SmimeSanLint),
+            Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
+            Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),
+            Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8DomainALabelLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
+            Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::default()),
+        ]
     }
 
     fn lint_runner(&self) -> pkix_lint::LintRunner {
-        pkix_lint::LintRunner::new(self.lints().to_vec())
+        pkix_lint::LintRunner::new(self.lints())
     }
 }
 

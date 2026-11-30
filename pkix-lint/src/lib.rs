@@ -2163,9 +2163,24 @@ impl LintRunner {
 pub trait LintProfile: Profile {
     /// Return the lints that this profile enforces.
     ///
-    /// The returned slice owns `Box<dyn Lint>` values. The runner uses them
-    /// directly — no cloning needed.
-    fn lints(&self) -> &[Box<dyn Lint>];
+    /// # Owned, not borrowed
+    ///
+    /// This used to return `&[Box<dyn Lint>]`, which needed storage
+    /// outliving `&self` — so every implementor backed it with a
+    /// `OnceLock<Vec<Box<dyn Lint>>>` static. Nine of those existed
+    /// across `pkix-profiles` and `pkix-profiles-cabf`, six of them
+    /// holding an empty `Vec` for lint modules that do not exist yet,
+    /// and they were the reason those crates needed `std` at all.
+    ///
+    /// Nothing was gained by the borrow. Every caller of this method
+    /// immediately cloned the slice — including [`Self::lint_runner`],
+    /// which is the path callers actually use — so the allocation was
+    /// already being paid, with the global kept alongside it.
+    ///
+    /// An implementor now builds the `Vec` per call, which is what the
+    /// `lint_runner` contract already told callers to expect: assume it
+    /// allocates, call it once, keep the runner.
+    fn lints(&self) -> Vec<Box<dyn Lint>>;
 
     /// Convenience: produce a [`LintRunner`] from this profile's lints.
     ///
@@ -2194,8 +2209,8 @@ pub trait LintProfile: Profile {
     ///
     /// # For implementors
     ///
-    /// Returning `LintRunner::new(self.lints().to_vec())` is the obvious
-    /// implementation and it clones every lint. If that matters, hold a
+    /// Returning `LintRunner::new(self.lints())` is the obvious
+    /// implementation and it builds every lint. If that matters, hold a
     /// prebuilt runner and clone *that* instead: same cost per call, but
     /// the duplicate-id check and any parameter configuration happen
     /// once rather than per call.
@@ -3729,8 +3744,11 @@ mod tests {
     }
 
     impl LintProfile for TestLintProfile {
-        fn lints(&self) -> &[Box<dyn Lint>] {
-            &self.lints
+        fn lints(&self) -> Vec<Box<dyn Lint>> {
+            // Clones, as every real implementor now does. The fixture
+            // holds its own Vec so a test can assert on the set
+            // independently of what `lint_runner` builds.
+            self.lints.iter().map(|l| l.clone_box()).collect()
         }
         fn lint_runner(&self) -> LintRunner {
             (self.build_runner)()

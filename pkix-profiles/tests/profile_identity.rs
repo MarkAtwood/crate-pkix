@@ -142,11 +142,11 @@ fn every_lint_bundle_reports_extension_decodes() {
     for (name, lints) in [
         (
             "BasicTlsProfile",
-            pkix_profiles::BasicTlsProfile.lints().to_vec(),
+            pkix_profiles::BasicTlsProfile.lints(),
         ),
         (
             "BasicSmimeProfile",
-            pkix_profiles::BasicSmimeProfile.lints().to_vec(),
+            pkix_profiles::BasicSmimeProfile.lints(),
         ),
     ] {
         let ids: Vec<&str> = lints.iter().map(|l| l.id()).collect();

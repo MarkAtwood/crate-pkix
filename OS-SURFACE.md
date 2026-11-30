@@ -54,8 +54,8 @@ nothing and has nothing.
 | `pkix-pkilint-bridge` | std-no-os *(stub)* | no | — |
 | `pkix-policy-pkilint` | std-no-os *(stub)* | no | — |
 | `pkix-policy-zlint` | os-bound | no | `global` |
-| `pkix-profiles` | std-no-os | no | `global` |
-| `pkix-profiles-cabf` | std-no-os | no | `global` |
+| `pkix-profiles` | std-no-os | no | — |
+| `pkix-profiles-cabf` | std-no-os | no | — |
 | `pkix-revocation` | no-std | yes, unless `std` | — |
 | `pkix-revocation-http` | os-bound | no | `clock` |
 | `pkix-rustls` | std-no-os | no | — |
@@ -119,21 +119,27 @@ and said so in a comment.
 
 ## What the audit left, and where it is tracked
 
-The gate passes with 78 allowed hits, every one with a reason in the
-baseline. Two of those allowances are live questions rather than
-settled design:
+Every allowed hit has a reason in the baseline. Two of those allowances
+are live questions rather than settled design:
 
-- **`PKIX-viz9`** — nine `OnceLock<Vec<Box<dyn Lint>>>` statics across
-  `pkix-profiles` and `pkix-profiles-cabf`, there because
-  `LintProfile::lints` returns a borrowed slice. `pkix-profiles`
-  declares `std` for `OnceLock` and for nothing else.
-- **`PKIX-viz9`** also holds `pkix-policy-zlint`'s
+- **`PKIX-viz9`** holds `pkix-policy-zlint`'s
   `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>` — a global mutex a
   library takes on the caller's thread, over a set that interns by
   leaking and never shrinks.
 - **`PKIX-raox`** — `pkix-truststore`'s one `File::open`, and whether a
   path-taking constructor belongs in a crate whose other entry points
   all take bytes.
+
+`PKIX-viz9`'s other half is settled and gone. `pkix-profiles` and
+`pkix-profiles-cabf` carried nine `OnceLock<Vec<Box<dyn Lint>>>` statics
+between them, six holding an empty `Vec` for lint modules that do not
+exist yet, all of them there because `LintProfile::lints` returned a
+borrowed slice and so needed storage outliving `&self`. It returns an
+owned `Vec` now: every caller was cloning the slice anyway, so the
+allocation was already being paid and the global kept beside it for
+nothing. Neither crate has an allowance any more. `pkix-profiles` still
+declares `std`, but because `pkix-lint` does — not for `OnceLock`, which
+was the reason given before.
 
 `pkix-revocation-http`'s `SystemTime::now()` is **not** one of them,
 though `PKIX-tnef` was filed saying it was. It sits inside
