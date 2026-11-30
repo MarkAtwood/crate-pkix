@@ -1095,39 +1095,15 @@ pub trait Lint: LintClone + Send + Sync {
     /// this to a stable `control.prop` when producing an OSCAL Catalog.
     ///
     /// Renamed from `rfc_section_id` in pkix-lint 0.6.0 because the slot
-    /// was never RFC-specific. The deprecated alias remains, and the
-    /// default impl here delegates to it (PKIX-7f92.7) so pre-0.6.0
-    /// Lint impls that override only the deprecated method continue to
-    /// produce a non-None result through this canonical entry point.
+    /// was never RFC-specific: it also carries CA/B Forum, ITU-T and
+    /// NIST section identifiers. The deprecated alias is gone — it
+    /// doubled the trait's surface for one slot, and its default could
+    /// not be symmetric with this one (one delegated, the other
+    /// returned `None`, because two mutually-delegating defaults recurse
+    /// forever when a lint overrides neither).
     ///
-    /// Default: `self.rfc_section_id()`. A pre-0.6.0 impl that
-    /// overrides `rfc_section_id` works through this entry point with
-    /// zero source changes; a 0.6.0+ impl that overrides
-    /// `spec_section_id` is the canonical form going forward.
+    /// Default: `None`.
     fn spec_section_id(&self) -> Option<&str> {
-        #[allow(deprecated)]
-        self.rfc_section_id()
-    }
-
-    /// Deprecated alias for [`spec_section_id`](Self::spec_section_id).
-    ///
-    /// Renamed because the slot accepts CA/B Forum, ITU-T, NIST, and other
-    /// standards-body section identifiers in addition to IETF RFCs.
-    /// Override `spec_section_id` instead. The default impl here returns
-    /// `None` (it is not symmetric with `spec_section_id` — pre-0.6.0
-    /// impls override THIS method, and we cannot delegate back to
-    /// `spec_section_id` without risking infinite recursion when
-    /// neither is overridden).
-    ///
-    /// Scheduled removal target: pkix-lint 0.10.0 (a future minor at
-    /// least four minors after the 0.6.0 introduction). Consumers who
-    /// override this method should migrate to overriding
-    /// `spec_section_id` directly.
-    #[deprecated(
-        since = "0.6.0",
-        note = "renamed to `spec_section_id` because the slot accepts non-RFC ids (CA/B Forum, ITU-T, NIST); override `spec_section_id` instead. Scheduled removal target: 0.10.0."
-    )]
-    fn rfc_section_id(&self) -> Option<&str> {
         None
     }
 
@@ -1142,31 +1118,11 @@ pub trait Lint: LintClone + Send + Sync {
     /// to `control.links[rel=reference]` when producing an OSCAL Catalog.
     ///
     /// Renamed from `rfc_url` in pkix-lint 0.6.0 alongside
-    /// `spec_section_id`. The deprecated alias remains, and the
-    /// default impl here delegates to it (PKIX-7f92.7) so pre-0.6.0
-    /// Lint impls that override only the deprecated method continue
-    /// to produce a non-None result through this canonical entry
-    /// point.
+    /// `spec_section_id`, and its deprecated alias is gone for the same
+    /// reason.
     ///
-    /// Default: `self.rfc_url()`.
+    /// Default: `None`.
     fn spec_url(&self) -> Option<&str> {
-        #[allow(deprecated)]
-        self.rfc_url()
-    }
-
-    /// Deprecated alias for [`spec_url`](Self::spec_url).
-    ///
-    /// Renamed alongside `spec_section_id`. Override `spec_url`
-    /// instead. The default impl here returns `None` (asymmetric with
-    /// `spec_url` for the same anti-recursion reason documented on
-    /// [`rfc_section_id`](Self::rfc_section_id)).
-    ///
-    /// Scheduled removal target: pkix-lint 0.10.0.
-    #[deprecated(
-        since = "0.6.0",
-        note = "renamed to `spec_url`; override `spec_url` instead. Scheduled removal target: 0.10.0."
-    )]
-    fn rfc_url(&self) -> Option<&str> {
         None
     }
 
@@ -3246,19 +3202,21 @@ mod tests {
 
     /// Regression test for PKIX-7f92.9: passing a kinds slice shorter
     /// than the chain must panic with a message naming the lengths.
-    /// Regression test for PKIX-7f92.7: a Lint impl that overrides only
-    /// the deprecated `rfc_section_id` (pre-0.6.0 style) must still
-    /// produce a non-None value through the canonical `spec_section_id`
-    /// entry point. The delegation in the default `spec_section_id`
-    /// impl is what closes the silent-divergence hazard.
+    /// A `Lint` that overrides neither section-id method reports `None`,
+    /// and one that overrides `spec_section_id` reports it.
+    ///
+    /// Replaces a test for the delegation from a deprecated
+    /// `rfc_section_id` alias, removed with the alias: the trait had two
+    /// methods for one slot, and their defaults could not be symmetric
+    /// (one delegated, the other returned `None`, or neither-overridden
+    /// recursed forever). One method has no such asymmetry to test.
     #[test]
-    fn spec_section_id_default_delegates_to_deprecated_rfc_section_id_override() {
+    fn spec_section_id_defaults_to_none_and_is_reported_when_overridden() {
         #[derive(Clone)]
-        struct PreV06Lint;
-        #[allow(deprecated)]
-        impl Lint for PreV06Lint {
+        struct SilentLint;
+        impl Lint for SilentLint {
             fn id(&self) -> &'static str {
-                "test.pre-v06"
+                "test.silent"
             }
             fn citation(&self) -> &'static str {
                 "RFC 5280 §X.Y"
@@ -3273,36 +3231,15 @@ mod tests {
                 SubjectKind::Any
             }
             fn title(&self) -> &str {
-                "Pre-v06 lint"
-            }
-            // Only the deprecated method is overridden — the 0.5.x shape.
-            fn rfc_section_id(&self) -> Option<&str> {
-                Some("rfc5280-x.y")
-            }
-            fn rfc_url(&self) -> Option<&str> {
-                Some("https://example/x.y")
-            }
-            fn check_cert(&self, _: &Certificate, _: SubjectKind, _: u64) -> LintResult {
-                LintResult::Pass
+                "silent"
             }
         }
-        let l = PreV06Lint;
-        // Canonical entry points return the delegated values, NOT None.
-        assert_eq!(l.spec_section_id(), Some("rfc5280-x.y"));
-        assert_eq!(l.spec_url(), Some("https://example/x.y"));
-    }
 
-    /// Symmetric case: a 0.6.0+ Lint impl that overrides only the new
-    /// canonical methods. The deprecated alias returns None (default)
-    /// because it cannot delegate back without infinite recursion;
-    /// callers calling the deprecated alias must have migrated.
-    #[test]
-    fn deprecated_rfc_section_id_returns_none_for_v06_impl_overriding_canonical() {
         #[derive(Clone)]
-        struct V06Lint;
-        impl Lint for V06Lint {
+        struct SpeakingLint;
+        impl Lint for SpeakingLint {
             fn id(&self) -> &'static str {
-                "test.v06"
+                "test.speaking"
             }
             fn citation(&self) -> &'static str {
                 "RFC 5280 §X.Y"
@@ -3317,29 +3254,15 @@ mod tests {
                 SubjectKind::Any
             }
             fn title(&self) -> &str {
-                "v06 lint"
+                "speaking"
             }
-            // Only the canonical method is overridden — the 0.6.0+ shape.
             fn spec_section_id(&self) -> Option<&str> {
                 Some("rfc5280-x.y")
             }
-            fn spec_url(&self) -> Option<&str> {
-                Some("https://example/x.y")
-            }
-            fn check_cert(&self, _: &Certificate, _: SubjectKind, _: u64) -> LintResult {
-                LintResult::Pass
-            }
         }
-        let l = V06Lint;
-        assert_eq!(l.spec_section_id(), Some("rfc5280-x.y"));
-        // The deprecated alias returns None — calling it on a v0.6.0+ impl
-        // is the migration-incomplete state the rustdoc documents.
-        #[allow(deprecated)]
-        let deprecated_value = l.rfc_section_id();
-        assert_eq!(deprecated_value, None);
-        #[allow(deprecated)]
-        let deprecated_url = l.rfc_url();
-        assert_eq!(deprecated_url, None);
+
+        assert_eq!(SilentLint.spec_section_id(), None);
+        assert_eq!(SpeakingLint.spec_section_id(), Some("rfc5280-x.y"));
     }
 
     /// Pre-fix, this silently defaulted missing positions to
