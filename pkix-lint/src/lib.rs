@@ -817,7 +817,26 @@ impl core::fmt::Display for LintResult {
 }
 
 impl core::fmt::Display for Finding {
-    /// Format: `"lint_id [severity]: message"` for findings, `"lint_id [pass]"` for non-findings.
+    /// Format: `"lint_id [severity]: message"` for findings,
+    /// `"lint_id [severity]"` when the result carries no detail.
+    ///
+    /// # Not a stable format
+    ///
+    /// This is for a human reading a log line, and it is not parseable
+    /// output. The severity labels (`warn`, `error`, `fatal`, `pass`,
+    /// `n/a`), the bracket-and-colon punctuation, and the decision to
+    /// omit the colon when there is no detail are all free to change.
+    ///
+    /// A caller that needs the parts should read the fields --
+    /// `lint_id`, `result`, `citation`, `cert_index`, `cert_sha256` --
+    /// which are public and are the stable surface. A caller that needs
+    /// a machine-readable form should use the `serde` feature, or the
+    /// OSCAL emitter under `oscal`, both of which have formats this
+    /// crate does commit to.
+    ///
+    /// Stated because the alternative is a format that becomes stable by
+    /// accident: a downstream `split(" [")` works, keeps working, and
+    /// then breaks on the first time a label is reworded.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let severity_label = match &self.result {
             LintResult::Warn(_) => "warn",
@@ -1190,6 +1209,23 @@ pub trait Lint: LintClone + Send + Sync {
     /// when the id is not exposed by this lint, and
     /// [`ParameterError::InvalidValue`] when the value fails to parse or
     /// violates a lint-defined constraint.
+    ///
+    /// # State on `Err`
+    ///
+    /// An implementation that returns `Err` **must leave the lint
+    /// unchanged**. Partially applying a parameter and then failing
+    /// gives the caller a lint configured neither the old way nor the
+    /// new one, with no way to find out which.
+    ///
+    /// This is what lets [`LintRunner::apply_parameter_overrides`]
+    /// promise all-or-nothing application across a whole override list:
+    /// it clones the lints an override targets, applies to the clones,
+    /// and swaps only on full success -- so a failing override discards
+    /// a clone. That protects the runner from a *failing* call, and it
+    /// cannot protect it from a call that fails after mutating, because
+    /// the damage is inside the clone it is about to commit. A lint that
+    /// validates before assigning satisfies this for free; one that
+    /// assigns field by field must validate every field first.
     ///
     /// Default: returns [`ParameterError::UnknownParameter`] for every
     /// call. Lints with non-empty [`parameters`](Self::parameters) MUST
