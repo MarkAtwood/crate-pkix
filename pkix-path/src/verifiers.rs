@@ -4,7 +4,10 @@
 //! §4.1.1.2 and RFC 5480 §2.1.1 require:
 //!
 //! - the **key type and curve** come from the issuer's
-//!   `SubjectPublicKeyInfo` (for ECDSA, its `namedCurve` parameter), and
+//!   `SubjectPublicKeyInfo` -- for ECDSA from its `parameters` field, in
+//!   either form RFC 5480 §2.1.1 defines: a `namedCurve` OID, or an
+//!   X9.62 `SpecifiedECDomain` resolved by
+//!   [`crate::specified_curve`] -- and
 //! - the **signature scheme and digest** come from the subject's
 //!   `signatureAlgorithm`.
 //!
@@ -157,14 +160,29 @@ fn sha2_digest(alg: Sha2, message: &[u8]) -> Vec<u8> {
 // ---------------------------------------------------------------------------
 
 /// Named curve of an `id-ecPublicKey` SPKI, or `None` for any other key.
+/// The curve of an EC key, from either form RFC 5480 §2.1.1 allows.
+///
+/// A `namedCurve` OID is read directly. A `specifiedCurve`
+/// (X9.62 `SpecifiedECDomain`) is matched against the curves this crate
+/// implements by
+/// [`named_curve_from_specified`](crate::specified_curve::named_curve_from_specified),
+/// which returns the equivalent OID so the dispatch below is unchanged.
+///
+/// The second form matters because ICAO Doc 9303 Part 12 §4.1.6.3
+/// requires it for every machine-readable travel document CSCA, against
+/// RFC 5480's "specifiedCurve MUST NOT be used". Reading only the OID
+/// made 79 certificates in `third_party/trust-stores/icao-csca/`
+/// unverifiable on curves whose arithmetic is right here -- see
+/// `pkix-path/tests/explicit_ec_parameters.rs`.
 fn ec_named_curve(spki: &SubjectPublicKeyInfoRef<'_>) -> Option<ObjectIdentifier> {
     if spki.algorithm.oid != OID_EC_PUBLIC_KEY {
         return None;
     }
-    spki.algorithm
-        .parameters?
-        .decode_as::<ObjectIdentifier>()
-        .ok()
+    let params = spki.algorithm.parameters?;
+    if let Ok(oid) = params.decode_as::<ObjectIdentifier>() {
+        return Some(oid);
+    }
+    crate::specified_curve::named_curve_from_specified(params)
 }
 
 macro_rules! ecdsa_curve_verify {
@@ -179,8 +197,27 @@ macro_rules! ecdsa_curve_verify {
             use signature::hazmat::PrehashVerifier as _;
             use $krate::ecdsa::{DerSignature, VerifyingKey};
 
-            let vk =
-                VerifyingKey::try_from(spki).map_err(|_| VerificationError::malformed_key())?;
+            // From the SEC 1 point, not from the SPKI.
+            //
+            // `VerifyingKey::try_from(spki)` re-reads
+            // `algorithm.parameters` and requires the `namedCurve` OID
+            // for this curve, so a key carrying an X9.62
+            // `SpecifiedECDomain` -- mandatory for every ICAO Doc 9303
+            // CSCA, see `crate::specified_curve` -- was rejected as a
+            // malformed key even once the curve had been recognized.
+            //
+            // Nothing is checked less. `ec_named_curve` resolved the
+            // curve and the caller matched it against this function's
+            // own curve before dispatching here, which is the check
+            // `try_from` would repeat. `from_sec1_bytes` still validates
+            // the encoding and that the point is on the curve, and it
+            // rejects the identity.
+            let point = spki
+                .subject_public_key
+                .as_bytes()
+                .ok_or_else(VerificationError::malformed_key)?;
+            let vk = VerifyingKey::from_sec1_bytes(point)
+                .map_err(|_| VerificationError::malformed_key())?;
             let sig = DerSignature::try_from(signature)
                 .map_err(|_| VerificationError::invalid_signature())?;
             // No padding to the field width. SEC 1 v2 §4.1.4 step 5 reads
@@ -606,8 +643,23 @@ impl SignatureVerifier for EcdsaP256Sha1Verifier {
         if ec_named_curve(&issuer_spki) != Some(OID_SECP256R1) {
             return Err(VerificationError::unsupported_key());
         }
+        // From the SEC 1 point, for the reason given in
+        // `ecdsa_curve_verify!`: `try_from` would re-read
+        // `algorithm.parameters` and require the `namedCurve` OID, and
+        // the curve has already been resolved and matched just above.
+        //
+        // Without this the two checks disagree. `ec_named_curve` reads
+        // explicit parameters, so a P-256 key carrying them passes the
+        // curve test and then fails key construction -- reported as a
+        // malformed key, which it is not. The ICAO corpus has such
+        // certificates: Lithuania signs two of its generations
+        // `ecdsa-with-SHA1` over explicit P-256 parameters.
+        let point = issuer_spki
+            .subject_public_key
+            .as_bytes()
+            .ok_or_else(VerificationError::malformed_key)?;
         let vk =
-            VerifyingKey::try_from(issuer_spki).map_err(|_| VerificationError::malformed_key())?;
+            VerifyingKey::from_sec1_bytes(point).map_err(|_| VerificationError::malformed_key())?;
         let sig = DerSignature::try_from(signature)
             .map_err(|_| VerificationError::invalid_signature())?;
         // FIPS 186-4 uses the leftmost min(N, outlen) bits of the hash,

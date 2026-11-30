@@ -283,6 +283,15 @@ pub use x509_cert::Certificate;
 pub mod serde_der;
 
 mod policy_graph;
+
+/// Recognizing an X9.62 `SpecifiedECDomain` as a named curve.
+///
+/// Public because every [`SignatureVerifier`] implementation needs it,
+/// not just the one in this crate: a backend built on wolfCrypt, or on
+/// a hardware token, reads an EC key's curve the same way and hits the
+/// same `specifiedCurve` form in the same certificates.
+pub mod specified_curve;
+
 mod verification_error;
 pub use verification_error::{VerificationError, VerificationErrorKind};
 

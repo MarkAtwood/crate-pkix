@@ -344,13 +344,57 @@ struct Outcome {
     leaves_multiply_resolved: usize,
 }
 
-/// The DER of a certificate's `SubjectPublicKeyInfo`, used to tell two
-/// candidates that differ only as certificates from two that differ in key.
-fn spki_der(cert: &Certificate) -> Vec<u8> {
-    cert.tbs_certificate()
-        .subject_public_key_info()
+/// A certificate's public key *as a key*, used to tell two candidates
+/// that differ only as certificates from two that differ in key.
+///
+/// # Why not the SPKI DER
+///
+/// It was the SPKI DER, which encodes the algorithm parameters as well
+/// as the key, so one key published in two parameter forms compared as
+/// two keys.
+///
+/// Israel's `CN=EPPCSCA,...,C=IL` does exactly that: blocks 20 and 543
+/// of the ICAO corpus carry the identical public point, one behind a
+/// `namedCurve` OID and one behind explicit parameters -- plausibly to
+/// satisfy both RFC 5480 §2.1.1, which requires the first, and ICAO
+/// Doc 9303 Part 12 §4.1.6.3, which requires the second. Once
+/// `ec_named_curve` learned to read both forms, both certificates
+/// verified the same document signer, and a test asserting that no
+/// certificate verifies under two different keys failed on one key
+/// wearing two encodings.
+///
+/// Keying on the resolved curve plus the public point instead makes the
+/// comparison about the key. It also loses nothing the test was for: a
+/// verifier that succeeded without checking a signature, or that
+/// claimed an algorithm it does not implement, would still resolve a
+/// leaf under genuinely different points.
+fn key_identity(cert: &Certificate) -> Vec<u8> {
+    let spki = cert.tbs_certificate().subject_public_key_info();
+    let mut id = spki
+        .algorithm
+        .oid
         .to_der()
-        .expect("a parsed SubjectPublicKeyInfo should re-encode")
+        .expect("an algorithm OID should re-encode");
+    // For an EC key, the curve resolved from either parameter form, so
+    // that the same point on the same curve is one identity however the
+    // curve was spelled. A curve this crate cannot name falls back to
+    // the parameters as written, which keeps unlike keys apart.
+    if let Some(params) = spki.algorithm.parameters.as_ref() {
+        let resolved = params
+            .decode_as::<der::asn1::ObjectIdentifier>()
+            .ok()
+            .or_else(|| {
+                let der = params.to_der().ok()?;
+                let any = der::asn1::AnyRef::from_der(&der).ok()?;
+                pkix_path::specified_curve::named_curve_from_specified(any)
+            });
+        match resolved {
+            Some(oid) => id.extend_from_slice(&oid.to_der().expect("a curve OID should re-encode")),
+            None => id.extend_from_slice(&params.to_der().expect("parameters should re-encode")),
+        }
+    }
+    id.extend_from_slice(spki.subject_public_key.raw_bytes());
+    id
 }
 
 fn walk(certs: &[Certificate]) -> Outcome {
@@ -374,7 +418,7 @@ fn walk(certs: &[Certificate]) -> Outcome {
         ) {
             Ok(_) => {
                 pairs_ok += 1;
-                let key = spki_der(&certs[pair.issuer]);
+                let key = key_identity(&certs[pair.issuer]);
                 let keys = verified_keys.entry(pair.leaf).or_default();
                 if !keys.contains(&key) {
                     keys.push(key);
