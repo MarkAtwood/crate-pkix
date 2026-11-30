@@ -2,13 +2,16 @@
   "id": "PKIX-zn4l",
   "title": "Accounted for: pkix-chain's _verifier_is_send_sync mutant is unobservable",
   "description": "## Why\n\nThe survivor cargo-mutants reports for pkix-chain that no test can kill.\n\n    pkix-chain/src/lib.rs:2198:9  replace _verifier_is_send_sync with ()\n\n`_verifier_is_send_sync` is a function inside a `const` block whose body is\n`_assert_send_sync::\u003cVerifier\u003c'a, V, R, A\u003e\u003e()`. It is never called at\nruntime; its job is to fail the build if `Verifier` stops being `Sync`, and\nthe build still fails in that case whether or not the body is replaced --\nthe mutation removes the assertion, and nothing a test can observe changes.\n\n## Decision\n\nAccounted for, not fixable. Recorded so the next sweep of this crate reads\n16 survivors closed and one explained, rather than one unexplained.\n\nThe obligation itself is discharged by compilation, which is the point of\nwriting it that way.\n",
-  "status": "open",
+  "notes": "Accounted for, and the reasoning generalises. The mutant replaces _verifier_is_send_sync's body with () -- a function inside a const block that is never called at runtime, whose entire job is to fail the BUILD if Verifier stops being Sync. A mutation that empties it cannot be killed by a test, because there is nothing to observe at runtime either way: the assertion's output is whether the crate compiles. cargo-mutants has no notion of 'this mutant should have failed to compile but the mutation made it compile', so it reports a survivor. The same is true of the other seventeen const _: fn() assertion blocks in the workspace. Not a coverage gap and not fixable by a test -- the thing that would catch a real regression here is the build, which is the gate the assertion is wired into. Verified still present at pkix-chain/src/lib.rs:2278.",
+  "status": "closed",
   "priority": 3,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-11-27T16:21:39.205799995Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-11-27T16:21:39.205799995Z",
+  "updated_at": "2026-11-30T02:49:28.902103304Z",
+  "closed_at": "2026-11-30T02:49:28.902103304Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-zn4l",

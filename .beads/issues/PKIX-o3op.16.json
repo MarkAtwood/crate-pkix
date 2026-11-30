@@ -1,29 +1,26 @@
 {
-  "compaction_level": 0,
-  "content_hash": "e2a97e051ece6c70c42c360a7f53cb4ed514b918d6424b5fd2bc0ae7e34c8b09",
+  "id": "PKIX-o3op.16",
+  "title": "Decision: Send+Sync compile-time assertion via const _ trick",
+  "description": "Why this choice is correct: pkix-aia/src/lib.rs:664-668 contains:\n\nconst _: fn() = || {\n    fn _assert_send_sync\u003cT: Send + Sync\u003e() {}\n    _assert_send_sync::\u003cAiaError\u003e();\n    _assert_send_sync::\u003cNoAiaFetcher\u003e();\n};\n\nThis compile-time assertion catches any future field addition that would break the Send+Sync invariant — a raw pointer, an Rc\u003cT\u003e, a non-Send handle. It costs zero at runtime, costs nothing in the public surface (the const _ is private), and fails fast at the build that introduces the regression rather than at a downstream consumer's load-test.\n\nA future contributor might suggest removing it ('Send+Sync is auto-derived; this is redundant'). Reject: the assertion is precisely for the case where a future field SILENTLY breaks the auto-derive. The const _ trick is the workspace-standard pattern (per memory send-sync-invariant-in-pkix-workspace-pkix-2l0v); it should be preserved here and mirrored in every result/error type the workspace ships.",
+  "notes": "Locked in, at lib.rs:533. Same construct PKIX-sqek.37 proposed replacing with static_assertions::assert_impl_all!, declined there: static_assertions is not a dependency of this workspace and its last release is from 2021, so adopting it means taking an unmaintained crate to replace eighteen three-line compile-time blocks. The hand-rolled form is internal, compile-time, costs nothing at runtime, and needs no dependency -- which is the whole of what the assertion is for. If the ergonomics are ever wanted, a workspace-local macro_rules! gives the same call shape with no third-party code; that is the note on sqek.37.",
+  "status": "closed",
+  "priority": 3,
+  "issue_type": "decision",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T19:29:50Z",
   "created_by": "Mark Atwood",
-  "description": "Why this choice is correct: pkix-aia/src/lib.rs:664-668 contains:\n\nconst _: fn() = || {\n    fn _assert_send_sync<T: Send + Sync>() {}\n    _assert_send_sync::<AiaError>();\n    _assert_send_sync::<NoAiaFetcher>();\n};\n\nThis compile-time assertion catches any future field addition that would break the Send+Sync invariant \u2014 a raw pointer, an Rc<T>, a non-Send handle. It costs zero at runtime, costs nothing in the public surface (the const _ is private), and fails fast at the build that introduces the regression rather than at a downstream consumer's load-test.\n\nA future contributor might suggest removing it ('Send+Sync is auto-derived; this is redundant'). Reject: the assertion is precisely for the case where a future field SILENTLY breaks the auto-derive. The const _ trick is the workspace-standard pattern (per memory send-sync-invariant-in-pkix-workspace-pkix-2l0v); it should be preserved here and mirrored in every result/error type the workspace ships.",
-  "ephemeral": 0,
-  "id": "PKIX-o3op.16",
-  "is_template": 0,
-  "issue_type": "decision",
+  "updated_at": "2026-11-30T02:49:00.652977812Z",
+  "closed_at": "2026-11-30T02:49:00.652977812Z",
+  "close_reason": "Closed",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 3,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "Decision: Send+Sync compile-time assertion via const _ trick",
-  "updated_at": "2026-05-14T19:29:50Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-o3op",
+      "type": "parent-child",
       "created_at": "2026-05-14T12:29:49Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-o3op",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }

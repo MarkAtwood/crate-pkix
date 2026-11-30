@@ -2,18 +2,22 @@
   "id": "PKIX-rm8.19",
   "title": "OCSP: check_revocation duplicates steps (6)-(9) across two methods",
   "description": "Location: pkix-revocation/src/ocsp.rs, check_revocation (lines 142-268) and check_revocation_against_anchor (lines 283-391)\n\nThe two methods share the same structure (steps 6-9: resolve signing key, verify signature, find SingleResponse, verify CertID hashes, check validity windows, match certStatus). The only difference is the identity source (issuer Certificate vs TrustAnchor). The pattern mirrors the CRL checker (PKIX-rm8.4) but is less severe here because the OCSP methods are shorter (~130 lines each) and the identity-source difference is more dispersed.\n\nSame 'what goes wrong' as PKIX-rm8.4: parallel maintenance risk. A refactor to extract a private 'verify_basic_response(issuer_subject, issuer_spki_raw, issuer_spki_ref, cert)' helper would collapse both methods to a thin adapter layer.",
-  "status": "open",
+  "notes": "Already resolved before this pass: check_against_issuer_identity(cert, issuer_subject, issuer_spki) at ocsp.rs:194 is exactly the extraction the bead proposes, and both trait methods call it (ocsp.rs:306 and :333). The CRL side was still duplicated and is now fixed the same way under PKIX-rm8.4 -- CrlChecker::resolve_signer, taking the default identity as the one thing that differs between callers, which is the shape this OCSP helper established.",
+  "status": "closed",
   "priority": 3,
   "issue_type": "task",
-  "created_by": "Mark Atwood",
   "created_at": "2026-06-15T16:24:51Z",
-  "updated_at": "2026-06-15T17:25:47Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-30T03:12:11.73651937Z",
+  "closed_at": "2026-11-30T03:12:11.441024567Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
+      "issue_id": "",
       "depends_on_id": "PKIX-rm8",
-      "dep_type": "parent_child",
-      "created_by": "Mark Atwood",
-      "created_at": "2026-06-15T09:24:51Z"
+      "type": "",
+      "created_at": "2026-06-15T09:24:51Z",
+      "created_by": "Mark Atwood"
     }
   ]
 }
