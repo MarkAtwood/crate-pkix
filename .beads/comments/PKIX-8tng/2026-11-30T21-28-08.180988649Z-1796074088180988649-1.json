@@ -1,0 +1,7 @@
+{
+  "id": "1796074088180988649-1",
+  "issue_id": "PKIX-8tng",
+  "author": "Mark Atwood",
+  "text": "CENSUS CORRECTION. The failure counts in my earlier comment on this bead\nwere inflated by a bug in how I measured, found while implementing\nPKIX-a204.\n\nThe probe computed signed bytes with tbs_certificate().to_der(), a\nRE-ENCODING. pkix-path does not: validate_path uses the original\nsigned_tbs bytes when available, and the crate docs say so, pointing at\ntbs_der_slice. A certificate whose DER does not round-trip through\nx509-cert then fails its own signature check for a reason that has\nnothing to do with the signature -- multi-valued RDNs with hex-escaped\nattribute values are one such case.\n\nRe-measured with tbs_der_slice, across all 29 vendored stores:\n\n    2,214  self-issued certificates verify   (was 2,192 measured wrong)\n      155  report InvalidSignature           (was 177)\n\nSo 22 certificates I had counted as failures were never failing. The\nlink-certificate reading still explains the remaining 155, and the five\nicao-csca UnsupportedKey cases are still RSA-to-EC link certificates\nthat OpenSSL refuses identically -- ICAO still has no failing roots.\nOnly the number moved.\n\nRecording it here because this bead's comment is where the census lives,\nand because the lesson generalises: a test that verifies a signature\nover re-encoded TBS bytes is testing the encoder too.",
+  "created_at": "2026-11-30T21:28:08.180988649Z"
+}

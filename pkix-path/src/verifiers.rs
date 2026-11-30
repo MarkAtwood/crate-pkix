@@ -115,6 +115,36 @@ pub(crate) const OID_ED25519: ObjectIdentifier = ObjectIdentifier::new_unwrap("1
 #[cfg(feature = "rsa-sha1")]
 const OID_SHA1_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.5");
 
+/// `ripemd160WithRSA` — 1.3.36.3.3.1.2, on the Teletrust arc.
+///
+/// Not an RFC 3279 algorithm. It comes from the German Teletrust/BSI
+/// arc, and nine self-issued roots in
+/// `third_party/trust-stores/eu-eidas/` are signed with it: the German
+/// qualified-signature CAs, `3R-CA 1:PN` through `11R-CA 1:PN`, issued
+/// by the Regulierungsbehörde für Telekommunikation und Post and later
+/// the Bundesnetzagentur.
+#[cfg(feature = "rsa-ripemd160")]
+const OID_RIPEMD160_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.36.3.3.1.2");
+
+/// `sha1WithRSA` — the OIW spelling of the same algorithm,
+/// 1.3.14.3.2.29.
+///
+/// RFC 3279 §2.2.1 names PKCS#1's `sha-1WithRSAEncryption`
+/// (1.2.840.113549.1.1.5) and that is what everything modern emits, but
+/// the OIW Security Special Interest Group arc carries an equivalent
+/// OID for the identical construction, and real certificates use it.
+///
+/// Measured: six self-issued roots in
+/// `third_party/trust-stores/uefi-oem-pk/` are signed this way,
+/// VeriSign-era certificates inside OEM Secure Boot key databases. They
+/// reported `UnsupportedAlgorithm` for an algorithm this crate
+/// implements, which made an OID alias look like a missing primitive.
+///
+/// The two are the same signature over the same digest, so they share
+/// one verifier.
+#[cfg(feature = "rsa-sha1")]
+const OID_SHA1_WITH_RSA_OIW: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.14.3.2.29");
+
 /// `ecdsa-with-SHA1` — RFC 3279 §2.2.3.
 ///
 /// Only reachable with the `ecdsa-sha1` feature. See
@@ -704,7 +734,7 @@ impl SignatureVerifier for RsaPkcs1v15Sha1Verifier {
         use rsa::pkcs1v15::{Signature, VerifyingKey};
         use rsa::signature::Verifier as _;
 
-        if algorithm.oid != OID_SHA1_WITH_RSA {
+        if algorithm.oid != OID_SHA1_WITH_RSA && algorithm.oid != OID_SHA1_WITH_RSA_OIW {
             return Err(VerificationError::unsupported_algorithm());
         }
         if !algorithm.parameters.is_none_or(|p| p.is_null()) {
@@ -773,6 +803,69 @@ ecdsa_sha1_curve_verify!(
     "bp512",
     crate::brainpool_p512r1::BrainpoolP512r1
 );
+
+/// Verifies RSA PKCS#1 v1.5 signatures over RIPEMD-160.
+/// **Legacy interop only.**
+///
+/// # Security
+///
+/// RIPEMD-160 is **not** in the same position as MD5 or SHA-1. No
+/// practical collision attack against the full function has been
+/// published; the best results are on reduced-round variants. Its
+/// 160-bit output gives the same theoretical collision resistance as
+/// SHA-1's, without SHA-1's realised break.
+///
+/// So this is off by default for a different reason than
+/// [`RsaPkcs1v15Sha1Verifier`]: nothing modern emits it, not that the
+/// primitive is broken. A caller enabling it is accepting an
+/// unfashionable hash, not a forgeable one.
+///
+/// # Scope
+///
+/// Measured: nine self-issued roots in
+/// `third_party/trust-stores/eu-eidas/` are signed `ripemd160WithRSA`,
+/// the German qualified-signature CAs. They are roots in a bundle the EU
+/// publishes and signs, and before this they could not be verified at
+/// all -- which was this crate declining a primitive for being German
+/// and obscure rather than for being weak.
+///
+/// The `DigestInfo` prefix comes from `ripemd`'s `AssociatedOid`
+/// (1.3.36.3.2.1), so the PKCS#1 v1.5 encoding is built by the `rsa`
+/// crate exactly as it is for SHA-1 and SHA-2.
+///
+/// Verification only.
+#[cfg(feature = "rsa-ripemd160")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rsa-ripemd160")))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RsaPkcs1v15Ripemd160Verifier;
+
+#[cfg(feature = "rsa-ripemd160")]
+impl SignatureVerifier for RsaPkcs1v15Ripemd160Verifier {
+    fn verify_signature(
+        &self,
+        algorithm: AlgorithmIdentifierRef<'_>,
+        issuer_spki: SubjectPublicKeyInfoRef<'_>,
+        message: &[u8],
+        signature: &[u8],
+    ) -> VerifyResult {
+        use rsa::pkcs1v15::{Signature, VerifyingKey};
+        use rsa::signature::Verifier as _;
+
+        if algorithm.oid != OID_RIPEMD160_WITH_RSA {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        // NULL-or-absent, as RFC 4055 §5 requires for RSA.
+        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+            return Err(VerificationError::unsupported_algorithm());
+        }
+        let key = rsa_public_key(&issuer_spki, false)?;
+        let sig =
+            Signature::try_from(signature).map_err(|_| VerificationError::invalid_signature())?;
+        VerifyingKey::<ripemd::Ripemd160>::new(key)
+            .verify(message, &sig)
+            .map_err(|e| VerificationError::with_source(VerificationErrorKind::InvalidSignature, e))
+    }
+}
 
 /// Verifies ECDSA signatures over SHA-1, on any curve this build has.
 /// **Legacy interop only.**
@@ -1020,8 +1113,17 @@ impl SignatureVerifier for DefaultVerifier {
         // modern algorithm so enabling it cannot change how anything else
         // is dispatched.
         #[cfg(feature = "rsa-sha1")]
-        if oid == OID_SHA1_WITH_RSA {
+        if oid == OID_SHA1_WITH_RSA || oid == OID_SHA1_WITH_RSA_OIW {
             return RsaPkcs1v15Sha1Verifier.verify_signature(
+                algorithm,
+                issuer_spki,
+                message,
+                signature,
+            );
+        }
+        #[cfg(feature = "rsa-ripemd160")]
+        if oid == OID_RIPEMD160_WITH_RSA {
+            return RsaPkcs1v15Ripemd160Verifier.verify_signature(
                 algorithm,
                 issuer_spki,
                 message,

@@ -76,6 +76,15 @@ Certi = "Certi"
 # would make the names identical and invert the assertion.
 Governmant = "Governmant"
 
+# `1:PN` is part of the actual common name of the German
+# qualified-signature root CAs: `CN=3R-CA 1:PN` through `CN=11R-CA 1:PN`,
+# nine self-issued roots in third_party/trust-stores/eu-eidas/ cited by
+# `RsaPkcs1v15Ripemd160Verifier` and by
+# pkix-path/tests/every_root_verifies.rs. The suffix marks a
+# Personenzertifizierungsstelle under the German signature law; it is a
+# name, not "ON".
+PN = "PN"
+
 # --- SMTP and DNS protocol vocabulary -----------------------------------
 #
 # HELO is the SMTP greeting verb (RFC 5321 §4.1.1.1), named in TLSRPT's
