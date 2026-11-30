@@ -108,13 +108,13 @@ fn rsa_pkcs1v15_sha1_refuses_other_algorithms() {
 #[cfg(feature = "ecdsa-sha1")]
 #[test]
 fn ecdsa_p256_sha1_verifies_a_real_signature() {
-    use pkix_path::EcdsaP256Sha1Verifier;
+    use pkix_path::EcdsaSha1Verifier;
 
     let spki_der = fixture("ecdsa-spki.bin");
     let spki = SubjectPublicKeyInfoRef::from_der(&spki_der).expect("spki");
     let sig = fixture("ecdsa-sig.bin");
 
-    EcdsaP256Sha1Verifier
+    EcdsaSha1Verifier
         .verify_signature(alg(ECDSA_WITH_SHA1).owned_to_ref(), spki, MSG, &sig)
         .expect("a real ECDSA P-256 + SHA-1 signature must verify");
 }
@@ -122,7 +122,7 @@ fn ecdsa_p256_sha1_verifies_a_real_signature() {
 #[cfg(feature = "ecdsa-sha1")]
 #[test]
 fn ecdsa_p256_sha1_rejects_a_tampered_message() {
-    use pkix_path::EcdsaP256Sha1Verifier;
+    use pkix_path::EcdsaSha1Verifier;
 
     let spki_der = fixture("ecdsa-spki.bin");
     let spki = SubjectPublicKeyInfoRef::from_der(&spki_der).expect("spki");
@@ -130,35 +130,38 @@ fn ecdsa_p256_sha1_rejects_a_tampered_message() {
     let mut tampered = MSG.to_vec();
     tampered[0] ^= 0x01;
 
-    let err = EcdsaP256Sha1Verifier
+    let err = EcdsaSha1Verifier
         .verify_signature(alg(ECDSA_WITH_SHA1).owned_to_ref(), spki, &tampered, &sig)
         .expect_err("a changed message must not verify");
     assert_eq!(err.kind(), VerificationErrorKind::InvalidSignature);
 }
 
-/// The documented scope limit is enforced, and says the curve was why.
+/// A P-384 key with SHA-1 verifies: the scope is every curve the build
+/// has, not P-256.
 ///
-/// `ecdsa-with-SHA1` names no curve, so a P-384 key with a P-384+SHA-1
-/// signature is well-formed and out of scope. It must be refused as
-/// `UnsupportedKey` — not verified against P-256 by mistake, and not reported as
-/// an invalid signature, which would suggest a bad certificate.
-#[cfg(feature = "ecdsa-sha1")]
+/// This asserted the opposite until `EcdsaP256Sha1Verifier` became
+/// `EcdsaSha1Verifier`. The old scope note reasoned that "a deployment
+/// old enough to still sign with SHA-1 is overwhelmingly on P-256 or
+/// RSA" and refused everything else as
+/// [`UnsupportedKey`](VerificationErrorKind::UnsupportedKey).
+///
+/// `ecdsa-with-SHA1` names no curve, and the assumption was wrong about
+/// the first real case anyone measured: Germany's oldest CSCA
+/// generation signs SHA-1 over brainpoolP256r1. Reporting "the curve is
+/// the problem" for a curve this crate implements was this verifier
+/// deciding a national root was unusable on a scope guess.
+#[cfg(all(feature = "ecdsa-sha1", feature = "p384"))]
 #[test]
-fn ecdsa_sha1_refuses_a_p384_key_as_unsupported_not_invalid() {
-    use pkix_path::EcdsaP256Sha1Verifier;
+fn ecdsa_sha1_verifies_a_p384_key() {
+    use pkix_path::EcdsaSha1Verifier;
 
     let spki_der = fixture("p384-spki.bin");
     let spki = SubjectPublicKeyInfoRef::from_der(&spki_der).expect("spki");
     let sig = fixture("p384-sig.bin");
 
-    let err = EcdsaP256Sha1Verifier
+    EcdsaSha1Verifier
         .verify_signature(alg(ECDSA_WITH_SHA1).owned_to_ref(), spki, MSG, &sig)
-        .expect_err("P-384 is out of scope for this verifier");
-    assert_eq!(
-        err.kind(),
-        VerificationErrorKind::UnsupportedKey,
-        "the curve is the problem, and the error should say so"
-    );
+        .expect("a P-384 key with a P-384 SHA-1 signature is in scope now");
 }
 
 /// `DefaultVerifier` dispatches SHA-1 when the features are compiled in.

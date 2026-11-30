@@ -1,9 +1,10 @@
 //! A brainpoolP512r1 national root is admitted as an anchor, and the
 //! only thing we say about its curve is about us.
 //!
-//! Germany's CSCA archive is brainpoolP512r1 throughout, and no crate in
-//! the RustCrypto family implements that curve. Two things follow, and
-//! only one of them is a limitation:
+//! Germany's CSCA archive is brainpool throughout -- four different
+//! brainpool curves across its generations, P224r1, P256r1, P384r1 and
+//! P512r1, the last of which no published crate implements. Two things
+//! follow, and only one of them is a limitation:
 //!
 //! 1. **The anchor loads.** RFC 5280 §6.1.1(d) takes a name and a key
 //!    from the certificate, and both are readable whatever the curve is.

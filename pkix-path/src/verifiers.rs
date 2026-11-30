@@ -60,6 +60,9 @@ const OID_SECP256R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10
 const OID_SECP384R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.34");
 /// `secp521r1` (RFC 5480 §2.1.1.1).
 const OID_SECP521R1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.35");
+/// `brainpoolP224r1` (RFC 5639 §4.1): 1.3.36.3.3.2.8.1.1.5.
+pub(crate) const OID_BRAINPOOL_P224R1: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.5");
 /// `brainpoolP256r1` (RFC 5639 §4.1): 1.3.36.3.3.2.8.1.1.7.
 pub(crate) const OID_BRAINPOOL_P256R1: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.7");
@@ -115,7 +118,7 @@ const OID_SHA1_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.84
 /// `ecdsa-with-SHA1` — RFC 3279 §2.2.3.
 ///
 /// Only reachable with the `ecdsa-sha1` feature. See
-/// [`EcdsaP256Sha1Verifier`].
+/// [`EcdsaSha1Verifier`].
 #[cfg(feature = "ecdsa-sha1")]
 const OID_ECDSA_WITH_SHA1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.1");
 
@@ -284,6 +287,11 @@ macro_rules! ecdsa_generic_curve_verify {
     };
 }
 
+ecdsa_generic_curve_verify!(
+    verify_ecdsa_bp224,
+    "bp224",
+    crate::brainpool_p224r1::BrainpoolP224r1
+);
 ecdsa_generic_curve_verify!(verify_ecdsa_bp256, "bp256", bp256::BrainpoolP256r1);
 ecdsa_generic_curve_verify!(verify_ecdsa_bp384, "bp384", bp384::BrainpoolP384r1);
 ecdsa_generic_curve_verify!(
@@ -301,6 +309,7 @@ struct Curves {
     p256: bool,
     p384: bool,
     p521: bool,
+    bp224: bool,
     bp256: bool,
     bp384: bool,
     bp512: bool,
@@ -316,8 +325,45 @@ fn verify_ecdsa(
 ) -> VerifyResult {
     let digest =
         ecdsa_digest(algorithm.oid).ok_or_else(VerificationError::unsupported_algorithm)?;
-    // RFC 5758 §3.2: the parameters field MUST be absent.
-    if algorithm.parameters.is_some() {
+    // RFC 5758 §3.2 says the parameters field MUST be omitted for every
+    // ECDSA OID, and this accepts it anyway when it is present and NULL.
+    //
+    // WHY. A bare `05 00` carries nothing. The scheme and digest come
+    // from the OID, which is what `ecdsa_digest` just read, so an
+    // attacker who adds or strips a NULL changes two bytes that feed
+    // into no decision. The security intent of the field -- that the
+    // same algorithm be named consistently -- is enforced by
+    // `check_oid_consistency`, which compares OIDs across the inner and
+    // outer `AlgorithmIdentifier`.
+    //
+    // That function reached this conclusion first, and said so: "RFC
+    // 5280 says the two AlgorithmIdentifiers MUST be identical, but many
+    // production CAs generate certs where one field has explicit NULL
+    // parameters and the other omits them -- a mismatch that OpenSSL and
+    // other validators accept in practice." Refusing the whole
+    // certificate here, for the field that function deliberately
+    // ignores, was this file contradicting the path validator rather
+    // than making a judgement.
+    //
+    // The RSA path in this same file already takes the NULL-or-absent
+    // reading (`is_none_or(|p| p.is_null())`), as RFC 4055 §5 requires
+    // of it.
+    //
+    // MEASURED: 17 certificates across the vendored corpora do this, 4
+    // of Germany's 23 among them, and two of those four are CSCA roots.
+    // `serialNumber=013` is `ecdsa-with-SHA256` on brainpoolP256r1 --
+    // a curve this crate implements -- and this refusal was the only
+    // thing standing between it and verifying.
+    //
+    // An IETF profile rule cannot make a national root unusable. BSI
+    // published it, an operator installed it, and the signature is
+    // cryptographically valid; OpenSSL verifies it. Same principle as
+    // `AnchorAdmission`, one layer down.
+    //
+    // Still refused: parameters present and NOT NULL. That is a
+    // structure making a claim this code does not understand, which is
+    // different from a two-byte encoding habit carried over from RSA.
+    if !algorithm.parameters.is_none_or(|p| p.is_null()) {
         return Err(VerificationError::unsupported_algorithm());
     }
     let curve = ec_named_curve(&issuer_spki).ok_or_else(VerificationError::unsupported_key)?;
@@ -328,6 +374,10 @@ fn verify_ecdsa(
         OID_SECP384R1 if curves.p384 => verify_ecdsa_p384(issuer_spki, digest, message, signature),
         #[cfg(feature = "p521")]
         OID_SECP521R1 if curves.p521 => verify_ecdsa_p521(issuer_spki, digest, message, signature),
+        #[cfg(feature = "bp224")]
+        OID_BRAINPOOL_P224R1 if curves.bp224 => {
+            verify_ecdsa_bp224(issuer_spki, digest, message, signature)
+        }
         #[cfg(feature = "bp256")]
         OID_BRAINPOOL_P256R1 if curves.bp256 => {
             verify_ecdsa_bp256(issuer_spki, digest, message, signature)
@@ -365,6 +415,7 @@ macro_rules! ecdsa_verifier {
                     p256: false,
                     p384: false,
                     p521: false,
+                    bp224: false,
                     bp256: false,
                     bp384: false,
                     bp512: false,
@@ -668,7 +719,63 @@ impl SignatureVerifier for RsaPkcs1v15Sha1Verifier {
     }
 }
 
-/// Verifies ECDSA P-256 signatures over SHA-1. **Legacy interop only.**
+/// ECDSA-over-SHA-1 for one curve.
+///
+/// Deliberately a separate macro from [`ecdsa_generic_curve_verify!`]
+/// rather than a `Sha2` variant. The comment on [`ecdsa_digest`] gives
+/// the reason: putting SHA-1 into that enum would put it into every
+/// digest match in this file, including the ones reached by default, and
+/// make "is this build willing to use SHA-1?" a question about runtime
+/// values instead of about compilation. Each of these exists only when
+/// both `ecdsa-sha1` and the curve's own feature are on.
+macro_rules! ecdsa_sha1_curve_verify {
+    ($fn_name:ident, $feature:literal, $curve:ty) => {
+        #[cfg(all(feature = "ecdsa-sha1", feature = $feature))]
+        fn $fn_name(
+            spki: SubjectPublicKeyInfoRef<'_>,
+            message: &[u8],
+            signature: &[u8],
+        ) -> VerifyResult {
+            use signature::hazmat::PrehashVerifier as _;
+
+            let point = spki
+                .subject_public_key
+                .as_bytes()
+                .ok_or_else(VerificationError::malformed_key)?;
+            let vk = ecdsa::VerifyingKey::<$curve>::from_sec1_bytes(point)
+                .map_err(|_| VerificationError::malformed_key())?;
+            let sig = ecdsa::der::Signature::<$curve>::try_from(signature)
+                .map_err(|_| VerificationError::invalid_signature())?;
+            // FIPS 186-4 takes the leftmost min(N, outlen) bits of the
+            // hash. For a 160-bit digest and any field here that is all
+            // of it, and `ecdsa`'s `bytes2scalar` reduces a narrower
+            // digest unchanged, so a 20-byte prehash needs no padding.
+            let prehash = sha1_digest(message);
+            vk.verify_prehash(&prehash, &sig).map_err(|e| {
+                VerificationError::with_source(VerificationErrorKind::InvalidSignature, e)
+            })
+        }
+    };
+}
+
+ecdsa_sha1_curve_verify!(verify_ecdsa_sha1_p256, "p256", p256::NistP256);
+ecdsa_sha1_curve_verify!(verify_ecdsa_sha1_p384, "p384", p384::NistP384);
+ecdsa_sha1_curve_verify!(verify_ecdsa_sha1_p521, "p521", p521::NistP521);
+ecdsa_sha1_curve_verify!(
+    verify_ecdsa_sha1_bp224,
+    "bp224",
+    crate::brainpool_p224r1::BrainpoolP224r1
+);
+ecdsa_sha1_curve_verify!(verify_ecdsa_sha1_bp256, "bp256", bp256::BrainpoolP256r1);
+ecdsa_sha1_curve_verify!(verify_ecdsa_sha1_bp384, "bp384", bp384::BrainpoolP384r1);
+ecdsa_sha1_curve_verify!(
+    verify_ecdsa_sha1_bp512,
+    "bp512",
+    crate::brainpool_p512r1::BrainpoolP512r1
+);
+
+/// Verifies ECDSA signatures over SHA-1, on any curve this build has.
+/// **Legacy interop only.**
 ///
 /// # Security
 ///
@@ -681,21 +788,32 @@ impl SignatureVerifier for RsaPkcs1v15Sha1Verifier {
 ///
 /// # Scope
 ///
-/// P-256 only. `ecdsa-with-SHA1` names no curve, so P-384 and P-521 with
-/// SHA-1 are expressible and do occur, but a deployment old enough to
-/// still sign with SHA-1 is overwhelmingly on P-256 or RSA. Those
-/// combinations are out of scope rather than overlooked, and surface as
-/// [`UnsupportedKey`](VerificationErrorKind::UnsupportedKey), which says
-/// the curve was the problem.
+/// Every curve this build implements, which is the point of the rename:
+/// this was `EcdsaP256Sha1Verifier`, P-256 only, on the reasoning that
+/// "a deployment old enough to still sign with SHA-1 is overwhelmingly
+/// on P-256 or RSA".
+///
+/// That reasoning was wrong about the one case anybody measured here.
+/// `ecdsa-with-SHA1` names no curve, and Germany's oldest CSCA
+/// generation -- `CN=csca-germany,serialNumber=001` in
+/// `third_party/trust-stores/de-csca/` -- signs with SHA-1 over
+/// **brainpoolP256r1**. A P-256-only verifier reported
+/// [`UnsupportedKey`](VerificationErrorKind::UnsupportedKey) for it even
+/// with the feature on, so the curve was "the problem" for a curve this
+/// crate implements. A national root is not out of scope.
+///
+/// A curve the build does not implement still reports `UnsupportedKey`,
+/// which remains the honest answer: it names this build's gap rather
+/// than a defect in the certificate.
 ///
 /// Verification only.
 #[cfg(feature = "ecdsa-sha1")]
 #[cfg_attr(docsrs, doc(cfg(feature = "ecdsa-sha1")))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct EcdsaP256Sha1Verifier;
+pub struct EcdsaSha1Verifier;
 
 #[cfg(feature = "ecdsa-sha1")]
-impl SignatureVerifier for EcdsaP256Sha1Verifier {
+impl SignatureVerifier for EcdsaSha1Verifier {
     fn verify_signature(
         &self,
         algorithm: AlgorithmIdentifierRef<'_>,
@@ -703,46 +821,34 @@ impl SignatureVerifier for EcdsaP256Sha1Verifier {
         message: &[u8],
         signature: &[u8],
     ) -> VerifyResult {
-        use p256::ecdsa::{DerSignature, VerifyingKey};
-        use signature::hazmat::PrehashVerifier as _;
-
         if algorithm.oid != OID_ECDSA_WITH_SHA1 {
             return Err(VerificationError::unsupported_algorithm());
         }
-        if algorithm.parameters.is_some() {
+        // NULL-or-absent, for the reason given in `verify_ecdsa`.
+        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
             return Err(VerificationError::unsupported_algorithm());
         }
-        // P-256 only, so a P-384 or P-521 key is reported as an
-        // unsupported key rather than checked against the wrong curve.
-        if ec_named_curve(&issuer_spki) != Some(OID_SECP256R1) {
-            return Err(VerificationError::unsupported_key());
+        // The curve from either parameter form, so an explicit-parameter
+        // key -- which every ICAO Doc 9303 CSCA carries -- resolves the
+        // same way a `namedCurve` one does.
+        let curve = ec_named_curve(&issuer_spki).ok_or_else(VerificationError::unsupported_key)?;
+        match curve {
+            #[cfg(feature = "p256")]
+            OID_SECP256R1 => verify_ecdsa_sha1_p256(issuer_spki, message, signature),
+            #[cfg(feature = "p384")]
+            OID_SECP384R1 => verify_ecdsa_sha1_p384(issuer_spki, message, signature),
+            #[cfg(feature = "p521")]
+            OID_SECP521R1 => verify_ecdsa_sha1_p521(issuer_spki, message, signature),
+            #[cfg(feature = "bp224")]
+            OID_BRAINPOOL_P224R1 => verify_ecdsa_sha1_bp224(issuer_spki, message, signature),
+            #[cfg(feature = "bp256")]
+            OID_BRAINPOOL_P256R1 => verify_ecdsa_sha1_bp256(issuer_spki, message, signature),
+            #[cfg(feature = "bp384")]
+            OID_BRAINPOOL_P384R1 => verify_ecdsa_sha1_bp384(issuer_spki, message, signature),
+            #[cfg(feature = "bp512")]
+            OID_BRAINPOOL_P512R1 => verify_ecdsa_sha1_bp512(issuer_spki, message, signature),
+            _ => Err(VerificationError::unsupported_key()),
         }
-        // From the SEC 1 point, for the reason given in
-        // `ecdsa_curve_verify!`: `try_from` would re-read
-        // `algorithm.parameters` and require the `namedCurve` OID, and
-        // the curve has already been resolved and matched just above.
-        //
-        // Without this the two checks disagree. `ec_named_curve` reads
-        // explicit parameters, so a P-256 key carrying them passes the
-        // curve test and then fails key construction -- reported as a
-        // malformed key, which it is not. The ICAO corpus has such
-        // certificates: Lithuania signs two of its generations
-        // `ecdsa-with-SHA1` over explicit P-256 parameters.
-        let point = issuer_spki
-            .subject_public_key
-            .as_bytes()
-            .ok_or_else(VerificationError::malformed_key)?;
-        let vk =
-            VerifyingKey::from_sec1_bytes(point).map_err(|_| VerificationError::malformed_key())?;
-        let sig = DerSignature::try_from(signature)
-            .map_err(|_| VerificationError::invalid_signature())?;
-        // FIPS 186-4 uses the leftmost min(N, outlen) bits of the hash,
-        // which for a 160-bit digest and a 256-bit field is all of it;
-        // `ecdsa` reduces the 20 bytes to the same scalar the padded form
-        // would give.
-        let prehash = sha1_digest(message);
-        vk.verify_prehash(&prehash, &sig)
-            .map_err(|e| VerificationError::with_source(VerificationErrorKind::InvalidSignature, e))
     }
 }
 
@@ -884,6 +990,7 @@ impl SignatureVerifier for DefaultVerifier {
                 p256: cfg!(feature = "p256"),
                 p384: cfg!(feature = "p384"),
                 p521: cfg!(feature = "p521"),
+                bp224: cfg!(feature = "bp224"),
                 bp256: cfg!(feature = "bp256"),
                 bp384: cfg!(feature = "bp384"),
                 bp512: cfg!(feature = "bp512"),
@@ -923,12 +1030,7 @@ impl SignatureVerifier for DefaultVerifier {
         }
         #[cfg(feature = "ecdsa-sha1")]
         if oid == OID_ECDSA_WITH_SHA1 {
-            return EcdsaP256Sha1Verifier.verify_signature(
-                algorithm,
-                issuer_spki,
-                message,
-                signature,
-            );
+            return EcdsaSha1Verifier.verify_signature(algorithm, issuer_spki, message, signature);
         }
         Err(VerificationError::unsupported_algorithm())
     }

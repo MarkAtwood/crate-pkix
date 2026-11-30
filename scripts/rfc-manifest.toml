@@ -574,7 +574,7 @@ Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid an
 disposition = "normative"
 title = "Elliptic Curve Cryptography (ECC) Brainpool Standard Curves and Curve Generation"
 why = """
-Not merely cited: `pkix-path`'s `brainpool_p512r1` module implements brainpoolP512r1 from the domain parameters in section 3.7, because no crate provides that curve and it is every certificate in Germany's CSCA archive. `specified_curve` additionally recognizes brainpoolP256r1 (section 3.4) and brainpoolP384r1 (section 3.6) from explicit parameters, and pins brainpoolP224r1 (section 3.3) as deliberately unimplemented. The parameters are generated from OpenSSL and checked against this document rather than transcribed.
+Not merely cited: `pkix-path` IMPLEMENTS two of this document's curves from its own domain parameters, because no crate on crates.io provides either. `brainpool_p512r1` is section 3.7 and `brainpool_p224r1` is section 3.3; between them and the `bp256`/`bp384` crates, every curve Germany's CSCA archive uses across four generations verifies. `specified_curve` recognizes all four from explicit parameters, which section 3.4 and 3.6 cover for the other two, and pins brainpoolP320r1 (section 3.5) as deliberately unimplemented so the recognition table never names a curve the build cannot compute on. Every parameter is generated from OpenSSL and checked against this document rather than transcribed, after three transcription errors that its own length assertions caught.
 """
 
 [rfc5753]

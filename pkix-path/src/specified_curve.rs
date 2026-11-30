@@ -193,6 +193,21 @@ const BP384_N: [u8; 48] = hex(
         cf3ab6af6b7fc3103b883202e9046565",
 );
 
+/// brainpoolP224r1 (RFC 5639 §3.3).
+#[cfg(feature = "bp224")]
+const BP224_P: [u8; 28] = hex(b"d7c134aa264366862a18302575d1d787b09f075797da89f57ec8c0ff");
+#[cfg(feature = "bp224")]
+const BP224_A: [u8; 28] = hex(b"68a5e62ca9ce6c1c299803a6c1530b514e182ad8b0042a59cad29f43");
+#[cfg(feature = "bp224")]
+const BP224_B: [u8; 28] = hex(b"2580f63ccfe44138870713b1a92369e33e2135d266dbb372386c400b");
+#[cfg(feature = "bp224")]
+const BP224_G: [u8; 57] = hex(
+    b"040d9029ad2c7e5cf4340823b2a87dc68c9e4ce3174c1e6efdee12c07d58aa56\
+        f772c0726f24c6b89e4ecdac24354b9e99caa3f6d3761402cd",
+);
+#[cfg(feature = "bp224")]
+const BP224_N: [u8; 28] = hex(b"d7c134aa264366862a18302575d0fb98d116bc4b6ddebca3a5a7939f");
+
 /// brainpoolP512r1 (RFC 5639 §3.7).
 #[cfg(feature = "bp512")]
 const BP512_P: [u8; 64] = hex(
@@ -253,6 +268,15 @@ const KNOWN: &[KnownCurve] = &[
         b: &BP256_B,
         base: &BP256_G,
         order: &BP256_N,
+    },
+    #[cfg(feature = "bp224")]
+    KnownCurve {
+        oid: ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.5"),
+        p: &BP224_P,
+        a: &BP224_A,
+        b: &BP224_B,
+        base: &BP224_G,
+        order: &BP224_N,
     },
     #[cfg(feature = "bp512")]
     KnownCurve {
@@ -619,37 +643,69 @@ mod tests {
         );
     }
 
-    /// **brainpoolP224r1 is NOT recognized, and that is still the
-    /// invariant.**
+    /// brainpoolP224r1 is recognized too, on arithmetic this crate wrote.
     ///
-    /// Recognition must name only curves this build can compute on. The
-    /// list of curves it cannot is shorter than it was but not empty,
-    /// and brainpoolP224r1 is on it: Germany signs two of its document
-    /// signers with it, so those two still report an unsupported key
-    /// while the roots above them now verify.
+    /// There is no `bp224` on crates.io any more than a `bp512`.
+    /// [`crate::brainpool_p224r1`] implements it the same way, and it
+    /// fought harder: at 224 bits the field does not fill a machine
+    /// word boundary, `crypto_bigint::U224` exists only on 32-bit
+    /// targets, and `primefield`'s own byte-reduction impl is bounded on
+    /// the uint's width *equalling* the field's, so two `Reduce` impls
+    /// had to be written out by hand. The module says where and why.
     ///
-    /// Not implemented deliberately. At 224 bits it sits below any
-    /// modern floor, and unlike brainpoolP512r1 -- which blocked every
-    /// German chain at the root -- this blocks two leaf signers. If that
-    /// turns out to matter, the module next door shows what adding it
-    /// costs: a modulus, an order, five constants and about 150 lines.
+    /// Two of Germany's CSCA document signers use it. At 224 bits it is
+    /// below any floor a new deployment should pick, which is a reason
+    /// not to issue with it -- not a reason to refuse a signer somebody
+    /// already issued and shipped in a signed bundle.
     ///
-    /// Uses the real RFC 5639 §3.3 parameters.
+    /// Parameters are RFC 5639 §3.3, generated from OpenSSL.
+    #[cfg(feature = "bp224")]
     #[test]
-    fn brainpool_p224r1_is_not_recognized_because_it_is_not_implemented() {
-        let p: [u8; 28] = hex(b"d7c134aa264366862a18302575d1d787b09f075797da89f57ec8c0ff");
-        let a: [u8; 28] = hex(b"68a5e62ca9ce6c1c299803a6c1530b514e182ad8b0042a59cad29f43");
-        let b: [u8; 28] = hex(b"2580f63ccfe44138870713b1a92369e33e2135d266dbb372386c400b");
-        let g: [u8; 57] = hex(
-            b"040d9029ad2c7e5cf4340823b2a87dc68c9e4ce3174c1e6efdee12c07d58aa56\
-            f772c0726f24c6b89e4ecdac24354b9e99caa3f6d3761402cd",
+    fn brainpool_p224r1_is_recognized() {
+        let der = domain(&BP224_P, &BP224_A, &BP224_B, &BP224_G, &BP224_N, &[1]);
+        assert_eq!(
+            recognize(&der),
+            Some(ObjectIdentifier::new_unwrap("1.3.36.3.3.2.8.1.1.5")),
         );
-        let n: [u8; 28] = hex(b"d7c134aa264366862a18302575d0fb98d116bc4b6ddebca3a5a7939f");
+    }
+
+    /// **brainpoolP320r1 is NOT recognized, and the invariant holds.**
+    ///
+    /// Recognition names only curves the build can compute on. RFC 5639
+    /// defines seven r1 curves; this build now has four of them (224,
+    /// 256, 384, 512) and not P160r1, P192r1 or P320r1. None appears in
+    /// any vendored corpus, so they are absent rather than refused, and
+    /// this test keeps the table honest about the difference.
+    ///
+    /// Uses brainpoolP320r1's real RFC 5639 §3.5 parameters.
+    #[test]
+    fn brainpool_p320r1_is_not_recognized_because_it_is_not_implemented() {
+        let p: [u8; 40] = hex(
+            b"d35e472036bc4fb7e13c785ed201e065f98fcfa6f6f40def4f92b9ec7893ec28\
+            fcd412b1f1b32e27",
+        );
+        let a: [u8; 40] = hex(
+            b"3ee30b568fbab0f883ccebd46d3f3bb8a2a73513f5eb79da66190eb085ffa9f4\
+            92f375a97d860eb4",
+        );
+        let b: [u8; 40] = hex(
+            b"520883949dfdbc42d3ad198640688a6fe13f41349554b49acc31dccd88453981\
+            6f5eb4ac8fb1f1a6",
+        );
+        let g: [u8; 81] = hex(
+            b"0443bd7e9afb53d8b85289bcc48ee5bfe6f20137d10a087eb6e7871e2a10a599\
+            c710af8d0d39e2061114fdd05545ec1cc8ab4093247f77275e0743ffed117182\
+            eaa9c77877aaac6ac7d35245d1692e8ee1",
+        );
+        let n: [u8; 40] = hex(
+            b"d35e472036bc4fb7e13c785ed201e065f98fcfa5b68f12a32d482ec7ee8658e9\
+            8691555b44c59311",
+        );
         let der = domain(&p, &a, &b, &g, &n, &[1]);
         assert_eq!(
             recognize(&der),
             None,
-            "brainpoolP224r1 is a real curve this build has no arithmetic \
+            "brainpoolP320r1 is a real curve this build has no arithmetic \
              for; recognizing it would promise what it cannot do",
         );
     }

@@ -300,6 +300,14 @@ pub mod specified_curve;
 #[cfg_attr(docsrs, doc(cfg(feature = "bp512")))]
 pub mod brainpool_p512r1;
 
+/// brainpoolP224r1, implemented here for want of an upstream crate.
+///
+/// Two of Germany's CSCA document signers use it. Same recipe as
+/// [`brainpool_p512r1`], and the same stopgap status.
+#[cfg(feature = "bp224")]
+#[cfg_attr(docsrs, doc(cfg(feature = "bp224")))]
+pub mod brainpool_p224r1;
+
 mod verification_error;
 pub use verification_error::{VerificationError, VerificationErrorKind};
 
@@ -312,15 +320,15 @@ mod verifiers;
     feature = "ed25519"
 ))]
 pub use verifiers::DefaultVerifier;
-#[cfg(feature = "ecdsa-sha1")]
-#[cfg_attr(docsrs, doc(cfg(feature = "ecdsa-sha1")))]
-pub use verifiers::EcdsaP256Sha1Verifier;
 #[cfg(feature = "p256")]
 pub use verifiers::EcdsaP256Verifier;
 #[cfg(feature = "p384")]
 pub use verifiers::EcdsaP384Verifier;
 #[cfg(feature = "p521")]
 pub use verifiers::EcdsaP521Verifier;
+#[cfg(feature = "ecdsa-sha1")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ecdsa-sha1")))]
+pub use verifiers::EcdsaSha1Verifier;
 #[cfg(feature = "ed25519")]
 pub use verifiers::Ed25519Verifier;
 #[cfg(feature = "rsa-sha1")]

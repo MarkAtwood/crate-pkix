@@ -203,8 +203,10 @@ fn the_corpus_self_signature_count_does_not_regress() {
     //   319  + explicit-parameter recognition (`specified_curve`)
     //   367  + `bp256` and `bp384`
     //   377  + `brainpool_p512r1`, written here for want of a crate
+    //   380  + reading a NULL `parameters` on an ECDSA algorithm
+    //   385  + a brainpool SHA-1 path (`EcdsaSha1Verifier`)
     //
-    // 96 certificates recovered in all, from a corpus of 609.
+    // 104 certificates recovered in all, from a corpus of 609.
     //
     // That is fewer than the 79 corpus certificates that carry explicit
     // parameters on a supported curve, and the gap is this test's own
@@ -219,10 +221,11 @@ fn the_corpus_self_signature_count_does_not_regress() {
     // to catch explicit-parameter recognition being lost, which drops
     // the count straight back to 281.
     assert!(
-        verified >= 370,
+        verified >= 380,
         "only {verified} of {} corpus certificates verify their own \
-         signature; 377 did with brainpoolP512r1, 367 with bp256/bp384, \
-         319 with explicit-parameter recognition alone, 281 with none",
+         signature; 385 did once SHA-1 reached brainpool, 380 with a NULL \
+         ECDSA `parameters` field read, 377 with brainpoolP512r1, 367 with \
+         bp256/bp384, 319 with explicit parameters alone, 281 with none",
         certs.len(),
     );
     eprintln!(
@@ -263,31 +266,70 @@ fn brainpool_national_roots_verify() {
     }
 }
 
-/// Germany's CSCA roots verify, on arithmetic this workspace wrote.
+/// Germany's CSCA roots verify. All eight of them.
 ///
-/// The whole point of `pkix_path::brainpool_p512r1`. BSI's archive is
-/// brainpoolP512r1 throughout and no `bp512` crate exists, so before
-/// that module not one German certificate could have its signature
-/// checked. Six of the archive's eight roots now verify their own
-/// signatures.
+/// Before any of today's work, none did. The archive is brainpool
+/// throughout but not one curve throughout -- BSI moved across
+/// generations, and measuring the 23 certificates gives
+/// brainpoolP256r1 x9 (2 roots, 1 link, 6 signers), brainpoolP384r1 x6
+/// (3 roots, 3 links), brainpoolP512r1 x6 (3 roots, 3 links) and
+/// brainpoolP224r1 x2 (2 signers).
 ///
-/// The other two, and the rest of the archive, fail for reasons that
-/// are not the curve, and the breakdown is worth pinning because each
-/// is a different finding:
+/// Four separate things had to change, and the order is the argument:
 ///
-/// - **11 report `InvalidSignature`** -- link certificates and document
-///   signers, which are signed by another key and so cannot verify
-///   against their own. Correct.
-/// - **4 report `UnsupportedAlgorithm`** -- they carry a `parameters`
-///   field on an ECDSA `signatureAlgorithm`, a bare `05 00` NULL that
-///   RFC 5758 §3.2 forbids and this crate refuses. Whether that refusal
-///   is right is an open question, not a curve problem.
-/// - **2 report `UnsupportedKey`** -- two document signers on
-///   brainpoolP224r1, which this build does not implement either.
+/// 1. **Explicit parameters** read at all, since Doc 9303 mandates them
+///    and `ec_named_curve` only looked for an OID.
+/// 2. **`bp256` and `bp384`** added, and **brainpoolP512r1 written**
+///    here because no crate provides it. Six roots.
+/// 3. **A NULL `parameters` field on an ECDSA algorithm** read rather
+///    than refused, which RFC 5758 §3.2 forbids but
+///    `check_oid_consistency` already ignored. Seventh root:
+///    `serialNumber=013`, `ecdsa-with-SHA256` on brainpoolP256r1, with
+///    nothing wrong with it but two bytes.
+/// 4. **A brainpool SHA-1 path.** The eighth root,
+///    `serialNumber=001`, signs `ecdsa-with-SHA1` over brainpoolP256r1,
+///    and the old `EcdsaP256Sha1Verifier` was secp256r1 only -- so it
+///    reported an unsupported key for a curve this crate implements.
+///    `EcdsaSha1Verifier` dispatches across every curve the build has.
 ///
-/// So of 23 certificates, the curve work moved 6 from "cannot be
-/// checked at all" to "verifies", and left no case where we blame BSI
-/// for a gap of ours.
+/// Each of the four was a case of something other than cryptography
+/// deciding a national root was unusable: a parameter encoding, a
+/// missing curve, an IETF profile rule, and a scope assumption about
+/// who still uses SHA-1.
+///
+/// Nothing remains. The two document signers on brainpoolP224r1 were
+/// the last holdout, and `pkix_path::brainpool_p224r1` implements that
+/// curve too, so every curve BSI used across all four generations now
+/// verifies.
+///
+/// # On SHA-1 in a root
+///
+/// SHA-1 stays behind the `ecdsa-sha1` feature, but not because a
+/// SHA-1 root is unusable -- it is not, and this crate has never
+/// treated it as such.
+///
+/// A root's self-signature is decorative. RFC 5280 §6.1.1(d) takes a
+/// name and a key from an anchor and never reads the signature on the
+/// certificate carrying them, which is why `pkix-truststore`'s loaders
+/// verify no signature at all and say so: "Trust in the loaded anchors
+/// derives entirely from trust in the input bytes." A SHA-1 root out of
+/// a signed bundle loads exactly like any other. Choosing SHA-1 there
+/// is unwise of the publisher and costs them nothing we should charge
+/// them for.
+///
+/// Where SHA-1 genuinely matters is *below* the anchor, on a
+/// certificate inside the path, where a collision lets an attacker have
+/// one thing signed and present another. That is a different question
+/// with a different answer, and under this workspace's own rules
+/// (AGENTS.md, framework not policy) it belongs to the caller's
+/// `ValidationPolicy` rather than to a verifier.
+///
+/// So the feature flag is a build-time "do not compile what you will
+/// not use", not a judgement that a SHA-1 certificate is bad input. An
+/// earlier version of this comment called declining SHA-1 "the one
+/// refusal in this file that is about the algorithm rather than about
+/// us", which ran the two cases together and got the root case
+/// backwards.
 #[test]
 fn the_german_csca_roots_verify() {
     let certs = de_csca();
@@ -313,24 +355,22 @@ fn the_german_csca_roots_verify() {
         }
     }
     assert_eq!(
-        verified, 6,
-        "6 of the 8 German CSCA roots should verify their own signature; \
-         before `brainpool_p512r1` none could",
+        verified, 8,
+        "ALL EIGHT German CSCA roots should verify their own signature",
     );
     assert_eq!(
-        unsupported_alg, 4,
-        "4 carry a NULL `parameters` on an ECDSA signatureAlgorithm, which \
-         RFC 5758 §3.2 forbids and this crate refuses -- an open question, \
-         not a curve gap",
+        unsupported_alg, 0,
+        "nothing should be refused for its algorithm: the four certificates \
+         carrying a NULL `parameters` field are read, and SHA-1 now has a \
+         brainpool path",
     );
     assert_eq!(
-        unsupported_key, 2,
-        "2 document signers are on brainpoolP224r1, which this build does \
-         not implement",
+        unsupported_key, 0,
+        "NO German certificate should report an unsupported key: every curve \
+         BSI used across all four generations -- brainpoolP224r1, P256r1, \
+         P384r1 and P512r1 -- is implemented now",
     );
-    eprintln!(
-        "de-csca: {verified} roots verify, {unsupported_alg} RFC 5758, {unsupported_key} bp224"
-    );
+    eprintln!("de-csca: {verified}/8 roots verify, {unsupported_key} unsupported keys");
 }
 
 /// The German CSCA archive, parsed.
@@ -357,7 +397,7 @@ fn de_csca() -> Vec<Certificate> {
 
 /// The SHA-1 verifier reads explicit parameters too.
 ///
-/// `EcdsaP256Sha1Verifier` is a separate code path from
+/// `EcdsaSha1Verifier` is a separate code path from
 /// `DefaultVerifier`, with its own curve check and its own key
 /// construction, and it had the same defect. Worse, after
 /// `ec_named_curve` learned to read explicit parameters the two halves
@@ -394,7 +434,7 @@ fn explicit_parameters_verify_under_the_sha1_verifier() {
         .expect("re-encodes");
     let spki = spki::SubjectPublicKeyInfoRef::from_der(&spki_der).expect("decodes");
     let sig = cert.signature().as_bytes().expect("whole bytes");
-    pkix_path::EcdsaP256Sha1Verifier
+    pkix_path::EcdsaSha1Verifier
         .verify_signature(cert.signature_algorithm().into(), spki, &tbs, sig)
         .expect(
             "a self-signed P-256 root signed ecdsa-with-SHA1 over explicit              parameters must verify under the opt-in SHA-1 verifier",
@@ -467,7 +507,101 @@ fn a_tampered_brainpool_p512r1_signature_is_rejected() {
         checked += 1;
     }
     assert_eq!(
-        checked, 6,
-        "all 6 verifying German roots should also reject a tampered message",
+        checked, 8,
+        "all 8 verifying German roots should also reject a tampered message",
+    );
+}
+
+/// brainpoolP224r1 point arithmetic verifies a real ECDSA signature.
+///
+/// This test exists because nothing else validates it. The other three
+/// brainpool curves are exercised by real certificates: eight German
+/// CSCA roots cover P512r1 and P384r1 and P256r1, and Hong Kong and
+/// Bosnia cover two of those again. brainpoolP224r1 has no such witness.
+/// Germany's two document signers *hold* bp224 keys, but their
+/// signatures were made by the P512r1 CSCA above them, so verifying
+/// those certificates exercises P512r1 and not this curve. Nothing in
+/// any vendored corpus is signed **by** a bp224 key -- what those
+/// signers sign is passport data, not certificates.
+///
+/// So `primefield`'s conformance suite covers the field and scalar
+/// arithmetic, and this covers the part it cannot reach: point
+/// addition, doubling and scalar multiplication, which is where
+/// `EQUATION_A`, `EQUATION_B` and `GENERATOR` are actually used. A wrong
+/// constant in any of the three passes every other test in this
+/// workspace and fails this one.
+///
+/// # Provenance
+///
+/// Generated with OpenSSL, which also verifies it:
+///
+/// ```text
+/// openssl ecparam -name brainpoolP224r1 -genkey -param_enc explicit \
+///   -noout -out k.pem
+/// printf 'pkix brainpoolP224r1 arithmetic test vector' > msg.bin
+/// openssl dgst -sha256 -sign k.pem -out sig.der msg.bin
+/// openssl pkey -in k.pem -pubout -outform DER -out spki.der
+/// openssl dgst -sha256 -verify <(openssl pkey -in k.pem -pubout) \
+///   -signature sig.der msg.bin        # Verified OK
+/// ```
+///
+/// The SPKI carries **explicit** domain parameters, so this also covers
+/// `specified_curve` recognizing brainpoolP224r1 from them rather than
+/// from an OID -- which is the form Doc 9303 mandates and the form
+/// Germany's signers use.
+#[cfg(feature = "bp224")]
+#[test]
+fn brainpool_p224r1_verifies_a_real_signature() {
+    const SPKI_HEX: &str = concat!(
+        "308201133081d406072a8648ce3d02013081c8020101302806072a8648ce3d01",
+        "01021d00d7c134aa264366862a18302575d1d787b09f075797da89f57ec8c0ff",
+        "303c041c68a5e62ca9ce6c1c299803a6c1530b514e182ad8b0042a59cad29f43",
+        "041c2580f63ccfe44138870713b1a92369e33e2135d266dbb372386c400b0439",
+        "040d9029ad2c7e5cf4340823b2a87dc68c9e4ce3174c1e6efdee12c07d58aa56",
+        "f772c0726f24c6b89e4ecdac24354b9e99caa3f6d3761402cd021d00d7c134aa",
+        "264366862a18302575d0fb98d116bc4b6ddebca3a5a7939f020101033a000404",
+        "2d334d1018b0222b2d494bf379e6afc671bdff81affc77b2b1d40aad794bb13e",
+        "2f4b21abe9e0135eb4354070fd92b18bc99d4e39a6dd3f",
+    );
+    const SIG_HEX: &str = concat!(
+        "303c021c624e046d5ae591ddbdb8ce92d328d4c27a3a24af64a1e4a0d57ed148",
+        "021c17e1d1dffc89f66da293257b86bf34bfaf548fba28672357c9623c7b",
+    );
+    const MSG: &[u8] = b"pkix brainpoolP224r1 arithmetic test vector";
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("valid hex"))
+            .collect()
+    }
+
+    let spki_der = unhex(SPKI_HEX);
+    let sig = unhex(SIG_HEX);
+    // Decoded twice because `SubjectPublicKeyInfoRef` is not `Copy` and
+    // this test verifies twice: once for the good message, once for the
+    // tampered one.
+    let spki = || spki::SubjectPublicKeyInfoRef::from_der(&spki_der).expect("SPKI decodes");
+
+    // ecdsa-with-SHA256, 1.2.840.10045.4.3.2, parameters absent.
+    let alg = spki::AlgorithmIdentifier {
+        oid: der::asn1::ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.2"),
+        parameters: None::<der::asn1::AnyRef<'_>>,
+    };
+
+    DefaultVerifier
+        .verify_signature(alg, spki(), MSG, &sig)
+        .expect("a real brainpoolP224r1 signature OpenSSL accepts must verify here");
+
+    // And the other direction, so this is not satisfied by a verifier
+    // that returns Ok: one flipped message byte must fail.
+    let mut tampered = MSG.to_vec();
+    tampered[0] ^= 0x01;
+    let err = DefaultVerifier
+        .verify_signature(alg, spki(), &tampered, &sig)
+        .expect_err("a signature over altered bytes must not verify");
+    assert_eq!(
+        err.kind(),
+        pkix_path::VerificationErrorKind::InvalidSignature
     );
 }

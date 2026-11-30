@@ -34,12 +34,24 @@
 //!
 //! # Why it is worth the trouble
 //!
-//! brainpoolP512r1 is **every certificate in Germany's CSCA archive** --
-//! all 23 in `third_party/trust-stores/de-csca/` -- and 17 of the ICAO
-//! corpus. Without this module no German passport chain can be verified
-//! at all. BSI's choice of curve is BSI's to make, and once their root
-//! is an anchor our having no arithmetic for it is our gap, not a defect
-//! in their certificate.
+//! brainpoolP512r1 is the curve under **three of the eight roots** in
+//! Germany's CSCA archive (`third_party/trust-stores/de-csca/`) and 17
+//! certificates of the ICAO corpus.
+//!
+//! Measured, because an earlier version of this comment claimed the
+//! German archive was brainpoolP512r1 *throughout* and it is not. BSI
+//! moved curve across generations, and the 23 certificates divide as
+//! brainpoolP256r1 ×9 (2 roots, 1 link, 6 signers), brainpoolP384r1 ×6
+//! (3 roots, 3 links), brainpoolP512r1 ×6 (3 roots, 3 links) and
+//! brainpoolP224r1 ×2 (2 signers). So this module unblocks the newest
+//! three roots rather than the whole archive; `bp384` unblocks three
+//! more, and `bp256` the last two once a separate question about RFC
+//! 5758 §3.2 is settled.
+//!
+//! What was true either way: before any brainpool support, **no German
+//! root could be verified at all**. BSI's choice of curve is BSI's to
+//! make, and once their root is an anchor our having no arithmetic for
+//! it is our gap, not a defect in their certificate.
 //!
 //! # This is a stopgap
 //!

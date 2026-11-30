@@ -61,7 +61,7 @@ serde = ["dep:serde", "dep:base64ct"]
 # ECDSA curves are chosen from the issuer's SubjectPublicKeyInfo, and the
 # digest from the signature algorithm (ecdsa-with-SHA256/384/512), so any
 # enabled curve verifies with any of the three digests.
-rustcrypto = ["rsa", "p256", "p384", "p521", "bp256", "bp384", "bp512", "ed25519"]
+rustcrypto = ["rsa", "p256", "p384", "p521", "bp224", "bp256", "bp384", "bp512", "ed25519"]
 rsa        = ["dep:rsa", "dep:sha2"]
 p256       = ["dep:p256", "dep:sha2"]
 p384       = ["dep:p384", "dep:sha2"]
@@ -81,6 +81,11 @@ bp384      = ["dep:bp384", "dep:ecdsa", "dep:sha2"]
 # See `src/brainpool_p512r1.rs`; it is a stopgap to be deleted when
 # RustCrypto publishes a `bp512`.
 bp512      = ["dep:primefield", "dep:primeorder", "dep:elliptic-curve", "dep:ecdsa", "dep:sha2"]
+# brainpoolP224r1, also absent from crates.io. Two of Germany's document
+# signers use it. At 224 bits it is below any modern floor for a NEW
+# deployment, which is a reason not to issue with it and not a reason to
+# refuse a signer somebody already issued. See `src/brainpool_p224r1.rs`.
+bp224      = ["dep:primefield", "dep:primeorder", "dep:elliptic-curve", "dep:ecdsa", "dep:sha2"]
 ed25519    = ["dep:ed25519-dalek"]
 
 # Legacy SHA-1 verification, for validating chains issued before SHA-1 was
@@ -93,7 +98,13 @@ ed25519    = ["dep:ed25519-dalek"]
 # long-lived enterprise CAs; ECDSA+SHA-1 is real but rare. A consumer who
 # needs the first should not be made to compile the second.
 rsa-sha1   = ["rsa", "dep:sha1"]
-ecdsa-sha1 = ["p256", "dep:sha1"]
+# SHA-1 over ECDSA, on every curve the build has. `p256` is kept in the
+# list so that enabling `ecdsa-sha1` alone still guarantees one curve, as
+# it did when the verifier was P-256 only; brainpool and the other NIST
+# curves come along when their own features are on. Germany's oldest CSCA
+# generation signs SHA-1 over brainpoolP256r1, so `bp256` is what makes
+# that root checkable.
+ecdsa-sha1 = ["p256", "dep:ecdsa", "dep:sha1"]
 
 [dependencies]
 der       = { workspace = true }
