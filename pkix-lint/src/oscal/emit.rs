@@ -79,9 +79,6 @@ use super::OSCAL_VERSION;
 /// recognisability in OSCAL dashboards.
 const REPORT_TITLE: &str = "pkix-lint Assessment Results";
 
-/// UUID-v8 salt namespace strings. Each OSCAL object kind gets its own
-/// salt so two unrelated objects from the same source data cannot collide.
-
 /// Options controlling fields of the emitted OSCAL Assessment Results
 /// document that are not derivable from the [`EvaluationReport`]
 /// itself.

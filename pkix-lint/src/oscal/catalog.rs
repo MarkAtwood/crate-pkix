@@ -80,10 +80,6 @@ const CATALOG_LAST_MODIFIED: &str = "1970-01-01T00:00:00Z";
 
 use super::OSCAL_VERSION;
 
-/// UUID-v8 salt namespaces, parallel to those in `emit.rs`. Distinct
-/// namespaces keep Catalog UUIDs from colliding with Assessment Results
-/// UUIDs derived from the same seed bytes.
-
 /// Emit an OSCAL Catalog v1.1.2 JSON Value from a slice of `Box<dyn Lint>`.
 ///
 /// `catalog_id` is a stable identifier (typically reverse-DNS-shaped, e.g.
