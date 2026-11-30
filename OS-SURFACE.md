@@ -53,7 +53,7 @@ nothing and has nothing.
 | `pkix-path-builder` | no-std | yes, unless `std` | — |
 | `pkix-pkilint-bridge` | std-no-os *(stub)* | no | — |
 | `pkix-policy-pkilint` | std-no-os *(stub)* | no | — |
-| `pkix-policy-zlint` | os-bound | no | `global` |
+| `pkix-policy-zlint` | os-bound | no | — |
 | `pkix-profiles` | std-no-os | no | — |
 | `pkix-profiles-cabf` | std-no-os | no | — |
 | `pkix-revocation` | no-std | yes, unless `std` | — |
@@ -119,18 +119,29 @@ and said so in a comment.
 
 ## What the audit left, and where it is tracked
 
-Every allowed hit has a reason in the baseline. Two of those allowances
-are live questions rather than settled design:
+Every allowed hit has a reason in the baseline, and **no allowance is a
+live question any more.** The two that were are both settled:
 
-- **`PKIX-viz9`** holds `pkix-policy-zlint`'s
-  `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>` — a global mutex a
-  library takes on the caller's thread, over a set that interns by
-  leaking and never shrinks.
-- **`PKIX-raox`** — `pkix-truststore`'s one `File::open`, and whether a
-  path-taking constructor belongs in a crate whose other entry points
-  all take bytes.
+- **`PKIX-viz9` is closed, and the workspace now has no writable
+  global.** `pkix-policy-zlint`'s
+  `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>` was the last one —
+  a mutex a library took on the caller's thread, over a set that
+  interned by leaking and never shrank. The leak had to stay, because
+  `Lint::id` returns `&'static str` and zlint's catalogue is discovered
+  at runtime; `PKIX-hy2e.24` declined relaxing that lifetime, since
+  `'static` is what lets `Finding::lint_id` be a `Cow::Borrowed`. What
+  went is the global. `ZlintCatalogue` holds the leaked records as a
+  value the *caller* owns, so the leak is bounded per fetch at a point
+  they can see, instead of by a process-wide set. The set had also been
+  guarding a pattern already pathological for another reason: every
+  `all_lints` call spawns the zlint binary, which dominates the leak.
+- **`PKIX-raox` is closed.** `pkix-truststore`'s four path-taking
+  constructors are behind an off-by-default `fs` feature, so with the
+  feature off the crate contains no filesystem call at all. The
+  allowance stays, because this file records what a crate can reach in
+  its widest configuration and `--all-features` is that configuration.
 
-`PKIX-viz9`'s other half is settled and gone. `pkix-profiles` and
+`PKIX-viz9`'s other half was settled first. `pkix-profiles` and
 `pkix-profiles-cabf` carried nine `OnceLock<Vec<Box<dyn Lint>>>` statics
 between them, six holding an empty `Vec` for lint modules that do not
 exist yet, all of them there because `LintProfile::lints` returned a

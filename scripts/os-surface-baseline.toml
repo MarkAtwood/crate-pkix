@@ -64,22 +64,19 @@ $PYCA_PYTHON to find them. publish = false, and its Cargo.toml says why
 it must never become a dependency of a library.
 """
 
-[pkix-policy-zlint]
-posture = "os-bound"
-allow = ["global"]
-reason = """
-One `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>`, interning lint
-metadata by leaking so the `&'static str` the Lint trait requires can be
-produced from zlint's runtime catalogue.
-
-This is allowed under protest and PKIX-viz9 holds the decision: it is a
-global mutex a library takes on the caller's thread, holding a set that
-never shrinks. On an event loop that is a lock plus unbounded growth.
-The crate is already os-bound (it drives zlint through
-pkix-zlint-bridge), so the lock is not the only reason a latency-
-sensitive caller would keep it off the hot path — but it is the reason
-that is not obvious from the crate's name.
-"""
+# pkix-policy-zlint was allowed `global` for one
+# `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>` that interned leaked
+# lint metadata, so that a second `all_lints` call did not leak a second
+# copy. It was allowed under protest, and PKIX-viz9 held the question.
+#
+# It is gone. The leak itself had to stay — `Lint::id` returns
+# `&'static str`, zlint's catalogue is discovered at runtime, and
+# PKIX-hy2e.24 declined relaxing that lifetime because `'static` is what
+# lets `Finding::lint_id` be a `Cow::Borrowed`. What went is the global:
+# `ZlintCatalogue` holds the leaked records as a value the caller owns,
+# so the leak is bounded per fetch at a point they can see, rather than
+# by a process-wide set this library took a lock over and that never
+# shrank. Neither the lock nor the allowance is needed.
 
 # pkix-profiles and pkix-profiles-cabf were allowed `global` for nine
 # `OnceLock<Vec<Box<dyn Lint>>>` statics backing `LintProfile::lints`.

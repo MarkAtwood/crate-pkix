@@ -27,7 +27,7 @@
 //! use std::sync::Arc;
 //! use pkix_lint::LintRunner;
 //! use pkix_zlint_bridge::{BridgeConfig, ZlintBridge};
-//! use pkix_policy_zlint::all_lints;
+//! use pkix_policy_zlint::ZlintCatalogue;
 //!
 //! # fn demo() -> Result<(), Box<dyn std::error::Error>> {
 //! // Construct one bridge per process. The bridge owns the per-cert
@@ -35,8 +35,11 @@
 //! // wrapped lints.
 //! let bridge = Arc::new(ZlintBridge::new(BridgeConfig::default())?);
 //!
-//! // Enumerate zlint's catalog once and wrap each check as a Lint.
-//! let lints = all_lints(bridge)?;
+//! // Enumerate zlint's catalog once. Hold the catalogue: it owns the
+//! // leaked `&'static` metadata, so building lint sets from it again
+//! // later leaks nothing further.
+//! let catalogue = ZlintCatalogue::fetch(&bridge)?;
+//! let lints = catalogue.lints(bridge);
 //!
 //! // Hand to the workspace LintRunner like any other Lint set.
 //! let runner = LintRunner::new(lints);
@@ -51,22 +54,33 @@
 //! `&'static str`. zlint's catalog is enumerated at runtime, so the
 //! metadata strings (`check_id`, `citation`, `description`) are
 //! `String`s owned by [`pkix_zlint_bridge::ZlintLintInfo`]. To satisfy
-//! the `&'static str` contract, [`all_lints`] leaks each `ZlintLintInfo`
-//! via `Box::leak`, and the resulting [`ZlintLint`] holds a
-//! `&'static ZlintLintInfo`. Leaked records are interned process-wide,
-//! so calling [`all_lints`] again (or on another bridge) reuses the
-//! record for any catalog entry already seen instead of leaking again.
+//! the `&'static str` contract, [`ZlintCatalogue::fetch`] leaks each
+//! `ZlintLintInfo` via `Box::leak`, and the resulting [`ZlintLint`]
+//! holds a `&'static ZlintLintInfo`.
 //!
 //! The leak is **bounded and intentional**: one small `ZlintLintInfo`
 //! record (~150 bytes, dominated by the catalog's description string)
-//! per distinct catalog entry — ~400 for one zlint version — never
-//! growing with the number of `all_lints` calls. This trades a small
-//! one-time program-lifetime allocation for `&'static str`-shaped
-//! metadata methods on the workspace [`pkix_lint::Lint`] trait. The
-//! alternative — broadening the trait to `Cow<'static, str>` or
-//! `Box<str>` — was rejected because it would ripple through every
-//! hand-authored `Lint` impl in `pkix-lint`, `pkix-lint-cabf`, and
-//! external crates for the sake of a single adapter.
+//! per catalog entry — ~400 for one zlint version. This trades a small
+//! program-lifetime allocation for `&'static str`-shaped metadata
+//! methods on the workspace [`pkix_lint::Lint`] trait. Broadening the
+//! trait to `Cow<'static, str>` or `Box<str>` was rejected twice over:
+//! it would ripple through every hand-authored `Lint` impl in
+//! `pkix-lint`, `pkix-lint-cabf` and external crates for one adapter's
+//! sake, and `PKIX-hy2e.24` found that `'static` is what lets
+//! `Finding::lint_id` be a `Cow::Borrowed` — relaxing it costs an
+//! allocation per finding on a path that produces millions.
+//!
+//! **The bound is per catalogue, and the catalogue is yours.** Leaked
+//! records used to be interned in a process-wide
+//! `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>`, so that calling
+//! [`all_lints`] twice did not leak twice. That set was a global this
+//! library took a lock on, over a collection that never shrank, and it
+//! guarded a usage pattern already pathological for another reason:
+//! every `all_lints` call spawns the zlint binary, which dominates the
+//! leak. It is gone. Hold a [`ZlintCatalogue`] to fetch once and build
+//! lint sets from it repeatedly; `all_lints` remains for the
+//! once-at-startup case and says in its own contract that it leaks a
+//! catalogue per call. (`PKIX-viz9`)
 //!
 //! # Mapping zlint verdicts to [`pkix_lint::LintResult`]
 //!
@@ -165,7 +179,7 @@ impl ZlintLint {
     /// The caller is responsible for ensuring `info` outlives the
     /// `ZlintLint`. The simplest way to do that is to leak the
     /// `ZlintLintInfo` via `Box::leak` once at startup; that is what
-    /// [`all_lints`] does internally.
+    /// [`ZlintCatalogue::fetch`] does for a whole catalogue.
     #[must_use]
     pub fn new(info: &'static ZlintLintInfo, bridge: Arc<ZlintBridge>) -> Self {
         Self { info, bridge }
@@ -284,41 +298,109 @@ impl Lint for ZlintLint {
 /// unparseable zlint binary, or an output-shape mismatch caused by an
 /// incompatible zlint version. Per-cert errors land later, on
 /// [`Lint::check_cert`] calls (they do not fail enumeration).
-pub fn all_lints(bridge: Arc<ZlintBridge>) -> Result<Vec<Box<dyn Lint>>, BridgeError> {
-    let infos = bridge.enumerate_lints()?;
-
-    let lints: Vec<Box<dyn Lint>> = infos
-        .into_iter()
-        .map(|info| -> Box<dyn Lint> {
-            Box::new(ZlintLint::new(intern_lint_info(info), bridge.clone()))
-        })
-        .collect();
-
-    Ok(lints)
+/// zlint's lint catalogue, fetched once and owned by the caller.
+///
+/// # Why this type exists rather than a process-wide cache
+///
+/// [`pkix_lint::Lint::id`] returns `&'static str`, and zlint's catalogue
+/// is discovered at *runtime* by running the zlint binary and parsing
+/// its output. So the adapter holds runtime strings and must produce
+/// `'static` ones, which it does by leaking them -- see the crate-level
+/// rustdoc for why `&'static` is not the thing to relax (`PKIX-hy2e.24`
+/// declined that: `'static` is what lets `Finding::lint_id` be a
+/// `Cow::Borrowed`, and relaxing it costs an allocation per finding on a
+/// path that produces millions).
+///
+/// Leaking once per rule is therefore correct. The only question is
+/// where the bookkeeping lives, and it used to live in a
+/// `OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>>` -- a global this
+/// library took a lock on, over a set that never shrank. That set
+/// existed so a second [`ZlintCatalogue::fetch`]-equivalent call did not
+/// leak a second copy.
+///
+/// Holding the catalogue as a value moves that decision to the caller.
+/// The leak happens once per `fetch`, bounded by the catalogue size, at
+/// a point they can see; repeated [`lints`](Self::lints) calls cost
+/// nothing new; and total growth is bounded by how many catalogues they
+/// chose to fetch -- a thing they hold and can count -- rather than by
+/// an invisible process-wide set. No global, and no mutex taken on
+/// their thread.
+///
+/// That is also what AGENTS.md non-negotiable #6 asks for: admit
+/// caches, do not build them. A process-wide interning set is this
+/// crate building one on the caller's behalf, permanently. This hands
+/// them the same thing as a value. (`PKIX-viz9`)
+#[derive(Debug)]
+pub struct ZlintCatalogue {
+    infos: Vec<&'static ZlintLintInfo>,
 }
 
-/// Return a `&'static` copy of `info`, leaking it only the first time
-/// an identical record is seen in this process.
-///
-/// The `&'static` is needed so `ZlintLint` can hand out `&'static str`
-/// metadata (see the crate-level rustdoc). Interning keeps the leak
-/// bounded by the number of distinct catalog entries rather than
-/// growing on every [`all_lints`] call.
-fn intern_lint_info(info: ZlintLintInfo) -> &'static ZlintLintInfo {
-    use std::collections::HashSet;
-    use std::sync::{Mutex, OnceLock};
-
-    static INTERNED: OnceLock<Mutex<HashSet<&'static ZlintLintInfo>>> = OnceLock::new();
-    let set = INTERNED.get_or_init(|| Mutex::new(HashSet::new()));
-    // A poisoned lock only means another thread panicked mid-insert;
-    // the set itself is still a valid set of leaked records.
-    let mut set = set
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(existing) = set.get(&info) {
-        return existing;
+impl ZlintCatalogue {
+    /// Enumerate zlint's catalogue and leak each record once.
+    ///
+    /// Runs the zlint binary. Call this once and keep the result; see
+    /// the type-level docs on why the leak is bounded by the catalogue
+    /// rather than by the number of calls.
+    ///
+    /// # Errors
+    ///
+    /// Surfaces any [`BridgeError`] from
+    /// [`ZlintBridge::enumerate_lints`] — typically a missing or
+    /// unparseable zlint binary, or an output-shape mismatch caused by
+    /// an incompatible zlint version. Per-cert errors land later, on
+    /// [`Lint::check_cert`] calls; they do not fail enumeration.
+    pub fn fetch(bridge: &ZlintBridge) -> Result<Self, BridgeError> {
+        let infos = bridge
+            .enumerate_lints()?
+            .into_iter()
+            .map(|info| -> &'static ZlintLintInfo { Box::leak(Box::new(info)) })
+            .collect();
+        Ok(Self { infos })
     }
-    let leaked: &'static ZlintLintInfo = Box::leak(Box::new(info));
-    set.insert(leaked);
-    leaked
+
+    /// How many checks the catalogue holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.infos.len()
+    }
+
+    /// Whether the catalogue is empty.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.infos.is_empty()
+    }
+
+    /// Wrap every check in the catalogue as a [`Lint`].
+    ///
+    /// Allocates a `Vec` and clones the `Arc` per lint. Leaks nothing:
+    /// the records were leaked by [`fetch`](Self::fetch), so calling
+    /// this repeatedly on one catalogue is free of new leaks.
+    #[must_use]
+    pub fn lints(&self, bridge: Arc<ZlintBridge>) -> Vec<Box<dyn Lint>> {
+        self.infos
+            .iter()
+            .map(|info| -> Box<dyn Lint> { Box::new(ZlintLint::new(info, bridge.clone())) })
+            .collect()
+    }
+}
+
+/// Fetch the catalogue and wrap every check as a [`Lint`], in one call.
+///
+/// Convenience over [`ZlintCatalogue::fetch`] followed by
+/// [`ZlintCatalogue::lints`]. **Each call leaks a catalogue**, because
+/// the records must be `&'static` and this function keeps nothing to
+/// reuse them from. That is bounded and intentional for the once-at-
+/// startup use this is for, and it is why the contract says so here
+/// rather than being enforced by a hidden process-wide set.
+///
+/// Hold a [`ZlintCatalogue`] instead if you need the lint set more than
+/// once. Note that calling this in a loop also spawns the zlint binary
+/// each time, which dominates the leak.
+///
+/// # Errors
+///
+/// As [`ZlintCatalogue::fetch`].
+pub fn all_lints(bridge: Arc<ZlintBridge>) -> Result<Vec<Box<dyn Lint>>, BridgeError> {
+    let catalogue = ZlintCatalogue::fetch(&bridge)?;
+    Ok(catalogue.lints(bridge))
 }
