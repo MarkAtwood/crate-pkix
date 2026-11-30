@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-hv1t",
+  "title": "An authenticated denial has no cacheable lifetime: plumb the SOA minimum",
+  "description": "CachingTlsaResolver cannot cache an authenticated denial, and the\nreason is a plumbing gap rather than a policy decision.\n\nA Secure response with no records is a signed statement that no TLSA\nrecord exists. That is a durable fact and exactly as cacheable in\nprinciple as a positive answer -- arguably more so, since most hosts\npublish no TLSA record and the denial is the common answer.\n\nBut its lifetime is not an RRset TTL, because there is no RRset. For a\nnegative response the lifetime is the SOA minimum (RFC 2308 section 5:\n'The TTL of this record is set from the minimum of the MINIMUM field of\nthe SOA record and the TTL of the SOA itself'). TlsaResponse::ttl_secs\nis None for a denial because HickoryTlsaResolver computes it as the min\nover TLSA answers, of which there are none, and hickory's Lookup does\nnot surface the negative-response SOA.\n\nSo the no-TTL rule catches denials and they cost a lookup every time.\nCorrect and fail-safe -- RFC 6698 section 8.2's MUST cannot be applied\nto an entry with no expiry -- but it means the cache misses the case it\nwould help most.\n\nWork:\n\n1. Find whether hickory exposes the SOA of a negative response at the\n   resolver layer. Lookup carries answers(); check whether the\n   name_servers/authority section or a typed NegativeResponse is\n   reachable from the resolver API this crate uses, rather than only\n   from the lower proto layer.\n2. If it is, decide how TlsaResponse carries it. A denial's lifetime is\n   not an RRset TTL, so reusing ttl_secs conflates two different DNS\n   concepts; a separate accessor, or an enum, may be honest. Whatever is\n   chosen must keep 'unknown means uncacheable' as the default.\n3. CachingTlsaResolver's module docs have the table that would change,\n   and tests/cache.rs would gain a denial-is-cached case beside\n   an_answer_with_no_ttl_is_never_cached.\n\nFiled by PKIX-e0l0, which built the cache and hit this. Not blocking:\nthe cache is correct without it, just less useful.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-11-30T05:14:55.021859568Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-11-30T05:14:55.021859568Z"
+}
