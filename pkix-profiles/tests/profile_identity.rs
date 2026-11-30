@@ -140,10 +140,7 @@ fn every_lint_bundle_reports_extension_decodes() {
     const REPORTER: &str = "rfc5280.cert.extensions.syntax";
 
     for (name, lints) in [
-        (
-            "BasicTlsProfile",
-            pkix_profiles::BasicTlsProfile.lints(),
-        ),
+        ("BasicTlsProfile", pkix_profiles::BasicTlsProfile.lints()),
         (
             "BasicSmimeProfile",
             pkix_profiles::BasicSmimeProfile.lints(),

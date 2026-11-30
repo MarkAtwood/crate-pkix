@@ -260,6 +260,13 @@ fn non_recoverable_path_error_does_not_invoke_aia() {
 /// live root under the same name, `validate_path` finds it with no fetch.
 ///
 /// Would catch that exclusion being quietly reversed.
+///
+/// This test cannot attribute the absent fetch, and `aia_expired_root_repair.rs`
+/// is the one that can: `intermediate.der` carries no `caIssuers` URI, so
+/// "no fetch happened" is forced here whatever the decision is. That file
+/// has a fixture set where the URI exists and resolves to a
+/// cross-certificate under a second, live anchor — PKIX-2mof.7 — so it
+/// measures both sides of the trade this exclusion makes.
 #[test]
 fn an_anchor_outside_its_validity_window_surfaces_without_an_aia_attempt() {
     let leaf = load(LEAF_VIA_INTERMEDIATE_DER);
