@@ -144,6 +144,23 @@ pub enum AiaError {
     /// let e = AiaError::HttpStatus(404);
     /// matches!(e, AiaError::HttpStatus(404));
     /// ```
+    ///
+    /// # The `Display` message does not say what class the code is in
+    ///
+    /// It renders "AIA fetch returned HTTP status 301" and nothing more,
+    /// which a reader of a log line at 2am will reasonably wish said
+    /// whether the redirect was followed. It cannot say so. Following
+    /// redirects is each [`AiaFetcher`]'s own policy, and this is a
+    /// trait anyone may implement: `pkix-aia-http`'s default does not
+    /// follow and therefore surfaces 3xx here, but a different adapter
+    /// may follow some and surface others for an unrelated reason. A
+    /// message asserting "not followed" would be a guess about the
+    /// caller's own code.
+    ///
+    /// What the code class means here is a property of the adapter, so
+    /// it is documented per-adapter — the table above records
+    /// `pkix-aia-http`'s behaviour — and the numeric status is passed
+    /// through unembellished for a caller that wants to branch on it.
     HttpStatus(u16),
 
     /// The fetcher refused to load a response that exceeded its
@@ -221,6 +238,29 @@ pub enum AiaError {
     ///
     /// An adapter holding a real error kind should render it into the
     /// message, which is where it was headed anyway.
+    ///
+    /// # There is no `From<std::io::Error>`, and there cannot be
+    ///
+    /// An adapter author will reach for `?` on an
+    /// `io::Result` and find it does not work. The reason is
+    /// structural rather than a judgement: this crate is `#![no_std]`
+    /// with **no `std` feature** — see the crate-level "`no_std` and
+    /// feature flags" section — so `std::io::Error` is not a type it
+    /// can name, let alone implement a trait for. Adding the impl means
+    /// adding a `std` feature, which is the thing removing this
+    /// variant's `ErrorKind` field was done to avoid.
+    ///
+    /// What an adapter writes instead:
+    ///
+    /// ```ignore
+    /// let bytes = read_it(uri).map_err(|e| AiaError::IoFailure(e.to_string()))?;
+    /// ```
+    ///
+    /// `e.to_string()` is the right conversion and not a lossy
+    /// shortcut: for an OS error it carries the kind's own text
+    /// ("No such file or directory (os error 2)"), which is exactly
+    /// what the removed field held in the one case out of five where it
+    /// held anything.
     IoFailure(String),
 }
 
@@ -356,6 +396,21 @@ impl core::error::Error for AiaError {}
 /// /// "the inner fetcher said no for this URI" and records it,
 /// /// which is appropriate for callers who don't want to retry
 /// /// fast-failing URIs.
+/// ///
+/// /// Caching EVERY error is what makes this an example rather than
+/// /// a recommendation. [`AiaError::FetchingDisabled`] is the one to
+/// /// think about: it does not describe the URI at all, it describes
+/// /// the fetcher's own state. A deployment that turns fetching off
+/// /// behind a kill switch and later turns it back on would find
+/// /// every URI tried while it was off still answering
+/// /// `FetchingDisabled` from the cache, with nothing to invalidate
+/// /// against — the URIs never changed. The same argument applies
+/// /// more weakly to [`AiaError::Timeout`], which describes a moment
+/// /// rather than a URI.
+/// ///
+/// /// A real cache usually wants to store successes and a narrow set
+/// /// of durable failures — a 404 or an unsupported scheme will not
+/// /// change on retry — and let the rest fall through.
 /// pub struct CachingFetcher<F: AiaFetcher> {
 ///     inner: F,
 ///     cache: RefCell<BTreeMap<String, Result<Vec<u8>, AiaError>>>,
@@ -447,6 +502,23 @@ pub trait AiaFetcher {
     /// than expect it back from the error. A fetcher that wraps another
     /// one and logs on the way through is a few lines; the caching
     /// example above has the shape.
+    ///
+    /// # `Vec<u8>` means a caching wrapper copies on every hit
+    ///
+    /// The return type is owned, so a wrapper holding responses cannot
+    /// hand out a borrow: it clones, and a multi-KiB certificate
+    /// response is memcpy'd once per cache hit. Storing `Rc<Vec<u8>>`
+    /// internally does not avoid it — the trait still demands a
+    /// `Vec<u8>`, so the copy happens at this boundary rather than in
+    /// the map.
+    ///
+    /// Left as it is on purpose. Changing the signature — to
+    /// `Arc<[u8]>`, to a `Cow`, or to an associated type — breaks every
+    /// implementor of a public trait, and the cost it would buy is a
+    /// memcpy of a few kilobytes against the signature verification
+    /// that same response exists to enable. If a profile ever shows
+    /// this mattering, the number to compare it against is one RSA
+    /// verification, not zero.
     fn fetch(&self, uri: &str) -> Result<Vec<u8>, AiaError>;
 
     /// Fetch multiple URIs in a single call.
@@ -549,8 +621,11 @@ const _: fn() = || {
     fn _assert_send_sync<T: Send + Sync>() {}
     _assert_send_sync::<AiaError>();
 
-    // Unconditional via core::error::Error. The `std` feature still gates
-    // the IoFailure variant, but no longer the Error impl.
+    // Unconditional via core::error::Error. This used to read "the `std`
+    // feature still gates the IoFailure variant, but no longer the Error
+    // impl", which has been wrong since the feature was removed: there is
+    // no `std` feature, and `IoFailure` carries no cfg. Both halves of
+    // the enum are unconditional now.
     fn _assert_error<E: core::error::Error>() {}
     _assert_error::<AiaError>();
     _assert_send_sync::<NoAiaFetcher>();

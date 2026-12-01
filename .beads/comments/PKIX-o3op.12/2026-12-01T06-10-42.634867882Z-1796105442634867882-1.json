@@ -1,0 +1,7 @@
+{
+  "id": "1796105442634867882-1",
+  "issue_id": "PKIX-o3op.12",
+  "author": "Mark Atwood",
+  "text": "Warning added to the doctest commentary. Closing.\n\nThe example said the wrapper \"treats every AiaError as 'the inner\nfetcher said no for this URI' and records it, which is appropriate for\ncallers who don't want to retry fast-failing URIs\". True as far as it\ngoes, and the bead is right that it reads as a recommendation.\n\nThe case worth warning about is AiaError::FetchingDisabled, which does\nnot describe the URI at all -- it describes the FETCHER's state. A\ndeployment that turns fetching off behind a kill switch and later turns\nit back on finds every URI tried while it was off still answering\nFetchingDisabled from the cache, with nothing to invalidate against,\nbecause the URIs never changed. AiaError::Timeout has the same shape\nmore weakly: it describes a moment rather than a URI.\n\nThe commentary now says that, and says what a real cache usually wants\ninstead -- successes plus a narrow set of durable failures, a 404 or an\nunsupported scheme being the kind that will not change on retry.\n\nLeft as an example rather than promoted to a provided type: the trait's\n\u0026self signature and the RefCell in the doctest are what make caching\npossible at all, and which errors are durable is a deployment question\nthis crate should not answer.",
+  "created_at": "2026-12-01T06:10:42.634867882Z"
+}

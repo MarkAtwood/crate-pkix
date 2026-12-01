@@ -1,0 +1,7 @@
+{
+  "id": "1796105538200391239-1",
+  "issue_id": "PKIX-o3op.7",
+  "author": "Mark Atwood",
+  "text": "Documented at the trait, not changed. Closing.\n\nThe bead is correct: `fetch` returns an owned Vec\u003cu8\u003e, so a caching\nwrapper cannot hand out a borrow and clones on every hit. Storing\nRc\u003cVec\u003cu8\u003e\u003e internally does not help -- the trait still demands a\nVec\u003cu8\u003e, so the copy moves to the boundary rather than disappearing.\n\nNot changed because every alternative -- Arc\u003c[u8]\u003e, a Cow, an\nassociated type -- changes the signature of a PUBLIC TRAIT and breaks\nevery implementor, including pkix-aia-http and any third-party adapter.\nThat is a decision for Mark, not an unsupervised tidy.\n\nAnd the magnitude argues against urgency. What the copy buys is a memcpy\nof a few kilobytes; what the response exists to enable is a signature\nverification over that same data. The rustdoc now says so explicitly, so\nthe next reader weighs it against one RSA verification rather than\nagainst zero.\n\nThe trait's \u0026self signature and the interior mutability the doctest uses\nare what make caching possible at all, and those are unaffected.",
+  "created_at": "2026-12-01T06:12:18.200391239Z"
+}
