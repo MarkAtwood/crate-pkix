@@ -10,7 +10,13 @@
 //! - `pyca`:      implemented (PKIX-7nsf.3).
 //! - `webpki`:    implemented (PKIX-ady7.2), behind the `webpki-oracle`
 //!   feature so the default build does not pull in a second verifier.
+//! - `certval`:   implemented (PKIX-ypit), behind the `certval-oracle`
+//!   feature. The only oracle here that can be told a
+//!   user-initial-policy-set, which is why it exists; it abstains on
+//!   revocation, peer identity and required EKU.
 
+#[cfg(feature = "certval-oracle")]
+pub mod certval;
 pub mod openssl;
 pub mod pkix_path;
 pub mod pyca;

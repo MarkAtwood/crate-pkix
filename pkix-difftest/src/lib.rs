@@ -99,6 +99,12 @@ pub enum OracleName {
     /// `webpki-oracle` feature; the variant exists unconditionally so
     /// reports and baselines can name it either way.
     Webpki,
+    /// `certval` from Carl Wallace's `rust-pki`, in-process
+    /// (PKIX-ypit). Requires the `certval-oracle` feature; the variant
+    /// exists unconditionally for the same reason as [`Webpki`].
+    ///
+    /// [`Webpki`]: Self::Webpki
+    Certval,
 }
 
 impl OracleName {
@@ -117,7 +123,16 @@ impl OracleName {
     #[must_use]
     pub fn honours_policy_inputs(self) -> bool {
         match self {
-            Self::PkixPath => true,
+            // `certval` qualifies for the same reason `pkix-path`
+            // does: it implements RFC 5280 §6.1 policy processing and
+            // exposes all four §6.1.1 inputs as path settings. It was
+            // written for the Federal PKI, where policy mapping and
+            // requireExplicitPolicy are routine rather than a corner.
+            // Adding it is what gave `pkix-path` a second opinion here
+            // for the first time -- every external oracle below
+            // abstains, so until PKIX-ypit the policy vectors were
+            // checked against nobody.
+            Self::PkixPath | Self::Certval => true,
             // webpki implements no certificate policy processing at
             // all -- no policy tree, no policy mapping, no
             // inhibitAnyPolicy -- and takes no initial-policy-set. That
@@ -156,7 +171,9 @@ impl OracleName {
             // testcases state an expected peer name, and OpenSSL and
             // pyca abstain on every one. PKIX-ady7.2.
             Self::PkixPath | Self::Webpki => true,
-            Self::OpenSsl | Self::Pyca => false,
+            // `certval`'s validate_path applies name constraints, which
+            // is not the question `expected_peer_names` asks.
+            Self::OpenSsl | Self::Pyca | Self::Certval => false,
         }
     }
 
@@ -193,7 +210,35 @@ impl OracleName {
     pub fn honours_required_eku(self) -> bool {
         match self {
             Self::PkixPath => true,
-            Self::OpenSsl | Self::Pyca | Self::Webpki => false,
+            // `certval` has `set_extended_key_usage`, but what it means
+            // there has not been checked against `required_leaf_ekus`
+            // here, and claiming it unverified is how an oracle gets a
+            // false column.
+            Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Certval => false,
+        }
+    }
+
+    /// Whether this oracle applies the CRLs a corpus testcase ships in
+    /// [`Chain::crls`].
+    ///
+    /// The fourth instance of the same rule, and added for the same
+    /// reason as the first three: an oracle that validated a chain with
+    /// revocation checking silently switched off would pass a revoked
+    /// certificate and read as disagreeing with the oracles that
+    /// refused it -- a defect reported against whichever of them got it
+    /// right.
+    ///
+    /// Only `certval` abstains. The other four each consume
+    /// `chain.crls`; `certval`'s sole concrete CRL source is
+    /// `CrlSourceFolders`, which reads a directory, so giving it the
+    /// testcase's CRLs means materialising them on disk first. That is
+    /// mechanical rather than difficult, and until it is done this is
+    /// the honest answer. See PKIX-ypit.
+    #[must_use]
+    pub fn honours_revocation(self) -> bool {
+        match self {
+            Self::PkixPath | Self::OpenSsl | Self::Pyca | Self::Webpki => true,
+            Self::Certval => false,
         }
     }
 
@@ -204,6 +249,7 @@ impl OracleName {
             OracleName::OpenSsl => "openssl",
             OracleName::Pyca => "pyca",
             OracleName::Webpki => "webpki",
+            OracleName::Certval => "certval",
         }
     }
 }

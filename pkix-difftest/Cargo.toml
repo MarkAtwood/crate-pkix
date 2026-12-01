@@ -74,7 +74,36 @@ lint-oracles = [
 # every one of those.
 webpki-oracle = ["dep:webpki", "dep:pki-types"]
 
+# The certval path-validation oracle (PKIX-ypit). Off by default for the
+# same two reasons as webpki-oracle, plus a third: certval is a
+# pre-release (0.2.0-rc.4), and a default-on feature would put a
+# pre-release in the lockfile of everyone who builds the harness.
+#
+# This is the oracle the POLICY comparison needs, and it is the only one
+# available. openssl has -policy and friends but nothing wires them up;
+# pyca's PolicyBuilder cannot express a user-initial-policy-set at all;
+# webpki deliberately does not implement policy processing. So all three
+# abstain on the PKITS vectors that state non-default policy inputs, and
+# pkix-path's policy processing has had no external check whatsoever.
+# certval was written for the Federal PKI, where policy mapping and
+# requireExplicitPolicy are routine, and exposes all four RFC 5280
+# §6.1.1 inputs as path settings.
+#
+# Its features are pinned deliberately. certval's own defaults are
+# ["remote", "webpki"]; "remote" pulls reqwest and would give the oracle
+# network access, which no oracle here has. But turning defaults off
+# also drops RSA verification, which sits behind certval's "rsa"
+# feature and fails closed with SignatureVerificationFailure when
+# absent -- while ECDSA keeps working, so the gap hides. Hence the
+# explicit list rather than default-features = false alone.
+certval-oracle = ["dep:certval"]
+
 [dependencies]
+# The certval oracle (PKIX-ypit), optional. See the certval-oracle
+# feature above for why the feature list is explicit: default-features
+# would add network access, and plain default-features = false would
+# silently drop RSA signature verification.
+certval = { version = "=0.2.0-rc.4", optional = true, default-features = false, features = ["std", "rsa", "eddsa"] }
 # Core path validation under test. Default features give us DefaultVerifier —
 # exactly what an unsuspecting downstream consumer would get. That is the right
 # thing to test, since this harness is asking the question "what does the

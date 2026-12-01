@@ -58,8 +58,14 @@ enum Cmd {
         /// Path to chain.pem.
         chain: PathBuf,
         /// Comma-separated oracles to run, e.g. `pkix-path,openssl,pyca`.
-        /// Default: `pkix-path`. Available: `pkix-path`, `openssl`, `pyca`.
-        /// (pyca requires `pkix-difftest/python/setup-venv.sh` first.)
+        /// Default: `pkix-path`. Available: `pkix-path`, `openssl`,
+        /// `pyca`, `webpki`, `certval`.
+        ///
+        /// `pyca` requires `pkix-difftest/python/setup-venv.sh` first.
+        /// `webpki` and `certval` each need their own feature --
+        /// `--features webpki-oracle` and `--features certval-oracle`
+        /// -- and naming one without its feature is an error rather
+        /// than a silent skip.
         #[arg(long, default_value = "pkix-path")]
         oracle: String,
     },
@@ -507,6 +513,12 @@ fn run_corpus(cmd: &CorpusCmd) -> std::io::Result<()> {
             if !name.honours_required_eku() && !item.chain.required_leaf_ekus.is_empty() {
                 continue;
             }
+            // And a fourth time for shipped CRLs. An oracle without
+            // revocation checking would pass a revoked certificate and
+            // read as disagreeing with the four that refused it.
+            if !name.honours_revocation() && !item.chain.crls.is_empty() {
+                continue;
+            }
             match run_oracle(name, &item.chain) {
                 Ok(v) => verdicts.push((name, v)),
                 Err(e) => {
@@ -585,6 +597,13 @@ fn run_oracle(name: OracleName, chain: &Chain) -> std::io::Result<Verdict> {
             std::io::ErrorKind::Unsupported,
             "the webpki oracle needs --features webpki-oracle",
         )),
+        #[cfg(feature = "certval-oracle")]
+        OracleName::Certval => oracles::certval::verify(chain),
+        #[cfg(not(feature = "certval-oracle"))]
+        OracleName::Certval => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the certval oracle needs --features certval-oracle",
+        )),
     }
 }
 
@@ -602,9 +621,10 @@ fn parse_oracle_name(s: &str) -> std::io::Result<OracleName> {
         "openssl" => Ok(OracleName::OpenSsl),
         "pyca" => Ok(OracleName::Pyca),
         "webpki" => Ok(OracleName::Webpki),
+        "certval" => Ok(OracleName::Certval),
         other => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("unknown oracle: {other:?} (try pkix-path, openssl, pyca, webpki)"),
+            format!("unknown oracle: {other:?} (try pkix-path, openssl, pyca, webpki, certval)"),
         )),
     }
 }
