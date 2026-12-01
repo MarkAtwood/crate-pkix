@@ -365,6 +365,72 @@ VERIFY_SHA1 = {
     "GPKIRootCA1": "7612ed9e49b365b4dad3120c01e603748dae8cf0",
 }
 
+# Certificate Transparency, reached through crt.sh, is the second source
+# this script uses, and the only one that yields the NPKI accredited CAs.
+# See WHERE THE ACCREDITED CAs COME FROM.
+CRTSH = "https://crt.sh/?d={}"
+# crt.sh answers 502 under load far more often than GPKI does, so it gets
+# its own retry budget rather than the shared ATTEMPTS.
+CRTSH_ATTEMPTS = 6
+CRTSH_BACKOFF_SECONDS = 6.0
+
+# crt.sh certificate id -> (SHA-256 of the DER, subject CN, issuer CN).
+# Generated from the fetched certificates, never hand-transcribed.
+CT_PINS: dict[int, tuple[str, str, str]] = {
+      12722613: ("956057517ff3bb35049342288c1c9dce852daca652b465e9747253b5f93b1f5e",
+                 "CertRSA01",
+                 "CertRSA01"),  # self-signed root
+           151: ("6fdb3f76c8b801a75338d8a50a7c02879f6198b57e594d318d3832900fedcd79",
+                 "KISA RootCA 1",
+                 "KISA RootCA 1"),  # self-signed root
+        848375: ("8fdd298d1c93b22bfc42aab1c3a15f0d01832ca0a1aef28d5680f06e6c7fd4ef",
+                 "KISA RootCA 3",
+                 "KISA RootCA 3"),  # self-signed root
+     175283344: ("a002ff556c601863b08b9aa33a8e6666e97e72bbe552f66eb9f2395c68c7bc98",
+                 "KISA RootCA 4",
+                 "KISA RootCA 4"),  # self-signed root
+           529: ("473079ba58463e56e8101a7cf15ad37d7bce94516e97d1464a5f55a6e42b695f",
+                 "CrossCert Class 1 Server CA",
+                 "KISA RootCA 1"),
+      12517435: ("b54ed8f899202d89dac16a66994c736720c9737db5bd64cf9309ddb96a70b7e0",
+                 "CrossCert Class 2 Server CA",
+                 "KISA RootCA 1"),
+         16036: ("c661cb8d29bc9ca511db9d44377bdc638615840a182b996e0f276a2c1f62941e",
+                 "CrossCert Server Authority CA",
+                 "KISA RootCA 1"),
+      12722685: ("f200155ac4066b62ce708e706fc75bc0b76098fb852174c4237dcc92802f9207",
+                 "CrossCertCA",
+                 "CertRSA01"),
+      12724135: ("d1717b6bf25f0063eca79fdf523b8a3d07f7fea4791e17adc277c7485112da54",
+                 "NCASign CA",
+                 "CertRSA01"),
+      12729368: ("d5d1fd46eda10892db7fed42f4285ba6238e5cb7ace6971430352a5fac1f4ce5",
+                 "NCASignCA",
+                 "KISA RootCA 1"),
+      12724785: ("6b24a73eb6d7725cd9cfa74d038f3295d33867f86a7efe5746f998450da9a318",
+                 "SignKorea CA",
+                 "KISA RootCA 1"),
+      12725838: ("275d74f432b613269738744d51da94166c7e62f176d860050f84360dfb305448",
+                 "SignKorea CA",
+                 "CertRSA01"),
+          3781: ("c87aefe865a0a8b93a9032d51935dc29ab480c7cc60c4b35b5eca52c4d8bb324",
+                 "SignKorea mCA",
+                 "KISA RootCA 1"),
+       1000987: ("88c274840638cc0b2c8acfdad6f9594eca423c197a39032a40c45f603c69f04a",
+                 "TradeSignCA",
+                 "KISA RootCA 1"),
+      12722614: ("b085f9f0bb784e38d8e0a1883333f4f804e32a91582cda840584a1adb65234b3",
+                 "signGATE CA",
+                 "CertRSA01"),
+      12723067: ("318616e7910ced51f99d20cc3eb554eda36c4500814d7416b9d866db45742719",
+                 "yessignCA",
+                 "CertRSA01"),
+      12723094: ("7c48fd35f6aba2b1980e0dc0c041befa56a01d805a45a27df44eecf182f4d881",
+                 "yessignCA",
+                 "KISA RootCA 1"),
+}
+
+
 
 def fetch(url: str) -> bytes | None:
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})
@@ -383,6 +449,56 @@ def fetch(url: str) -> bytes | None:
         if attempt < ATTEMPTS:
             time.sleep(BACKOFF_SECONDS * attempt)
     print(f"  warn: {url}: gave up after {ATTEMPTS} attempts: {last}", file=sys.stderr)
+    return None
+
+
+def crtsh(cert_id: int) -> bytes | None:
+    """Fetch one certificate from crt.sh by id and check it against its pin.
+
+    The pin is what makes a third-party aggregator usable as a fixture
+    source: crt.sh is trusted to deliver bytes, not to say what they are.
+    A certificate whose SHA-256 does not match CT_PINS is discarded, so a
+    compromised or confused mirror cannot quietly substitute one CA for
+    another.
+    """
+    want, cn, _issuer = CT_PINS[cert_id]
+    url = CRTSH.format(cert_id)
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    last = "no attempt made"
+    for attempt in range(1, CRTSH_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = r.read()
+        except urllib.error.HTTPError as e:
+            # Unlike GPKI, a 4xx here is NOT an answer. crt.sh returns 404
+            # under load for certificates that demonstrably exist -- ids
+            # 151 and 529 both 404'd on one run and delivered on the next
+            # -- so every status is retried and only the pin decides what
+            # a response is worth.
+            last = f"HTTP {e.code}"
+        except (urllib.error.URLError, OSError) as e:
+            last = f"{type(e).__name__}: {str(e)[:70]}"
+        else:
+            if b"BEGIN CERTIFICATE" not in body:
+                # A 200 carrying an error page, which crt.sh also does.
+                last = f"200 but not a certificate ({len(body)} bytes)"
+            else:
+                der = openssl(["x509", "-outform", "DER"], body)
+                got = hashlib.sha256(der).hexdigest()
+                if got != want:
+                    raise SystemExit(
+                        f"error: crt.sh id {cert_id} ({cn}) is not the pinned\n"
+                        f"  certificate.\n"
+                        f"    expected sha256 {want}\n"
+                        f"    received sha256 {got}\n"
+                        "  Do not update the pin to match. A crt.sh id is stable;\n"
+                        "  a changed certificate under one means the id was reused\n"
+                        "  or the response is not what it claims. Re-derive the id."
+                    )
+                return der
+        if attempt < CRTSH_ATTEMPTS:
+            time.sleep(CRTSH_BACKOFF_SECONDS * attempt)
+    print(f"  warn: {url} ({cn}): gave up after {CRTSH_ATTEMPTS}: {last}", file=sys.stderr)
     return None
 
 
@@ -596,6 +712,28 @@ def collect() -> list[dict]:
     for der in ctl_certificates(payload[0]):
         add(der, f"{CTL_URL} (SignedData certificates)")
 
+    # 4. Certificate Transparency, for the NPKI accredited CAs. GPKI
+    #    publishes none of them and KISA's own portal answers 500 to
+    #    every request (see WHAT IS NOT HERE), so CT is the only route.
+    #    Each is pinned, so crt.sh supplies bytes and this script decides
+    #    what they are.
+    ct_missing = []
+    for cert_id in sorted(CT_PINS):
+        der = crtsh(cert_id)
+        if der is None:
+            ct_missing.append(cert_id)
+            continue
+        add(der, f"crt.sh id {cert_id}")
+    if ct_missing:
+        raise SystemExit(
+            "error: crt.sh did not deliver "
+            f"{len(ct_missing)} of {len(CT_PINS)} pinned certificates:\n"
+            + "".join(f"    id {i}: {CT_PINS[i][1]}\n" for i in ct_missing)
+            + "  Every one is required; a partial corpus would make --check\n"
+            "  report drift that is not drift. crt.sh 502s under load, so\n"
+            "  retrying later is usually all this needs."
+        )
+
     certs = list(found.values())
     if not certs:
         raise SystemExit("error: no certificates were collected")
@@ -667,7 +805,10 @@ def main() -> int:
                     f"({len(old)} committed lines, {len(new)} published)"
                 )
         if drifted:
-            print("Korean GPKI data has drifted from the committed fixtures:", file=sys.stderr)
+            print(
+                "South Korean GPKI/NPKI data has drifted from the committed fixtures:",
+                file=sys.stderr,
+            )
             for d in drifted:
                 print(f"  {d}", file=sys.stderr)
             print(
@@ -677,7 +818,10 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        print(f"Korean GPKI matches the committed fixtures ({len(certs)} CA certificates)")
+        print(
+            "South Korean GPKI and NPKI match the committed fixtures "
+            f"({len(certs)} CA certificates)"
+        )
         return 0
 
     for name, data in files.items():
