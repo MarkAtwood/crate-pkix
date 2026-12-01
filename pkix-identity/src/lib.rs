@@ -479,12 +479,37 @@ impl MailboxName<'_> {
         self.domain_a_label.as_ref()
     }
 
-    /// Return `true` if the local-part contains non-ASCII bytes.
+    /// Return `true` if the **local-part** contains non-ASCII bytes.
     ///
     /// An internationalized mailbox can only match `otherName(SmtpUTF8Mailbox)`
     /// SAN entries, never `rfc822Name` entries (which are IA5String, ASCII-only).
     /// Conversely an ASCII mailbox matches `rfc822Name` entries only
     /// (RFC 8398 §3).
+    ///
+    /// # The domain is not consulted, and must not be
+    ///
+    /// The name invites the RFC 6532 reading — "internationalized email
+    /// address", the whole thing — and that is not what this reports.
+    /// RFC 8398 §3 keys the SAN form on the local-part alone, in both
+    /// directions and as a MUST:
+    ///
+    /// > When \[the address has\] a non-ASCII local-part, the address
+    /// > MUST be stored in the SmtpUTF8Mailbox name form of otherName.
+    ///
+    /// > When the local-part is ASCII, rfc822Name subjectAltName MUST be
+    /// > used instead of SmtpUTF8Mailbox.
+    ///
+    /// So an address with an ASCII local-part and an internationalized
+    /// domain goes in `rfc822Name`, with the domain A-label-encoded —
+    /// §6 states that case outright, that it "is encoded as rfc822Name
+    /// despite also having Unicode present in the domain", and Table 1
+    /// pairs it that way.
+    ///
+    /// Reading this as "the address has non-ASCII anywhere" would
+    /// therefore send a caller looking for an `SmtpUTF8Mailbox` entry
+    /// that a conforming CA must not have issued. What it answers is
+    /// narrower and more useful: **which SAN form may carry this
+    /// mailbox**.
     pub fn is_internationalized(&self) -> bool {
         self.is_internationalized
     }
@@ -1126,10 +1151,32 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 /// # Errors
 ///
 /// - [`IdentityError::MissingSan`] — the certificate has no SAN extension.
-/// - [`IdentityError::MalformedSan`] — the SAN extension is present but
-///   cannot be parsed.
+/// - [`IdentityError::MalformedSan`] — the SAN **extension** is present
+///   but cannot be parsed. An individual malformed *entry* does not
+///   produce this; see below.
 /// - [`IdentityError::NoMatchingSan`] — the SAN extension is well-formed
 ///   but no entry matches.
+///
+/// # A malformed entry is skipped, not reported
+///
+/// Matching walks the entries and skips any it cannot decode, so a
+/// certificate carrying one corrupt `SmtpUTF8Mailbox` alongside a good
+/// one still matches on the good one. That is the intended behaviour:
+/// one bad entry should not invalidate a certificate that also carries
+/// a usable one.
+///
+/// It costs a distinction a caller may want. If the corrupt entry was
+/// the only candidate, this returns [`NoMatchingSan`] and not
+/// [`MalformedSan`] — so "there is no entry for this mailbox" and "the
+/// entry for it does not decode" arrive as the same answer. A CA
+/// debugging its own issuance wants those apart; a relying party
+/// checking a mailbox does not, since both mean the same thing to it.
+///
+/// Distinguishing them means returning per-entry outcomes rather than a
+/// single verdict, which is a larger API than this function.
+///
+/// [`NoMatchingSan`]: IdentityError::NoMatchingSan
+/// [`MalformedSan`]: IdentityError::MalformedSan
 pub fn verify_mailbox(cert: &Certificate, mailbox: &MailboxName<'_>) -> Result<(), IdentityError> {
     // See `verify_dns_name` on why this delegates.
     CertIdentities::from_cert(cert)?
@@ -1167,6 +1214,21 @@ fn san_entry_matches_mailbox(entry: &GeneralName, target: &MailboxName<'_>) -> b
         {
             match decode_utf8_string_any(&other.value) {
                 Ok(utf8) => matches_smtp_utf8_mailbox(&utf8, target),
+                // A malformed entry is SKIPPED, not reported. This
+                // predicate returns bool and has nowhere to put an
+                // error, and that is the right shape: a certificate
+                // carrying ten good SmtpUTF8Mailbox entries and one
+                // corrupt one should still match on a good one. The
+                // extension-level decode is where `MalformedSan` comes
+                // from.
+                //
+                // The cost is a diagnostic one, and it lands on the
+                // caller: if the corrupt entry was the ONLY candidate,
+                // the caller is told `NoMatchingSan`, not
+                // `MalformedSan`. A CA debugging its own issuance
+                // cannot tell "there is no entry for this mailbox" from
+                // "the entry for it does not decode". See the note on
+                // `verify_mailbox`.
                 Err(_) => false,
             }
         }
