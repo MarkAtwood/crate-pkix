@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-ji6w",
+  "title": "Release pkix-chain carrying the self-issued-decoy AIA fix promised to Carl Wallace",
+  "description": "Mark told Carl Wallace on 2026-12-01 that the AIA self-issued-decoy fix\n(PKIX-aeog, commit cb7182e4) would be in the next release. The promise\nis outstanding until a release carries it.\n\nTHE REPLY NAMED THE WRONG CRATE: it said pkix-path-builder after 0.5.3.\nThe fix is in pkix-chain only -- cb7182e4 touches pkix-chain/src/lib.rs\nand its tests, pkix-path-builder is untouched, and orphans_on_paths does\nnot exist there. pkix-chain is 0.10.0 unreleased. The ietf-d4 session\nhas been told so the correction reaches Carl.\n\nBlocked on nothing technical. Publishing to crates.io is Mark's call and\nhas not been asked for, so this tracks the promise rather than claiming\nauthorisation.\n\nAlso worth confirming at release time: pkix-path 0.6.0 is what makes his\nNULL-ECDSA TPM certificates verify, and that crate is a separate\npublish.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T04:23:44.303461451Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T04:23:44.303461451Z"
+}

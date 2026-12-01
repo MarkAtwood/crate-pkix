@@ -1,0 +1,7 @@
+{
+  "id": "1796099024246749026-1",
+  "issue_id": "PKIX-aeog",
+  "author": "Mark Atwood",
+  "text": "RELEASE TRACKING, and a correction to what Carl was told.\n\nMark's reply to Carl (2026-12-01, recorded at\n~/PROJECT/IETF/notes/2026-12-01-carl-wallace-pkix-path-finding-sent.md)\nsays the fix \"will be in the next builder release\", naming\npkix-path-builder after 0.5.3.\n\nTHAT NAMES THE WRONG CRATE. The fix is entirely in pkix-chain:\n\n  cb7182e4 touches pkix-chain/src/lib.rs and pkix-chain/tests/ only\n  pkix-path-builder was not modified\n  orphans_on_paths does not exist in pkix-path-builder -- grepped\n\npkix-chain is at 0.10.0 unreleased; pkix-path-builder is still 0.5.3 and\nneeds no change. So the release to cut is PKIX-CHAIN, and Carl needs to\nknow that or he will upgrade pkix-path-builder, observe no change, and\nreasonably conclude the fix was not shipped or does not work. He has\npkix-chain already -- he listed 0.9.2 among his versions -- so the\nupgrade path exists, it is just a different crate name.\n\nThe ietf-d4 session has been told, since it owns the correspondence.\n\nWHAT THE RELEASE NEEDS:\n  - pkix-chain minor or patch bump from 0.10.0, carrying cb7182e4\n  - nothing in pkix-path-builder\n  - pkix-path 0.6.0 separately covers his NULL-ECDSA TPM certificates;\n    that part of the reply is correct, verifiers.rs:404 accepts absent\n    or NULL parameters and the change postdates his 0.4.9\n\nPublishing to crates.io is Mark's call and has not been requested.",
+  "created_at": "2026-12-01T04:23:44.246749026Z"
+}
