@@ -1,0 +1,7 @@
+{
+  "id": "1796108391703832405-1",
+  "issue_id": "PKIX-q74z.18",
+  "author": "Mark Atwood",
+  "text": "Premise is wrong: verify.rs IS gated, by the same feature. Closing.\n\nThe bead says the log-list feature pulls sha2 unconditionally and that\n\"sha2 is also used by verify.rs but not gated\". Both verify and log_list\nare behind the same gate, at pkix-ct/src/lib.rs:\n\n    #[cfg(feature = \"log-list\")]\n    mod log_list;\n    #[cfg(feature = \"log-list\")]\n    mod verify;\n\nSo sha2 belonging to `log-list` is exactly right -- both of its\nconsumers compile only when that feature is on.\n\nVERIFIED EMPIRICALLY rather than from the cfg attributes, since a\ntransitive path could still drag it in:\n\n    cargo tree -p pkix-ct --no-default-features --depth 1\n      pkix-ct v0.4.2\n      └── der v0.8.3\n\nOne dependency. No sha2, no pkix-path. With --features log-list the same\nquery matches sha2 and pkix-path eight times.\n\nThe Cargo.toml already documents the related subtlety for pkix-path,\nwhich has the same shape: \"Only `verify` and `log_list` use it, and both\ncarry the `log-list` gate, so a default build would otherwise compile\npkix-path and its signature backends for nothing. `cargo publish`\nsurfaces this as an unused-dependency warning because it verifies with\ndefault features; an --all-features CI gate never sees it.\"\n\nThat note is the answer to this bead too, one dependency over, and it\nwas there before the bead was written.",
+  "created_at": "2026-12-01T06:59:51.703832405Z"
+}

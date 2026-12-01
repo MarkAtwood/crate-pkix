@@ -46,6 +46,36 @@ pub fn sct_list_from_tls_extension(tls_ext_payload: &[u8]) -> Result<SctList> {
 /// back to `tbs_response_data.response_extensions`. Returns the first
 /// list found.
 ///
+/// # It does not know which certificate you asked about
+///
+/// This takes only the response bytes, so it has no `CertID` to match
+/// against. RFC 6960 §4.2.1 permits a `BasicOCSPResponse` to carry
+/// several `SingleResponse`s, one per certificate, and the SCTs in a
+/// `SingleResponse`'s `single_extensions` belong to **that**
+/// certificate. Given such a response, this returns whichever list
+/// appears first, which may not be the one for the certificate the
+/// caller is checking.
+///
+/// That mis-selection is fail-closed rather than dangerous: an SCT's
+/// signature covers the certificate's own `TBSCertificate`, so SCTs
+/// belonging to a different certificate do not verify against yours —
+/// see [`SctVerifier::verify_sct_for_cert`](crate::SctVerifier::verify_sct_for_cert).
+/// The cost is diagnostic. The failure arrives as an invalid signature,
+/// which reads as "the log's signature is wrong" rather than "these
+/// SCTs are for a different certificate".
+///
+/// Two ways a caller avoids it, since this function cannot:
+///
+/// - Hand it a response covering one certificate, which is what a
+///   stapled response from a TLS server is.
+/// - Select the `SingleResponse` matching your `CertID` yourself and
+///   read its `single_extensions`, using this only for the top-level
+///   fallback.
+///
+/// Matching here instead would mean taking a `CertID` or a serial, and
+/// a second entry point to keep this one usable for the single-response
+/// case.
+///
 /// Returns `Ok(None)` if the OCSP response parses cleanly, reports
 /// `successful`, and contains no SCT extension at either level.
 ///
