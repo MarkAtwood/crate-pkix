@@ -16,15 +16,6 @@
 //!
 //! # What this oracle does not do yet
 //!
-//! **Revocation.** The other four oracles all consume `chain.crls`.
-//! `certval`'s only concrete CRL source is `CrlSourceFolders`, which
-//! reads a directory, so wiring it means materialising each testcase's
-//! CRLs on disk. Until that happens this oracle abstains on any chain
-//! that ships a CRL rather than validating it with revocation checking
-//! silently switched off -- which would pass a revoked chain and read
-//! as a disagreement with the four oracles that got it right. See
-//! `OracleName::honours_revocation`.
-//!
 //! **Peer identity** and **required EKU**, for the same reason the
 //! predicates exist: `certval`'s `validate_path` applies name
 //! constraints, which is not the same question as "does this leaf
@@ -33,7 +24,26 @@
 //! `required_leaf_ekus` means. Claiming either without verifying it is
 //! how an oracle acquires a false column.
 //!
-//! # Three things that cost a night, recorded so they cost nobody else one
+//! # Revocation
+//!
+//! `certval`'s only concrete CRL source reads a *directory*, so each
+//! chain's CRLs are written to a `tempfile::TempDir` and that directory
+//! handed to the environment -- the same shape the `openssl` oracle
+//! already uses for its certificates, with the same RAII cleanup.
+//!
+//! `PS_CHECK_REVOCATION_STATUS` defaults to **true** in `certval`, so
+//! this is set explicitly in both directions rather than left alone: on
+//! when the testcase ships CRLs, off when it ships none. Leaving the
+//! default in place on a chain with no CRLs would ask `certval` to
+//! determine revocation status with nothing to determine it from, and
+//! an oracle's verdict should not depend on how a library resolves that.
+//!
+//! This matters more than it sounds. All 249 PKITS vectors ship a CRL
+//! path, so an oracle that abstained on chains carrying CRLs would
+//! contribute nothing to the one corpus whose policy vectors are the
+//! reason this oracle exists. That was the first version of this file.
+//!
+//! # Four things that cost a night, recorded so they cost nobody else one
 //!
 //! Each produced a *plausible* wrong answer rather than a compile
 //! error, which is why they were expensive. See PKIX-ypit.
@@ -54,13 +64,28 @@
 //!    `CertificateSource` trait method of the same name** and finds
 //!    nothing. The call has to go to the source, passing the
 //!    environment: `cs.get_paths_for_target(&pe, ..)`.
+//!
+//! 4. **`validate_path` does not check revocation.** It is a separate
+//!    call, `check_revocation_local`, and a caller who does not make it
+//!    gets `Ok(())` on a chain holding a revoked certificate. Supplying
+//!    CRLs and setting `PS_CHECK_REVOCATION_STATUS` is not enough: the
+//!    CRLs index, the setting reads back true, and the verdict is still
+//!    a clean pass. This one was caught by a corpus rather than by
+//!    reasoning -- the first revocation-wired run of PKITS had certval
+//!    passing 46 vectors that pkix-path failed, among them
+//!    `4.14.2 Invalid distributionPoint Test2`, where pkix-path reports
+//!    the certificate revoked for keyCompromise and PKITS agrees.
+//!    `check_revocation_local` is the synchronous one, for a caller
+//!    doing its own retrieving; `check_revocation` is async and fetches.
 
 use std::io;
 
 use certval::{
     CertFile, CertSource, CertVector, CertificateSource, CertificationPath,
-    CertificationPathResults, CertificationPathSettings, DefaultSignatureVerificationCache,
-    ObjectIdentifierSet, PkiEnvironment, TaSource, TimeOfInterest, parse_cert,
+    CertificationPathResults, CertificationPathSettings, CrlSourceFolders,
+    DefaultSignatureVerificationCache, Error as CertvalError, ObjectIdentifierSet,
+    PathValidationStatus, PkiEnvironment, TaSource, TimeOfInterest, check_revocation_local,
+    parse_cert,
 };
 
 use crate::{Chain, Verdict};
@@ -104,6 +129,22 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             bytes: der.clone(),
         });
     }
+    // `aux_certs_der` too, and leaving it out is a real bug rather than
+    // a refinement. It holds the certificates of the source bundle that
+    // are not links in the chain, and `Chain`'s own documentation says
+    // what lives there: "Several PKITS §4.4 and §4.5 vectors ship a
+    // CA's dedicated CRL-signing certificate exactly that way -- a
+    // sibling of the chain, and the only certificate that verifies the
+    // CRL's signature." Without them `certval` cannot check an indirect
+    // CRL and returns RevocationStatusNotDetermined, which it treats as
+    // a failure: 23 PKITS vectors that PKITS calls valid, among them
+    // every `cRLIssuer` and `IDP with indirectCRL` case.
+    for (i, der) in chain.aux_certs_der.iter().enumerate() {
+        cs.push(CertFile {
+            filename: format!("aux{i}"),
+            bytes: der.clone(),
+        });
+    }
 
     let mut pe = PkiEnvironment::default();
     pe.populate_5280_pki_environment();
@@ -126,6 +167,10 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     let mut settings = CertificationPathSettings::default();
     settings.set_time_of_interest(time_of_interest);
     apply_policy_inputs(&mut settings, chain);
+
+    // Held for the whole call: dropping it removes the directory
+    // `CrlSourceFolders` reads.
+    let _crl_dir = wire_revocation(&mut pe, &mut settings, chain, time_of_interest)?;
 
     cs.initialize(&settings)
         .map_err(|e| io::Error::other(format!("certval: cert source unusable: {e:?}")))?;
@@ -154,8 +199,29 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     let mut last_err = None;
     for path in &mut paths {
         let mut results = CertificationPathResults::new();
-        match pe.validate_path(&pe, &settings, path, &mut results) {
+        if let Err(e) = pe.validate_path(&pe, &settings, path, &mut results) {
+            last_err = Some(e);
+            continue;
+        }
+        // Separate call, and NOT optional -- see gotcha 4. `validate_path`
+        // returning Ok says nothing about revocation.
+        match check_revocation_local(&pe, &settings, path, &mut results) {
             Ok(()) => return Ok(Verdict::Pass),
+            // "I could not find out" is not a verdict. Reporting it as
+            // Fail would manufacture a disagreement with every oracle
+            // that did find out, and on PKITS it manufactured 23 of
+            // them -- every cRLIssuer and IDP-with-indirectCRL vector,
+            // all of which PKITS calls valid and pkix-path passes. So
+            // the chain leaves the comparison instead, counted and
+            // named in the harness-error list rather than scored.
+            Err(CertvalError::PathValidation(
+                PathValidationStatus::RevocationStatusNotDetermined,
+            )) => {
+                return Err(io::Error::other(
+                    "certval: revocation status not determined (indirect CRL \
+                     or a CRL issuer this oracle could not match)",
+                ));
+            }
             Err(e) => last_err = Some(e),
         }
     }
@@ -165,6 +231,61 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             None => "certval: no candidate path validated".to_string(),
         },
     })
+}
+
+/// Give `certval` the testcase's CRLs, or turn revocation off.
+///
+/// Returns the temporary directory holding the CRLs, which the caller
+/// must keep alive: `CrlSourceFolders` reads that directory on demand,
+/// so dropping it mid-validation removes the CRLs from under it.
+///
+/// # Errors
+///
+/// Returns an error when the CRLs cannot be written, or when none of
+/// them could be indexed -- see the comment on the zero case.
+fn wire_revocation(
+    pe: &mut PkiEnvironment,
+    settings: &mut CertificationPathSettings,
+    chain: &Chain,
+    time_of_interest: TimeOfInterest,
+) -> io::Result<Option<tempfile::TempDir>> {
+    if chain.crls.is_empty() {
+        // Explicitly off -- `PS_CHECK_REVOCATION_STATUS` defaults to
+        // true, and asking for a revocation decision with nothing to
+        // make it from leaves the verdict up to how `certval` resolves
+        // "undetermined". An oracle's answer should not turn on that.
+        settings.set_check_revocation_status(false);
+        return Ok(None);
+    }
+    let dir = tempfile::TempDir::new()?;
+    for (i, crl) in chain.crls.iter().enumerate() {
+        // The extension matters: `index_crls` skips every file whose
+        // extension is not `crl`.
+        std::fs::write(dir.path().join(format!("crl{i}.crl")), crl)?;
+    }
+    let path = dir
+        .path()
+        .to_str()
+        .ok_or_else(|| io::Error::other("certval: CRL temp path is not UTF-8"))?;
+    let crl_source = CrlSourceFolders::new(path);
+    // The count is checked, not discarded. `index_crls` walks the
+    // directory and skips quietly whatever it cannot use, so a return
+    // of zero means this oracle is about to validate with nothing to
+    // check revocation against -- and would report a clean Pass on a
+    // revoked certificate. That is the one answer an oracle must never
+    // give, so it is a harness error rather than a verdict.
+    let indexed = crl_source
+        .index_crls(time_of_interest)
+        .map_err(|e| io::Error::other(format!("certval: CRLs unusable: {e:?}")))?;
+    if indexed == 0 {
+        return Err(io::Error::other(format!(
+            "certval: none of the {} CRL(s) supplied could be indexed",
+            chain.crls.len()
+        )));
+    }
+    pe.add_crl_source(Box::new(crl_source));
+    settings.set_check_revocation_status(true);
+    Ok(Some(dir))
 }
 
 /// Carry the testcase's RFC 5280 §6.1.1 inputs into `certval`'s settings.

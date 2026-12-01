@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-ypit.3",
+  "title": "certval oracle abstains on 56 PKITS indirect-CRL vectors: RevocationStatusNotDetermined",
+  "description": "Under pkix-difftest's certval oracle, certval returns\nRevocationStatusNotDetermined on 56 of 248 PKITS vectors, so the oracle\nabstains on them and they leave the comparison.\n\nThey are the indirect-CRL family: every `cRLIssuer` and `IDP with\nindirectCRL` vector, plus the self-issued cases where a sibling signs\nthe CRL.\n\nALREADY RULED OUT: supplying chain.aux_certs_der, which holds PKITS's\ndedicated CRL-signing certificates -- the sibling of the chain that is\nthe only certificate able to verify an indirect CRL's signature. Adding\nthem to certval's CertSource changed nothing, and the edit was verified\nto have reached the binary rather than assumed.\n\ncertval's CrlSourceFolders::matching_indices tries three keys in order\n-- distribution points from the certificate, the AKID key identifier,\nthen the issuer name -- so matching an indirect CRL is not structurally\nimpossible there. Something about how this adapter presents them is\nwrong, or certval's local source does not cover the case.\n\nWHY IT IS NOT URGENT: 56 abstentions is 23% of PKITS, but the\nabstention is honest and visible, counted in the harness-error list.\nThe alternative was 23 false LooserThanWild readings plus about 33\nchains counted as agreement where certval had failed for the wrong\nreason. The oracle is correct on the 192 it scores.\n\nWORTH ASKING CARL rather than guessing further, alongside the delta-CRL\nand self-issued-pathLenConstraint observations and the request for FPKI\nbridge test material. Three of the divergences chased so far were the\nadapter's fault, so his read is worth more than another round of mine.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T16:22:57.04797076Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T16:22:57.04797076Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ypit.3",
+      "depends_on_id": "PKIX-ypit",
+      "type": "parent-child",
+      "created_at": "2026-12-01T16:22:57.268732665Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

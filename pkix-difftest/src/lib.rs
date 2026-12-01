@@ -221,24 +221,25 @@ impl OracleName {
     /// Whether this oracle applies the CRLs a corpus testcase ships in
     /// [`Chain::crls`].
     ///
-    /// The fourth instance of the same rule, and added for the same
+    /// The fourth instance of the same rule, and stated for the same
     /// reason as the first three: an oracle that validated a chain with
     /// revocation checking silently switched off would pass a revoked
     /// certificate and read as disagreeing with the oracles that
     /// refused it -- a defect reported against whichever of them got it
     /// right.
     ///
-    /// Only `certval` abstains. The other four each consume
-    /// `chain.crls`; `certval`'s sole concrete CRL source is
-    /// `CrlSourceFolders`, which reads a directory, so giving it the
-    /// testcase's CRLs means materialising them on disk first. That is
-    /// mechanical rather than difficult, and until it is done this is
-    /// the honest answer. See PKIX-ypit.
+    /// Every oracle answers true, so this predicate currently abstains
+    /// nobody. It is kept because it is the question a new oracle has to
+    /// be asked, and because answering it wrong is not hypothetical:
+    /// `certval` shipped for one commit returning false here, which
+    /// looked conservative and was in fact inert. All 249 PKITS vectors
+    /// ship a CRL path, so abstaining on chains that carry CRLs removed
+    /// `certval` from the whole of the one corpus whose policy vectors
+    /// are the reason it was added. See PKIX-ypit.1.
     #[must_use]
     pub fn honours_revocation(self) -> bool {
         match self {
-            Self::PkixPath | Self::OpenSsl | Self::Pyca | Self::Webpki => true,
-            Self::Certval => false,
+            Self::PkixPath | Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Certval => true,
         }
     }
 

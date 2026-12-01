@@ -2,13 +2,15 @@
   "id": "PKIX-ypit.1",
   "title": "Wire CrlSourceFolders so the certval oracle votes on revocation vectors",
   "description": "pkix-difftest's certval oracle abstains on any chain carrying a CRL,\nvia honours_revocation(). The other four oracles all consume\nchain.crls, so certval contributes no vote on the revocation vectors.\n\nWhy it abstains rather than ignoring revocation: validating with\nrevocation checking silently switched off would pass a revoked\ncertificate and read as a disagreement with the four oracles that\nrefused it -- a defect reported against whichever of them got it right.\nThat is the same failure the three older abstention predicates exist to\nprevent.\n\nWhat wiring it takes: certval's only concrete CRL source is\nCrlSourceFolders, which reads a directory, so each testcase's CRLs have\nto be materialised on disk first and the directory handed to the\nenvironment. Mechanical rather than difficult. certval's `revocation`\nfeature is `[]` -- no extra dependencies -- so enabling it costs\nnothing, unlike `remote`, which pulls reqwest and would give an oracle\nnetwork access that no oracle here has.\n\nThen flip honours_revocation() to true for Certval and the abstention\nin main.rs stops firing.",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-01T16:10:19.920853658Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-01T16:10:19.920853658Z",
+  "updated_at": "2026-12-01T16:22:36.019809894Z",
+  "closed_at": "2026-12-01T16:22:36.019809894Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-ypit.1",

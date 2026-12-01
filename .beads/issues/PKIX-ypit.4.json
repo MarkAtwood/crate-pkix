@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-ypit.4",
+  "title": "Ask Carl about certval's delta-CRL and self-issued pathLenConstraint results on PKITS",
+  "description": "The first pkix-path-vs-certval PKITS run left exactly four divergences\nafter abstention, and pkix-path matches PKITS ground truth on all four.\nThey fall into two clusters, both worth putting to Carl Wallace.\n\nDELTA CRLs, wrong in both directions:\n\n  4.15.4 Invalid delta-CRL Test4   pkix-path Fail (cert at index 0\n                                   revoked by CRL: certificate 03\n                                   revoked, reason keyCompromise)\n                                   certval Pass\n  4.15.5 Valid delta-CRL Test5     pkix-path Pass\n                                   certval Fail(PathValidation(\n                                   CertificateRevokedEndEntity))\n\nFailing both ways is the signature of delta-CRL processing not being\napplied at all rather than applied differently: 4.15.4's revocation is\nmissed and 4.15.5's is spurious, which is what happens when the base\nCRL and the delta are not combined.\n\nSELF-ISSUED pathLenConstraint:\n\n  4.6.15 Valid Self-Issued pathLenConstraint Test15\n  4.6.17 Valid Self-Issued pathLenConstraint Test17\n    pkix-path Pass, certval \"no certification path to the trust anchor\"\n\nRFC 5280 §6.1.4(l) decrements max_path_length only for certificates\nthat are NOT self-issued. Decrementing for self-issued ones exhausts\nthe budget and produces exactly \"no path\", which is what both vectors\nreport. Notable that this sits next to the bug Carl reported against\npkix-chain, which was also about self-issued certificates.\n\nSTATED AS OBSERVATIONS, NOT FINDINGS. Three earlier divergences in this\nsame comparison turned out to be the adapter's fault -- an uncalled\ncheck_revocation_local, missing aux certs, and an abstention that\nscored \"undetermined\" as failure. These two clusters survived all of\nthat, which makes them worth asking about, not worth asserting.\n\nDepends on the IETF session for drafting; do not mail Carl directly.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T16:22:57.539100268Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T16:22:57.539100268Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-ypit.4",
+      "depends_on_id": "PKIX-ypit",
+      "type": "parent-child",
+      "created_at": "2026-12-01T16:22:57.758604645Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

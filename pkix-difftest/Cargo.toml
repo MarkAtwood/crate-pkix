@@ -102,8 +102,11 @@ certval-oracle = ["dep:certval"]
 # The certval oracle (PKIX-ypit), optional. See the certval-oracle
 # feature above for why the feature list is explicit: default-features
 # would add network access, and plain default-features = false would
-# silently drop RSA signature verification.
-certval = { version = "=0.2.0-rc.4", optional = true, default-features = false, features = ["std", "rsa", "eddsa"] }
+# silently drop RSA signature verification. "revocation" is `[]` in
+# certval -- no extra dependencies -- and is what turns on the CRL
+# machinery its lib.rs describes as feature-gated; without it the oracle
+# could contribute nothing on PKITS, where all 249 vectors ship CRLs.
+certval = { version = "=0.2.0-rc.4", optional = true, default-features = false, features = ["std", "rsa", "eddsa", "revocation"] }
 # Core path validation under test. Default features give us DefaultVerifier —
 # exactly what an unsuspecting downstream consumer would get. That is the right
 # thing to test, since this harness is asking the question "what does the
