@@ -311,7 +311,7 @@ impl pkix_lint::LintProfile for Rfc5280Profile {
 ///
 /// A caller who wants either check has two options: use
 /// [`pkix-profiles-cabf::WebPkiProfile`][cabf-tls], which registers both,
-/// or extend this profile's [`lints`][LintProfile::lints] — it returns an
+/// or extend this profile's [`lints`](pkix_lint::LintProfile::lints) — it returns an
 /// owned `Vec`, so a caller can push the forum lints onto it without
 /// taking the rest of the BR overlay.
 ///
