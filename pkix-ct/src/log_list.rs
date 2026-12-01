@@ -431,6 +431,21 @@ mod google_schema {
     #[derive(Deserialize)]
     struct OperatorJson {
         logs: Vec<LogJson>,
+        /// The Static CT API ("tiled") logs, which the v3 list carries
+        /// in a second array beside `logs`.
+        ///
+        /// Reading only `logs` dropped these silently, and by late 2026
+        /// that was most of the ecosystem: list version 98.14 held 26
+        /// classic logs against 63 tiled, and 17 usable against 33. A
+        /// caller then got `UnknownLog` for an SCT from a tiled log,
+        /// which is the same answer a genuinely unknown log gives. See
+        /// PKIX-vv3x.
+        ///
+        /// `default` because an operator may have only one kind, and
+        /// because the key did not exist in older lists — a vendored
+        /// snapshot from before tiling must still parse.
+        #[serde(default)]
+        tiled_logs: Vec<LogJson>,
     }
 
     #[derive(Deserialize)]
@@ -441,6 +456,15 @@ mod google_schema {
         /// base64 DER-encoded SubjectPublicKeyInfo.
         key: alloc::string::String,
         /// Submission base URL.
+        ///
+        /// A classic entry calls this `url`; a tiled one calls it
+        /// `submission_url` and adds a `monitoring_url` this crate has
+        /// no use for. The alias lets one struct read both, because
+        /// everything SCT verification needs — `log_id`, `key`,
+        /// `state` — is identical between the two shapes, and the URL
+        /// is stored without ever being dereferenced (see
+        /// [`CtLog::url`]).
+        #[serde(alias = "submission_url")]
         url: alloc::string::String,
         #[serde(default)]
         state: Option<LogStateJson>,
@@ -544,7 +568,9 @@ mod google_schema {
             let parsed: LogListJson = serde_json::from_str(json).map_err(|_| Error::ParseError)?;
             let mut out = Self::new();
             for op in parsed.operators {
-                for log in op.logs {
+                // Both arrays, same handling: a tiled log differs from
+                // a classic one only in how it spells its URL.
+                for log in op.logs.into_iter().chain(op.tiled_logs) {
                     // Skip logs in excluded states (rejected, pending).
                     if log.state.as_ref().is_some_and(|s| s.is_excluded()) {
                         continue;

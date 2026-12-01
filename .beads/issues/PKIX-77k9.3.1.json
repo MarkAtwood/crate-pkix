@@ -2,14 +2,15 @@
   "id": "PKIX-77k9.3.1",
   "title": "Deterministic revocation-cache soak: forced stale-over-fresh, bounded memory, clock advance",
   "description": "Build the deterministic soak that PKIX-77k9.3's acceptance criterion now\nasks for. No network, runnable on every commit.\n\nWHAT IT HAS TO PROVE, each item tied to the cr8 fix it guards:\n\n  1. OCSP stale-over-fresh (cr8.4). Drive the clock so a stale response\n     arrives after a fresh one and assert the fresh one survives. This\n     is the item the original \"multi-hour soak\" was really hunting, and\n     a controlled clock forces it instead of waiting for it.\n  2. Bounded memory (cr8.5). Rotate N entries past expiry and assert the\n     cache returns to a ceiling. Assert on the cache's own accounting,\n     not process RSS -- RSS is allocator noise and will flake.\n  3. Lock poisoning (cr8.2). Panic inside a holder, then assert whatever\n     cr8.2 settled on: usable cache or loud failure. Read cr8.2 first and\n     have the test name the policy, so a later change of mind shows up\n     here rather than silently.\n  4. Stale now_unix (cr8.6). Advance the clock by days against a\n     long-lived fetcher and assert it sees current time, not construction\n     time.\n\nWHAT IT MUST NOT DO: reach a live CRL distribution point or OCSP\nresponder. Every other corpus in this workspace is vendored so that\nsomeone else's outage is not reported as our defect, and a soak is the\nworst possible place to break that rule -- it would fail at 3am for\nreasons no one can reproduce.\n\nSHAPE: a synthetic responder plus a clock the test owns. pkix-revocation\nalready separates the clock from the I/O for this reason (see PKIX-6h03,\n\"the driver owns the clock, because the driver is what does the I/O\"), so\nthe seam exists.\n\nClosing this plus nothing else should let PKIX-77k9.3 close.",
-  "status": "open",
+  "status": "closed",
   "priority": 1,
   "issue_type": "task",
-  "assignee": "claude-pkix",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-01T03:06:58.831206756Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-01T21:36:50.609175789Z",
+  "updated_at": "2026-12-01T21:42:18.960738049Z",
+  "closed_at": "2026-12-01T21:42:18.960738049Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-77k9.3.1",

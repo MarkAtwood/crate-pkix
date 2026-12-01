@@ -40,11 +40,28 @@ use pkix_ct::{CtLogList, UsableFrom};
 
 const LOG_LIST_PATH: &str = "tests/fixtures/log_list_v3_snapshot.json";
 
-/// Total log count in the snapshot. Determined at fixture-snapshot time
-/// by `python3 -c "import json; print(sum(len(op['logs']) for op in json.load(open('log_list.json'))['operators']))"`.
-/// If a future snapshot refresh changes this, update both the constant
-/// and the count in the fixture's leading rustdoc.
-const SNAPSHOT_LOG_COUNT: usize = 35;
+/// Total log count in the snapshot: 35 classic plus 21 tiled.
+///
+/// Derive it by counting BOTH arrays:
+///
+/// ```text
+/// python3 -c "import json,sys; d=json.load(open(sys.argv[1])); \
+///   print(sum(len(o.get('logs',[]))+len(o.get('tiled_logs',[])) for o in d['operators']))" \
+///   log_list.json
+/// ```
+///
+/// This used to be 35, derived by a one-liner that summed `op['logs']`
+/// alone. That is the same blind spot `from_google_log_list_json` had
+/// (PKIX-vv3x), so the test and the parser agreed because they were
+/// computed the same wrong way — the fixture carried the tiled logs the
+/// whole time and the expected value was what hid them. An oracle
+/// derived by the method under test cannot find a fault in that method.
+///
+/// If a future snapshot refresh changes this, update the constant, the
+/// count in the fixture's leading rustdoc, and check that both shapes
+/// are still represented — `snapshot_carries_both_log_shapes` below
+/// enforces that.
+const SNAPSHOT_LOG_COUNT: usize = 56;
 
 /// Google "Argon2026h1" log. log_id is SHA-256 of the log's
 /// SubjectPublicKeyInfo, published by Google and immutable for the life
@@ -76,6 +93,47 @@ fn parses_chrome_snapshot() {
     let json = fs::read_to_string(LOG_LIST_PATH).expect("read snapshot");
     let list = CtLogList::from_google_log_list_json(&json).expect("parse log list");
     assert_eq!(list.len(), SNAPSHOT_LOG_COUNT);
+}
+
+/// The snapshot must keep holding both log shapes, so a future refresh
+/// cannot quietly restore the blind spot by picking a list where tiled
+/// entries happen to be absent. Counted from the JSON directly rather
+/// than through the parser, because the parser is what is under test.
+#[test]
+fn snapshot_carries_both_log_shapes_and_the_parser_reads_all_of_them() {
+    let json = fs::read_to_string(LOG_LIST_PATH).expect("read snapshot");
+    let raw: serde_json::Value = serde_json::from_str(&json).expect("snapshot is JSON");
+    let operators = raw["operators"].as_array().expect("operators array");
+
+    let count = |key: &str| -> usize {
+        operators
+            .iter()
+            .map(|o| o[key].as_array().map_or(0, Vec::len))
+            .sum()
+    };
+    let classic = count("logs");
+    let tiled = count("tiled_logs");
+
+    assert!(classic > 0, "the snapshot must hold classic RFC 6962 logs");
+    assert!(
+        tiled > 0,
+        "the snapshot must hold Static CT API (tiled) logs: they are the \
+         shape PKIX-vv3x was about, and a fixture without them cannot \
+         catch its return"
+    );
+    assert_eq!(
+        classic + tiled,
+        SNAPSHOT_LOG_COUNT,
+        "SNAPSHOT_LOG_COUNT must be the sum of BOTH arrays, not one of them"
+    );
+
+    let list = CtLogList::from_google_log_list_json(&json).expect("parse log list");
+    assert_eq!(
+        list.len(),
+        classic + tiled,
+        "the parser must read every log in the file; reading only `logs` \
+         is what PKIX-vv3x was"
+    );
 }
 
 #[test]

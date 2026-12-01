@@ -2,13 +2,15 @@
   "id": "PKIX-77k9.5.1",
   "title": "Vendor x509_entry, precert_entry and OCSP-stapled SCTs from Argon, Nimbus and Oak",
   "description": "Vendor real SCTs as fixtures so PKIX-77k9.5's acceptance criterion can be\nmet without querying a live log.\n\nWHAT TO CAPTURE, once, with a generator recording provenance the way the\ntrust-store generators do -- log name, log id, where the certificate came\nfrom, and the capture date:\n\n  1. An x509_entry SCT, verified against the issuing log's public key.\n  2. A precert_entry SCT from an embedded SCT list. This is the one with\n     the real gap behind it: PKIX-q74z.6 must be fixed first, because\n     verify_sct_for_precert currently assumes the immediate issuer signed\n     the precert and RFC 6962 §3.2 permits a Precert Signing Certificate.\n  3. An OCSP-stapled SCT list. This is the third delivery route, it has\n     no coverage at all today, and the original acceptance criterion\n     named it without testing it.\n\nLogs named in the criterion: Google Argon, Cloudflare Nimbus, Let's\nEncrypt Oak. Their public keys come from the CT log list pkix-ct already\nparses, so the fixture needs the log id and the test can look the key up\nrather than pinning a second copy of it.\n\nWHY CAPTURED RATHER THAN LIVE: a captured SCT proves the same signature\nagainst the same key, and proves it in CI with no third party involved. A\nlive query proves it once, slowly, and fails when a log rotates or is\nunreachable -- reporting someone else's operational event as our\nregression.\n\nNote the one thing a captured SCT cannot prove: that a log is still\naccepting submissions, or that its key has not been rotated since\ncapture. Neither is pkix-ct's job -- the log list carries log state, and\nPKIX-q74z.10 already tracks that the parser ignores the pending,\nqualified, readonly and rejected states.",
-  "status": "open",
+  "status": "closed",
   "priority": 1,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-01T03:06:59.332555963Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-01T03:06:59.332555963Z",
+  "updated_at": "2026-12-01T22:00:06.839353765Z",
+  "closed_at": "2026-12-01T22:00:06.839353765Z",
+  "close_reason": "Closed",
   "dependencies": [
     {
       "issue_id": "PKIX-77k9.5.1",

@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-vv3x",
+  "title": "from_google_log_list_json ignores tiled_logs: 63 of 89 logs and 33 of 50 usable logs silently dropped",
+  "description": "`CtLogList::from_google_log_list_json` reads only each operator's `logs`\narray. The live Chrome list also has `tiled_logs`, and that is now where\nmost of the ecosystem is.\n\nMeasured against https://www.gstatic.com/ct/log_list/v3/log_list.json,\nversion 98.14, on 2026-12-01:\n\n                            logs   usable\n  classic (RFC 6962)          26       17\n  tiled (Static CT API)       63       33\n\nSo parsing today's list yields 26 logs where the list carries 89, and 17\nusable where it carries 50. Google's current shards -- ParcelYard,\nPlumbersArms -- are tiled, so they are among the dropped.\n\nTHE SYMPTOM IS INDISTINGUISHABLE FROM A GENUINE MISS. A caller verifying\nan SCT from a tiled log gets Error::UnknownLog, which is the same answer\nthey would get for a log nobody has heard of. Nothing says \"your log\nlist parser skipped two thirds of the file\".\n\nWHY NO TEST CAUGHT IT: the vendored snapshot,\ntests/fixtures/log_list_v3_snapshot.json, is version 85.72 and has no\n`tiled_logs` key at all. It predates tiling. See PKIX-{snapshot bead}.\n\nWHAT THE FIX NEEDS. A tiled entry carries description, key, log_id, mmd,\nname, state, monitoring_url, submission_url, temporal_interval. Against\na classic entry the only difference that matters is the URL: classic has\none `url`, tiled splits it into `submission_url` and `monitoring_url`.\nEverything SCT verification actually uses -- log_id, key, state -- is\nidentical, and this crate never dereferences the URL at all (see\nPKIX-ppbr.24), so `submission_url` maps onto CtLog::url as the direct\nanalogue of classic's.\n\nNOT RELATED TO RFC 9162. Tiled logs are the Static CT API, not CT v2.\nThere are zero v2 logs in the list -- no v2 array, no version marker --\nso v2 remains unimplemented for the reason that nobody runs one.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "bug",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T22:16:06.900353111Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T22:16:06.900353111Z"
+}

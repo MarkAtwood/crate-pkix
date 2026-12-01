@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-ykmd",
+  "title": "Refresh the CT log-list snapshot: 85.72 predates tiled_logs, so it cannot catch the parser gap",
+  "description": "tests/fixtures/log_list_v3_snapshot.json is log-list version 85.72 with\n35 logs. The live list is 98.14 with 89 -- 26 classic and 63 tiled.\n\nThe snapshot predates the Static CT API entirely: it has no `tiled_logs`\nkey, which is why PKIX-vv3x went unnoticed. A fixture that cannot\nexpress the shape the parser mishandles cannot catch the mishandling.\n\nREFRESH, and keep both shapes. The point of the fixture is to be the\nlist as published, so it must carry tiled entries once they exist in the\nsource. A refresh that happened to pick an operator with no tiled logs\nwould silently restore the blind spot.\n\nThe REFRESH.md beside the fixtures records the procedure; follow it\nrather than hand-editing, and read the diff -- a log list refresh moves\nlog states (pending -\u003e qualified -\u003e usable -\u003e readonly -\u003e retired) and\nthose transitions are what UsableFrom and retired_at_ms exist to carry.\n\nWORTH ASSERTING AFTER THE REFRESH, so the blind spot cannot come back:\nthat the snapshot contains at least one tiled log and at least one\nclassic one, and that parsing it yields the sum. A count assertion over\nthe parsed list against a count taken from the JSON directly is the\ncheap version.\n\nNote the existing fixture is also referenced by the countryName census\nand other tests; check what else reads it before replacing.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T22:16:19.221298607Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T22:17:25.012247006Z"
+}

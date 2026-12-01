@@ -3,13 +3,15 @@
   "title": "pkix-revocation-http production hardening",
   "description": "Harden the HTTP CRL/OCSP fetcher for production deployment. The cache clock bug (PKIX-f1j4.1) is fixed. Remaining: cache eviction, stale-OCSP overwrite, lock poisoning, async footguns, API hygiene. Existing epic PKIX-cr8 tracks 10 items.\n\nMust-fix for production:\n- Cache eviction policy (bounded memory)\n- OCSP stale-over-fresh fix\n- Lock poisoning policy (propagate or document)\n- Async check_revocation_against_anchor default-skip footgun\n- now_unix stale-time for long-lived fetchers\n\nAcceptance: pkix-revocation-http passes a multi-hour soak test with rotating CRLs and OCSP responders without memory growth or stale-response bugs.",
   "acceptance_criteria": "A deterministic soak, runnable in CI with no network:\n\n1. A synthetic CRL/OCSP responder and a caller-controlled clock, so the\n   stale-over-fresh race is FORCED rather than waited for. The point of\n   the original \"multi-hour\" criterion was to observe a race; driving the\n   clock proves the same property in milliseconds and proves it every\n   run.\n2. Bounded memory across N rotations: cache size returns to a ceiling\n   after expiry, asserted on the cache's own accounting rather than on\n   process RSS.\n3. Lock poisoning: a panicking holder leaves the cache usable or fails\n   loudly, matching whatever cr8.2 settled, and the test names which.\n4. A long-lived fetcher sees current time, not construction time\n   (cr8.6's property) across a clock advance of days.\n\nExplicitly NOT live CRLs or live OCSP responders. Every other corpus in\nthis workspace is vendored for the same reason: a test that depends on\nsomeone else's uptime reports their outage as our bug.",
-  "status": "open",
+  "status": "closed",
   "priority": 1,
   "issue_type": "epic",
   "owner": "mark@wolfssl.com",
   "created_at": "2026-06-15T19:45:47Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-01T03:06:17.214566306Z",
+  "updated_at": "2026-12-01T21:42:19.74037053Z",
+  "closed_at": "2026-12-01T21:42:19.74037053Z",
+  "close_reason": "Closed",
   "metadata": {},
   "dependencies": [
     {
