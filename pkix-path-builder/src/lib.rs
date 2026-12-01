@@ -767,6 +767,16 @@ impl<'a, C: PathCertificate + Clone> PathCandidates<'a, C> {
     ) -> Self {
         let duplicate = mark_duplicates(pool);
         Self {
+            // The one owned certificate in the iterator. Everything
+            // else on the DFS path is a pool index resolved through
+            // `element` (PKIX-rm8.34), so this is a single clone per
+            // iterator and not per step.
+            //
+            // Owned rather than borrowed because the iterator outlives
+            // the call that built it and `target` is commonly a
+            // temporary at the call site -- a `&'a C` field would make
+            // `PathCandidates::new(&make_leaf(), ..)` fail to compile
+            // for a caller doing the obvious thing.
             target: target.clone(),
             pool,
             duplicate,
@@ -1259,6 +1269,31 @@ pub fn build_path_with_config<C: PathCertificate + Clone>(
 ///   passed `validate_path`. Carries `tried` (>= 1) and the last
 ///   `validate_path` error rendering.
 ///
+/// # Cost
+///
+/// This crate bounds the SEARCH and not the validation, and the two
+/// multiply:
+///
+/// ```text
+/// total ≈ O(dfs_budget) candidate examinations
+///         + (candidates yielded) × cost(validate_path)
+/// ```
+///
+/// The first term is this crate's, and
+/// [`PathBuilderConfig::dfs_budget`] caps it — see "Bounded
+/// enumeration" on [`PathCandidates`]. The second is not: every
+/// yielded candidate is handed to [`pkix_path::validate_path`], whose
+/// cost depends on the chain's length, its signature algorithms, and
+/// whether policy processing, name constraints or revocation callbacks
+/// do work. Nothing here can bound it, and a caller who needs a
+/// ceiling sets one in the policy rather than in the config.
+///
+/// The practical consequence: a large anchor set or a pool rich in
+/// same-name decoys is paid for in `validate_path` calls, not in DFS
+/// frames. Lowering `dfs_budget` does not cap it, because the budget
+/// limits examinations rather than yields — and a candidate that
+/// yields is precisely the one that costs a validation.
+///
 /// # Out of scope
 ///
 /// - Async / parallel candidate evaluation. Candidates are tried sequentially.
@@ -1270,11 +1305,20 @@ pub fn build_path_with_config<C: PathCertificate + Clone>(
 ///
 /// # Relationship to other path-builder entry points
 ///
-/// | Entry point                  | Verifier? | Returns                                      |
-/// |------------------------------|-----------|----------------------------------------------|
-/// | [`build_path`]               | No        | First DFS topological candidate (one-shot)   |
-/// | [`build_path_candidates`]    | No        | Iterator of topological candidates           |
-/// | [`build_first_valid_path`]   | Yes       | First candidate that passes `validate_path`  |
+/// | Entry point                             | Verifier? | Config  | Returns                                      |
+/// |-----------------------------------------|-----------|---------|----------------------------------------------|
+/// | [`build_path`]                          | No        | default | First DFS topological candidate (one-shot)   |
+/// | [`build_path_with_config`]              | No        | caller  | As above                                     |
+/// | [`build_path_candidates`]               | No        | default | Iterator of topological candidates           |
+/// | [`build_path_candidates_with_config`]   | No        | caller  | As above                                     |
+/// | [`build_first_valid_path`]              | Yes       | default | First candidate that passes `validate_path`  |
+/// | [`build_first_valid_path_with_config`]  | Yes       | caller  | As above                                     |
+///
+/// Each entry point comes in a pair: the short name uses
+/// [`DEFAULT_MAX_DEPTH`] and [`DEFAULT_DFS_BUDGET`], and the
+/// `_with_config` form takes a [`PathBuilderConfig`]. The table listed
+/// only the three short names, which read as though the bounds were not
+/// adjustable.
 pub fn build_first_valid_path<V, C>(
     target: &C,
     pool: &CertPool<C>,

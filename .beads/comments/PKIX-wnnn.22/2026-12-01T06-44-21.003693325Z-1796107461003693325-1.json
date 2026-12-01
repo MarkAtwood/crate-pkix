@@ -1,0 +1,7 @@
+{
+  "id": "1796107461003693325-1",
+  "issue_id": "PKIX-wnnn.22",
+  "author": "Mark Atwood",
+  "text": "Documented as a Cost section on build_first_valid_path. Closing.\n\nThe bead's own framing is the useful one: the per-candidate\nvalidate_path cost is unbounded BY THIS CRATE. So the contract is that\nthe search and the validation multiply, and only the first factor is\nours:\n\n    total ~= O(dfs_budget) candidate examinations\n             + (candidates yielded) × cost(validate_path)\n\nPathBuilderConfig::dfs_budget caps the first -- the \"Bounded\nenumeration\" section on PathCandidates already stated that half. The\nsecond depends on chain length, signature algorithms, and whether\npolicy processing, name constraints or revocation callbacks do work.\nNothing here can bound it, and a caller needing a ceiling sets one in\nthe policy rather than the config.\n\nThe consequence worth writing down, because it is counter-intuitive:\nLOWERING dfs_budget DOES NOT CAP THE VALIDATION COST. The budget limits\nexaminations, not yields, and a candidate that yields is precisely the\none that costs a validation. So a large anchor set or a pool rich in\nsame-name decoys is paid for in validate_path calls that the budget\nnever sees.\n\nComplements the three-walk note added for PKIX-wnnn.23, which covers\nthe no-path case specifically; this covers the general one.",
+  "created_at": "2026-12-01T06:44:21.003693325Z"
+}

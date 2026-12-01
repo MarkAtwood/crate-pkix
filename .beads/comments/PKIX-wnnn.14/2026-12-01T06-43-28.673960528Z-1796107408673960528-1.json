@@ -1,0 +1,7 @@
+{
+  "id": "1796107408673960528-1",
+  "issue_id": "PKIX-wnnn.14",
+  "author": "Mark Atwood",
+  "text": "Table completed. Closing.\n\nIt listed three entry points -- build_path, build_path_candidates,\nbuild_first_valid_path -- and the crate has six. Each comes in a pair:\nthe short name uses DEFAULT_MAX_DEPTH and DEFAULT_DFS_BUDGET, and a\n`_with_config` form takes a PathBuilderConfig:\n\n  build_path                          build_path_with_config\n  build_path_candidates               build_path_candidates_with_config\n  build_first_valid_path              build_first_valid_path_with_config\n\nSo the table read as though the depth and budget bounds were not\nadjustable at all, which is the part that could cost a caller time --\nthey are, and the three functions that do it were absent from the one\nplace the crate summarises its surface.\n\nThe table now carries a Config column naming default or caller for each\nrow, and says underneath that the entry points come in pairs, so the\npattern is visible rather than inferred from six rows.",
+  "created_at": "2026-12-01T06:43:28.673960528Z"
+}

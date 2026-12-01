@@ -1,0 +1,7 @@
+{
+  "id": "1796107461729472448-1",
+  "issue_id": "PKIX-wnnn.11",
+  "author": "Mark Atwood",
+  "text": "Documented at the site. The clone is once per iterator, not per step,\nand it cannot be a borrow. Closing.\n\nPathCandidates holds exactly one owned certificate, the target.\nEverything else on the DFS path is a pool index resolved through\n`element` -- that was PKIX-rm8.34, closed this session as already done,\nand it is why `self.path.push(candidate.clone())` no longer exists.\n\nSo the cost this bead describes is a single Certificate clone per\niterator construction, against a search that may examine dfs_budget\ncandidates. Measurable only if a caller builds many iterators over tiny\npools, which is not the shape this crate is for.\n\nWHY NOT A BORROW, which is the obvious fix and is now recorded in the\ncode: the iterator outlives the call that constructed it, and `target`\nis commonly a temporary at the call site. A `target: \u0026'a C` field would\nmake the obvious thing --\n`PathCandidates::new(\u0026make_leaf(), ..)` -- fail to compile, trading one\nclone for a lifetime puzzle at every call site.",
+  "created_at": "2026-12-01T06:44:21.729472448Z"
+}
