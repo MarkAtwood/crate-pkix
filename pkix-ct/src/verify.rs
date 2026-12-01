@@ -1015,6 +1015,38 @@ impl SignedTreeHead {
 /// out of the response JSON by the caller) or programmatically. The
 /// type does not currently carry parser methods — `pkix-ct` is
 /// transport-agnostic.
+///
+/// # Invariants, and where they are checked
+///
+/// Three things must hold for a proof to be verifiable, and
+/// [`verify_inclusion_proof`] rejects each before hashing anything:
+///
+/// | Must hold | Otherwise |
+/// |---|---|
+/// | `tree_size != 0` | [`Error::MerkleProofMalformed`] |
+/// | `leaf_index < tree_size` | [`Error::MerkleProofInvalid`] |
+/// | `audit_path.len() <= ceil(log2(tree_size))` | [`Error::MerkleProofMalformed`] |
+///
+/// The fields are public and [`MerkleAuditPath::new`] is infallible, so
+/// a value violating all three is constructible. That is deliberate,
+/// and not because checking would be inconvenient:
+///
+/// * **An audit path is untrusted input.** It arrives from a log over
+///   the network, so the verifier has to check it whatever route the
+///   value took to get here. A fallible constructor would not let
+///   `verify_inclusion_proof` skip a single one of those checks; it
+///   would only add a second place for the caller to handle the same
+///   rejection.
+/// * **Structural validity is not the property that matters.** A proof
+///   can satisfy all three and still be wrong — that is the normal
+///   case for a forged one. The only answer worth having comes from
+///   the root-hash comparison at the end of verification, so a type
+///   that validated its own shape would advertise a guarantee it
+///   cannot give, which is worse than advertising none.
+///
+/// So the fields stay public: this is the shape a caller deserializes a
+/// log's JSON response into, and making them private would buy a
+/// guarantee the type has no way to keep.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
@@ -1202,6 +1234,30 @@ fn inner_hash(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
 /// [`SctVerifier::verify_inclusion`] use this helper to derive the
 /// 32-byte leaf hash from the `MerkleTreeLeaf` bytes the log
 /// committed to.
+///
+/// # What `leaf_bytes` has to be
+///
+/// The serialized RFC 6962 §3.4 `MerkleTreeLeaf` — not a certificate,
+/// not an SCT, and not the TBS. Two functions here build it, and a
+/// caller should normally use one of them rather than assemble it:
+///
+/// - [`merkle_tree_leaf_for_cert`] for an `x509_entry`
+/// - [`merkle_tree_leaf_for_precert`] for a `precert_entry`
+///
+/// This takes `&[u8]` because a caller may already hold those bytes
+/// from elsewhere — a log's own response, a stored audit record — and
+/// re-deriving them would mean re-supplying the certificates.
+///
+/// # Passing the wrong bytes is silent here
+///
+/// SHA-256 accepts any input, so hashing the wrong thing produces a
+/// well-formed 32-byte hash that simply is not the leaf's. The error
+/// then surfaces from [`SctVerifier::verify_inclusion`] as
+/// [`Error::MerkleProofInvalid`], which reads as "the log gave me a bad
+/// proof" when the truth is "I asked about a leaf that is not in the
+/// tree because I hashed the wrong bytes". If a proof you believe in
+/// fails, check what went into this function before suspecting the
+/// log.
 #[must_use]
 pub fn merkle_leaf_hash(leaf_bytes: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
