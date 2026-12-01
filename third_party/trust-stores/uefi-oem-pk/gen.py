@@ -258,6 +258,39 @@ most 20 octets):
     intent: the deprecated authority-key-identifier extension described
     below carries the same 16 octets as an OCTET STRING, unsigned.
 
+countryName, RFC 5280 Appendix A.1, which fixes the attribute at
+`PrintableString (SIZE (2))`:
+
+  - 93 of 494 carry a countryName at all. The 401 that do not are not in
+    breach of anything -- the attribute is optional in a DN -- and are
+    counted only so the 93 has a denominator.
+  - 2 of those 93 are not two characters, and both are in shipped
+    firmware:
+
+      C=USA     (3)  Super Micro Computer Inc., SUPERMICRO PK CA 2018
+      C=Taiwan  (6)  Acer, Acer Platform Key
+
+    Neither is a near miss. `USA` and `Taiwan` are the names a person
+    would type, and `US` and `TW` are the codes the field is for; an
+    Adlink key in the same corpus gets it right and puts `Taiwan` in
+    `stateOrProvinceName` where it does no harm.
+  - 0 carry a two-character value that is not an assigned ISO 3166-1
+    alpha-2 code, and 0 use lowercase. Both of those failures exist
+    elsewhere in the vendored corpus -- `C=EU`, `C=KS`, `C=UN`, `C=UK`,
+    and lowercase codes on the U.S. Federal Bridge Common Policy, the
+    Swiss government roots, Slovenia, UKKPA, Romania and Albania -- so
+    their absence here is a fact about this store rather than about the
+    field.
+
+  This is the sharpest instance of what the store is for. A countryName
+  longer than two characters breaks the ASN.1 module RFC 5280 publishes
+  for its own profile, and nothing on the path from a vendor's signing
+  tool to a shipped Platform Key objected. It also costs nothing: no
+  validator reads countryName for anything, RFC 5280 §7.1 makes
+  PrintableString comparison case-insensitive so name chaining is
+  unaffected, and an oversized value compares as itself. A field that
+  nothing enforces and nothing depends on is a field that drifts.
+
 Extensions. The census counts instances, read out of the DER rather
 than off OpenSSL's text, because one certificate carries the same
 extension twice and nothing in the text output says so. Instances equal
@@ -826,6 +859,19 @@ def name_bytes(der: bytes, node: tuple[int, int, int, int]) -> bytes:
     return der[node[0] : node[3]]
 
 
+def country_value(subject: str | None) -> str | None:
+    """The subject's countryName value, or None if it carries none.
+
+    Returned verbatim, length included, because the point of recording it
+    is that RFC 5280 Appendix A.1 fixes the attribute at
+    `PrintableString (SIZE (2))` and this corpus does not honour that.
+    """
+    if not subject:
+        return None
+    m = re.search(r'\bC\s*=\s*"?([^,"/\n]{1,32})', subject)
+    return m.group(1).strip() if m else None
+
+
 def serial_facts(serial: bytes) -> tuple[int, str]:
     """(octet length, `positive`/`negative`/`zero`) from the content octets.
 
@@ -1140,6 +1186,15 @@ def collect() -> tuple[list[dict], dict]:
             cert = dissect(der)
             code, out, _ = openssl(["x509", "-inform", "DER", "-noout", "-text"], der)
             ok = code == 0
+            # The rendered DN, not `cert["subject"]` -- that is a DER span
+            # tuple from `dissect`, and the two share a key name. The
+            # hand-rolled fallback is folded in here rather than at the
+            # dict, so the countryName census below sees a DN for the
+            # certificates openssl refused too; those are exactly the
+            # ones whose fields are most likely to be odd.
+            subject_dn = (openssl_field(der, "-subject") if ok else None) or render_name(
+                der, cert["subject"]
+            )
             text = out.decode("utf-8", "replace") if ok else ""
             sigalg = re.search(r"Signature Algorithm:\s*(\S+)", text) if ok else None
             keysize = re.search(r"Public-Key: \((\d+) bit\)", text) if ok else None
@@ -1179,8 +1234,7 @@ def collect() -> tuple[list[dict], dict]:
                 "sha256": digest,
                 "sha1": hashlib.sha1(der).hexdigest(),
                 "depth": None,
-                "subject": (openssl_field(der, "-subject") if ok else None)
-                or render_name(der, cert["subject"]),
+                "subject": subject_dn,
                 "issuer": (openssl_field(der, "-issuer") if ok else None)
                 or render_name(der, cert["issuer"]),
                 "subject_der": name_bytes(der, cert["subject"]),
@@ -1204,6 +1258,14 @@ def collect() -> tuple[list[dict], dict]:
                 "dn_types": dn_types,
                 "nonascii": nonascii,
                 "multi_rdn": multi,
+                # RFC 5280 Appendix A.1 fixes countryName at
+                # `PrintableString (SIZE (2))`. Read off the rendered
+                # subject rather than the DER because the DN walk above
+                # already has what it needs for its own purposes and this
+                # only wants the value's length; a certificate with no
+                # countryName records None, which is not a defect since
+                # the attribute is not mandatory.
+                "country": country_value(subject_dn),
                 "openssl_ok": "yes" if ok else "no",
                 "tbs": cert["tbs"],
                 "signature": cert["signature"],
@@ -1350,6 +1412,14 @@ def report(certs: list[dict], summary: dict) -> None:
     print(f"  X.509 v1 certificates: {sum(1 for c in certs if c['version'] == 1)}")
     print(f"  openssl x509 refused: {sum(1 for c in certs if c['openssl_ok'] == 'no')}")
     print(f"  non-ASCII DNs: {sum(1 for c in certs if c['nonascii'] == 'yes')}")
+    with_country = [c for c in certs if c["country"]]
+    oversize_country = [c for c in with_country if len(c["country"]) != 2]
+    print(
+        f"  countryName: {len(with_country)} carry one, "
+        f"{len(oversize_country)} are not 2 characters (RFC 5280 App A.1)"
+    )
+    for c in oversize_country:
+        print(f"    C={c['country']!r}: {c['subject']}  [{c['sha256'][:16]}]")
     print(f"  multi-valued RDNs: {sum(c['multi_rdn'] for c in certs)}")
     types: collections.Counter = collections.Counter()
     for c in certs:
