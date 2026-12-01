@@ -54,6 +54,28 @@
 //! # }
 //! ```
 //!
+//! ## Which fetcher, and why it is a choice
+//!
+//! [`NoAiaFetcher`] means the caller supplies every certificate in the
+//! chain. No network, no I/O, and validation either succeeds on what it
+//! was given or fails. Start here.
+//!
+//! A real [`AiaFetcher`] is for the case where the chain arrives
+//! incomplete and the gap can be closed from the `caIssuers` URIs in
+//! the certificates themselves — common in practice, because a TLS
+//! server that omits its intermediate still works against clients that
+//! fetch and fails against those that do not.
+//!
+//! It is opt-in rather than the default because turning it on changes
+//! what validation *is*: the URLs come from the certificate being
+//! validated, so an unverified party chooses where the process makes
+//! requests. That is why `pkix-aia-http` is a separate crate, why
+//! [`AiaConfig`] bounds how much it will do, and why
+//! `pkix-net-guard` exists to refuse non-public addresses at
+//! resolution time. A fetcher wired straight to a stock HTTP client,
+//! with no destination policy, hands a certificate the ability to aim
+//! requests at a host's own network.
+//!
 //! # Reusable verifier
 //!
 //! For workloads that validate many chains against the same trust state,
@@ -1014,6 +1036,30 @@ where
     ///
     /// Exposed for diagnostic purposes; callers debugging chain-build
     /// failures can inspect which fetcher is wired in.
+    ///
+    /// # It is the same fetcher, not a copy
+    ///
+    /// The field is `&'a A`, so this hands back the identical reference
+    /// [`Verifier::verify_one`] uses — nothing is cloned and nothing can
+    /// go stale. Three consequences, none of which was previously
+    /// stated:
+    ///
+    /// - **No mutation through this.** `&A` is shared. To swap the
+    ///   fetcher, build another `Verifier`; it is [`Copy`] and holds
+    ///   only borrows, so that costs nothing.
+    /// - **Interior-mutable state is shared and observable.** A fetcher
+    ///   keeping a request log, a cache or a counter behind a `Mutex`
+    ///   or `RefCell` shows the caller exactly what a verification did,
+    ///   because the verification went through this same value. That is
+    ///   what makes the diagnostic use real rather than nominal, and
+    ///   this crate's own AIA tests are written that way — they call
+    ///   `verify_one` and then read the fetcher's log to assert which
+    ///   URIs were requested.
+    /// - **Reads during a verification are the caller's problem.** The
+    ///   fetcher is reachable from another thread while
+    ///   `verify_one` is running, so a log read concurrently with a
+    ///   fetch sees whatever the fetcher's own synchronisation
+    ///   provides. This crate adds none.
     pub fn aia(&self) -> &A {
         self.aia
     }

@@ -1,0 +1,7 @@
+{
+  "id": "1796158258966570727-1",
+  "issue_id": "PKIX-sqek.14",
+  "author": "Mark Atwood",
+  "text": "Documented. The quick start now says which fetcher to pick and why it is\na choice at all.\n\nNoAiaFetcher: the caller supplies every certificate. No network, no I/O,\nvalidation succeeds on what it was given or fails. Named as the starting\npoint.\n\nA real AiaFetcher: for a chain that arrives incomplete where the gap can\nbe closed from the caIssuers URIs in the certificates. Said to be common\nin practice, with the reason -- a TLS server that omits its intermediate\nstill works against clients that fetch and fails against those that do\nnot, so the misconfiguration survives.\n\nTHE PART THAT MATTERS AND WAS MISSING ENTIRELY: why it is opt-in rather\nthan the default. Turning it on changes what validation is, because the\nURLs come from the certificate being validated -- an unverified party\nchooses where the process makes requests. That is why pkix-aia-http is a\nseparate crate, why AiaConfig bounds the work, and why pkix-net-guard\nexists at all: its README is \"Destination policy for HTTP fetches from\ncaller-influenced URLs: refuse non-public addresses, at resolution\ntime.\"\n\nThe quick start now says plainly that a fetcher wired to a stock HTTP\nclient with no destination policy hands a certificate the ability to aim\nrequests at the host's own network. A reader choosing between two\nconstructor arguments had no way to know that was the question.",
+  "created_at": "2026-12-01T20:50:58.966570727Z"
+}
