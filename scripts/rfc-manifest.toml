@@ -847,3 +847,24 @@ disposition = "context"
 why = """
 The original Internet text-message format, which RFC 5280 section 4.2.1.6 reaches back to when it defines what an rfc822Name holds, and which several PKITS vector names carry. Long obsolete -- RFC 2822 then RFC 5322, both already classified here -- and cited for the lineage of a GeneralName type rather than for anything this workspace implements.
 """
+
+# Cited by pkix-path-builder's bettertls characterization test, which
+# writes its baseline as JSON and needed §7's string-escaping rules to
+# do it correctly -- Rust's `Debug` for `str` writes a control character
+# as `\u{1b}` where §7 requires `\u001b`, four hex digits and no braces,
+# and a parser rejects the former. Context and not normative: nothing in
+# this workspace encodes JSON as part of a certificate profile. It is a
+# test fixture's file format, and the only rule read from the document
+# is how to quote a string.
+#
+# The citation would become normative if a crate here ever parsed or
+# emitted JSON on a validation path -- pkix-ct's log-list reader is the
+# nearest candidate, and it hand-rolls its scan rather than claiming
+# conformance to this document.
+[rfc8259]
+disposition = "context"
+why = """
+The JSON Data Interchange Format. §7 is the part used: a string's
+escaping rules, including that characters below U+0020 take the
+\\uXXXX form with exactly four hex digits.
+"""

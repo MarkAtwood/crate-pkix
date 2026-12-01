@@ -89,6 +89,48 @@ enum Observed {
     BuildFailed { error: String },
 }
 
+/// Quote `s` as a JSON string, per RFC 8259 §7.
+///
+/// `{:?}` is not this. Rust's `Debug` for `str` agrees with JSON on
+/// quotes, backslashes and the named escapes, and it passes non-ASCII
+/// through literally, which JSON also allows. Where it diverges is
+/// control characters: `Debug` writes `\u{1b}`, and JSON requires
+/// exactly four hex digits with no braces, `\u001b`. A reason string
+/// carrying one made `baseline-pkix-path.json` reject as JSON --
+/// confirmed by handing both forms to a parser.
+///
+/// That never bit, because `load_baseline` scans the file line by line
+/// rather than parsing it, and the comparison is string to string. So
+/// the only casualty was anything else that read the file believing its
+/// extension: `jq`, an editor, a future tool. Fixed rather than renamed
+/// because the file is a committed artefact and the escaping is fifteen
+/// lines.
+///
+/// RFC 8259 §7 requires escaping `"`, `\`, and everything below U+0020;
+/// it permits but does not require escaping anything else.
+fn json_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            // Everything else below U+0020 has no shorthand and takes
+            // the four-hex-digit form. Above it, pass through: a DN in
+            // this corpus may hold any UTF-8 and JSON accepts it.
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 impl Observed {
     /// JSON-shape rendering used by both the baseline file and the
     /// discover-mode stdout dump.
@@ -97,12 +139,35 @@ impl Observed {
             Observed::Built { valid: None } => String::from(r#"{"phase":"built_and_valid"}"#),
             Observed::Built {
                 valid: Some(reason),
-            } => format!(r#"{{"phase":"validation_failed","reason":{:?}}}"#, reason),
+            } => format!(
+                r#"{{"phase":"validation_failed","reason":{}}}"#,
+                json_quote(reason)
+            ),
             Observed::BuildFailed { error } => {
-                format!(r#"{{"phase":"build_failed","error":{:?}}}"#, error)
+                format!(
+                    r#"{{"phase":"build_failed","error":{}}}"#,
+                    json_quote(error)
+                )
             }
         }
     }
+}
+
+#[test]
+fn json_quote_emits_json_escapes_not_rust_debug_escapes() {
+    // The divergence this exists for: Debug writes \u{1b}, JSON needs
+    // \u001b. A parser rejects the former.
+    assert_eq!(json_quote("a\u{1b}b"), r#""a\u001bb""#);
+    assert_eq!(json_quote("a\u{1}b"), r#""a\u0001b""#);
+    // Named escapes RFC 8259 §7 gives shorthands for.
+    assert_eq!(json_quote("a\nb\tc\rd"), r#""a\nb\tc\rd""#);
+    assert_eq!(json_quote("a\u{8}b\u{c}c"), r#""a\bb\fc""#);
+    // Quote and backslash, where Debug happens to agree.
+    assert_eq!(json_quote(r#"a"b\c"#), r#""a\"b\\c""#);
+    // Non-ASCII passes through: JSON permits it and a DN in this corpus
+    // may hold any UTF-8.
+    assert_eq!(json_quote("경기도"), r#""경기도""#);
+    assert_eq!(json_quote(""), r#""""#);
 }
 
 fn fixtures_root() -> PathBuf {
