@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
-"""Vendor Korea's national PKI roots and CAs as a policy-constraint corpus.
+"""Vendor South Korea's national PKI roots and CAs as a policy-constraint corpus.
+
+South Korea throughout: the Republic of Korea, C=KR. The DPRK (C=KP)
+publishes no PKI this corpus or any of the other 28 stores contains.
+Worth stating because the certificates themselves do not: their subjects
+read `O = Government of Korea` and `CN = GPKIRootCA`, unqualified, so
+`C = KR` is the only field that settles it.
 
 WHO PUBLISHES THIS
 
 행정전자서명 인증관리센터 -- the Government Public Key Infrastructure
 Certificate Management Centre, run by the Ministry of the Interior and
-Safety (행정안전부) and operated by KLID -- publishes Korea's
-administrative digital signature PKI at https://www.gpki.go.kr/. That
+Safety (행정안전부) and operated by KLID -- publishes the Republic of
+Korea's administrative digital signature PKI at https://www.gpki.go.kr/
+(`.go.kr` being the ROK government's own domain). That
 PKI, GPKI, issues to government officials, government organisations
 (기관 전자관인, the electronic official seal), government servers and
 G-SSL, through a registration-authority process: no end-entity
 certificate here is obtainable by download, so this corpus is CA
 certificates only.
 
-The directory is named `kr-npki` because the store spans both of Korea's
-national hierarchies. GPKI is the government one. NPKI -- the accredited
+The directory is named `kr-npki` because the store spans the two
+national hierarchies the ROK runs -- not two countries. GPKI is the
+government one. NPKI -- the accredited
 (공인) PKI whose root is KISA's, run by the Korea Internet & Security
 Agency -- is the civilian one, and two KISA roots arrive here inside
 GPKI's own trust list, which is the only reachable publication point
