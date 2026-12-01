@@ -30,6 +30,10 @@ const VALID_EE_DER: &[u8] = include_bytes!("fixtures/leaf-via-intermediate.der")
 /// Same shape as the leaf above but with no AIA extension, for the case where
 /// there is nothing to follow.
 const LEAF_NO_AIA_DER: &[u8] = include_bytes!("fixtures/leaf-via-intermediate-no-aia.der");
+/// A leaf whose `caIssuers` AIA names one file twice, differing only in
+/// scheme and host case. See fixtures/aia-case-variant-uris/gen.py.
+const LEAF_CASE_VARIANT_AIA_DER: &[u8] =
+    include_bytes!("fixtures/aia-case-variant-uris/leaf-case-variant-aia.der");
 
 fn load(der: &[u8]) -> Certificate {
     use x509_cert::der::Decode as _;
@@ -292,6 +296,55 @@ fn uris_are_not_refetched_across_rounds() {
         }
         uris.iter().map(|_| Ok(Vec::new())).collect()
     });
+}
+
+/// Two spellings of one caIssuers URI cost one fetch, not two.
+///
+/// RFC 3986 §6.2.2.1 makes the scheme and host case-insensitive, and
+/// `is_http_scheme` honours that by accepting `HTTP://` as readily as
+/// `http://`. The sans-io builder used to remember what it had asked for
+/// in a `HashSet<String>` keyed on the raw string, so a certificate
+/// offering both spellings spent two of `max_total_fetches` on one file.
+///
+/// This is the test `uris_are_not_refetched_across_rounds` cannot be:
+/// that one proves a URI is not requested twice across rounds, which
+/// holds under exact-string keying too. Replacing `uri_dedup_key` with
+/// `uri.clone()` leaves every unit test in `aia_extract` passing and
+/// fails only here.
+#[test]
+fn one_uri_in_two_cases_is_fetched_once() {
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
+    let policy = policy();
+    let config = AiaConfig::default();
+    let b = builder(&anchors, &policy, &config);
+
+    let chain = [load(LEAF_CASE_VARIANT_AIA_DER)];
+    let mut requested: Vec<String> = Vec::new();
+
+    // Nothing useful comes back, so the builder asks for everything it
+    // believes is outstanding before giving up. The build is expected to
+    // fail; what is asserted is the request set.
+    let _ = b.build_with(&chain, |uris| {
+        for uri in uris {
+            requested.push((*uri).to_owned());
+        }
+        uris.iter().map(|_| Ok(Vec::new())).collect()
+    });
+
+    assert_eq!(
+        requested.len(),
+        1,
+        "one resource under two spellings must cost one fetch, got {requested:?}"
+    );
+    // The URI handed to the fetcher is what the certificate published,
+    // not the folded key: the CA's server is the thing known to answer
+    // it, and lowercasing a host is not this crate's call to make on the
+    // wire.
+    assert_eq!(
+        requested[0], "http://ca.example/Issuer.p7c",
+        "the fetcher must receive the published URI, not a normalised one"
+    );
 }
 
 /// An empty chain is rejected rather than panicking on the missing leaf.

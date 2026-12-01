@@ -122,9 +122,80 @@ fn is_http_scheme(uri: &str) -> bool {
     scheme_is("http://") || scheme_is("https://")
 }
 
+/// The key under which two `caIssuers` URIs count as the same fetch.
+///
+/// RFC 3986 §6.2.2.1 makes the scheme and host case-insensitive and
+/// leaves everything after the authority case-SENSITIVE, so this
+/// lowercases exactly the first two and copies the rest through. A
+/// server that distinguishes `/CA.p7c` from `/ca.p7c` is within its
+/// rights and this must not merge them.
+///
+/// Only the key is normalised. The URI handed to the fetcher stays
+/// byte-for-byte as the certificate wrote it, because that is what the
+/// CA published and what its server is known to answer.
+///
+/// Every caller is downstream of [`is_http_scheme`], so the input always
+/// begins `http://` or `https://` in some case and `"://"` is always
+/// present. A string without it is returned unchanged, which keeps it
+/// distinct from everything else rather than risking a merge.
+pub(crate) fn uri_dedup_key(uri: &str) -> String {
+    let Some(sep) = uri.find("://") else {
+        return uri.to_owned();
+    };
+    let after_scheme = sep + 3;
+    let rest = &uri[after_scheme..];
+    // The authority ends at the first `/`, `?` or `#`; RFC 3986 §3.2.
+    let authority_len = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let mut key = String::with_capacity(uri.len());
+    key.push_str(&uri[..after_scheme].to_ascii_lowercase());
+    key.push_str(&rest[..authority_len].to_ascii_lowercase());
+    key.push_str(&rest[authority_len..]);
+    key
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Scheme and host case does not make a second fetch, but path case does.
+    ///
+    /// The first pair is the bug this was written for: `is_http_scheme`
+    /// accepts `HTTP://` (asserted below), so both spellings used to reach
+    /// a `HashSet<String>` keyed on the exact string and each burned one
+    /// of `max_total_fetches`.
+    #[test]
+    fn dedup_key_folds_scheme_and_host_but_not_path() {
+        // RFC 3986 §6.2.2.1: scheme and host are case-insensitive.
+        assert_eq!(
+            uri_dedup_key("HTTP://CA.EXAMPLE/i.der"),
+            uri_dedup_key("http://ca.example/i.der"),
+        );
+        assert_eq!(
+            uri_dedup_key("HtTpS://Ca.ExAmPlE:8080/i.der"),
+            uri_dedup_key("https://ca.example:8080/i.der"),
+        );
+        // ... and the path is not, so these stay two fetches.
+        assert_ne!(
+            uri_dedup_key("http://ca.example/I.DER"),
+            uri_dedup_key("http://ca.example/i.der"),
+        );
+        // A query and a fragment are after the authority, so also sensitive.
+        assert_ne!(
+            uri_dedup_key("http://ca.example/x?A=1"),
+            uri_dedup_key("http://ca.example/x?a=1"),
+        );
+        // An authority-only URI has no path to preserve.
+        assert_eq!(uri_dedup_key("HTTP://CA.EXAMPLE"), "http://ca.example");
+    }
+
+    /// The fetched URI is never the normalised one.
+    #[test]
+    fn dedup_key_does_not_rewrite_the_uri() {
+        let published = "HTTP://CA.EXAMPLE/Issuer.p7c";
+        assert_eq!(uri_dedup_key(published), "http://ca.example/Issuer.p7c");
+        // The caller keeps `published` to fetch; only the key is folded.
+        assert_ne!(uri_dedup_key(published), published);
+    }
 
     #[test]
     fn http_scheme_accepts_http_and_https_case_insensitively() {

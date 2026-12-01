@@ -1211,8 +1211,21 @@ pub fn build_path_with_config<C: PathCertificate + Clone>(
 /// - [`Error::NoPathFound`] — the underlying iterator yielded no candidates
 ///   at all (no topologically valid chain through `pool` to any anchor).
 ///   Matches [`build_path`]'s behaviour for that case.
-/// - [`Error::DepthExceeded`] / [`Error::BudgetExceeded`] — propagated from
-///   [`build_path_candidates`] when the iterator surfaces them.
+/// - [`Error::BudgetExceeded`] — surfaced by [`build_path_candidates`] and
+///   re-raised here enriched with `tried` and the last `validate_path`
+///   error, which the iterator cannot know because it does not validate.
+/// - [`Error::DepthExceeded`] — **computed here, not propagated.**
+///   [`PathCandidates`] does not report depth exhaustion as an error; it
+///   simply ends. So when the iterator is exhausted having yielded no
+///   candidate and no topology-only chain exists either, this function
+///   re-runs the search with `max_depth + 1` and returns `DepthExceeded`
+///   only if that finds something — the same probe [`build_path`] uses.
+///
+/// That probe is why the no-path case is the expensive one: it can walk
+/// the pool three times over, once with the verifier, once for topology
+/// alone, and once at `max_depth + 1`. A caller that only needs to know
+/// *whether* a path exists pays for the distinction between "none" and
+/// "too deep" whether or not it reads it.
 /// - [`Error::NoValidPath`] — at least one candidate was yielded but none
 ///   passed `validate_path`. Carries `tried` (>= 1) and the last
 ///   `validate_path` error rendering.

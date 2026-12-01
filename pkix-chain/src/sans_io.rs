@@ -197,14 +197,22 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
                 excluded_uri = aia_extract::ca_issuers_unsupported_uris(cert).next();
             }
             for uri in aia_extract::ca_issuers_http_uris(cert).take(self.config.max_uris_per_cert) {
-                if state.tried_uris.contains(&uri) {
+                // Keyed on the RFC 3986 §6.2.2.1 form, not the raw string:
+                // `is_http_scheme` accepts `HTTP://` as readily as
+                // `http://`, so two spellings of one URI used to arrive
+                // here as two entries and spend two of `max_total_fetches`
+                // on the same file.
+                let key = aia_extract::uri_dedup_key(&uri);
+                if state.tried_uris.contains(&key) {
                     continue;
                 }
                 if new_uris.len() == state.fetches_left {
                     over_limit = true;
                     break;
                 }
-                state.tried_uris.insert(uri.clone());
+                state.tried_uris.insert(key);
+                // The fetcher gets what the certificate published, never
+                // the folded key.
                 new_uris.push(uri);
             }
         }
