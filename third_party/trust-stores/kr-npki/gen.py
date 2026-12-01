@@ -179,6 +179,39 @@ The legacy KISA site paths that search engines still index --
 That is evidence those paths are retired, not that the data is gone; the
 SPA API above replaced them.
 
+Those endpoints were tried on 2026-11-30 and every one of them answers
+500, including the per-certificate `/download` shape above for several
+ids. `/api/trust-list/rootca` and `/api/trust-list/trust-list/{id}`
+answer 404, which says the routes exist and the backend throws rather
+than the paths being wrong. The body is Spring's generic
+`{"errorCode":500,"errorMessage":"Internal Server Error"}` and the
+response carries an `X-Request-Id`, so the application is reached and
+fails inside -- not the 403, redirect or WAF interstitial a
+geo-restriction produces. The portal's own index answers 200.
+
+The maintainer could not reach it from an ordinary web browser either,
+which rules out both this sandbox's egress specifically and a session
+the single-page application establishes that `curl` does not, since a
+browser *is* that application. KISA's API is broken for outside
+callers. Nothing here needs retrying from a different address.
+
+ONE ACCREDITED NPKI ROOT IS ALREADY IN THE CORPUS, from a different
+publisher: Adobe's AATL carries KICA_ROOT_CA, whose `OU=AccreditedCA`
+marks it as one of the accredited civilian CAs this store says it
+lacks. It is self-signed, valid 2018-07-18 to 2038-07-18, signed
+sha256WithRSAEncryption, and is pinned by fingerprint because a DN
+names several different certificates across these stores:
+
+  sha256 24:C3:BA:46:A5:CC:B4:81:F3:16:F3:FD:25:19:E1:4D:
+         49:0A:30:18:F0:7E:68:6D:87:24:C2:D3:DE:D9:EB:8D
+         third_party/trust-stores/adobe-aatl/adobe-aatl-cas.pem
+
+It does NOT carry the 1.2.410.100001.x national policy OIDs, so it adds
+a root without adding the policy shape that makes this store
+interesting. Of the other accredited CAs -- CrossCert, KOSCOM,
+TradeSign, yessign/KFTC, Signgate, Initech, NCASign -- none appears
+anywhere in the vendored corpus, checked by name across all 29 stores.
+
 DEPTH
 
   depth 0  self-signed (subject == issuer): the five roots

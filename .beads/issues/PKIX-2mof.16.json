@@ -3,13 +3,13 @@
   "title": "Korea's NPKI beyond the two KISA roots in GPKI's CTL",
   "description": "kr-npki holds 11 certificates: five roots and six subordinate CAs, all\nscraped from GPKI (the government hierarchy) at www.gpki.go.kr. The two\nKISA roots in it arrived incidentally inside GPKI's own CTL. The rest of\nNPKI -- the accredited civilian CAs under those roots -- is not here.\n\nKISA's portal at https://rootca.kisa.or.kr/ is the authoritative\npublisher and is live: index.html answers 200, Last-Modified\n2026-11-23, Spring backend (XSRF-TOKEN cookie, errorCode/errorMessage\nJSON), CSP connect-src 'self' so the API is same-origin.\n\nEvery endpoint read out of the SPA bundle answers 500 from this egress:\n\n  /api/trust-list/trust-list/latest   500\n  /api/trust-list/cert/paged          500  (with and without page/size)\n  /api/trust-list/trust-list          500\n  /api/trust-list/rootca              404\n\nRetried with the XSRF-TOKEN cookie and X-XSRF-TOKEN header plus a\nReferer, which is what the portal's own JS sends: still 500. The 404 on\none route and 500 on the others says the routes exist and the backend\nerrors, rather than the paths being wrong. Candidates: geo-restriction,\na required session the SPA establishes some other way, or the backend\nsimply being broken for unauthenticated callers.\n\nRe-reading the JS bundle to re-derive the endpoints is blocked by this\nsandbox's URL classifier, not by KISA. Not routed around.\n\nNext step is to confirm whether the 500 is egress-dependent before\nassuming it needs a Korean source address. The legacy JSP paths\n(www.rootca.or.kr/kor/accredited/accredited03_01View.jsp,\nrootca.kisa.or.kr/kcac/jsp/kcac_1010_list.jsp) are genuine 404s --\nretired, replaced by the SPA.\n\nValue if obtained: Korea is the isolated requireExplicitPolicy:0 corpus\n(no policyMappings, no nameConstraints anywhere), and the 13 national\npolicy OIDs on 1.2.410.100001.x are not CA/Browser Forum OIDs.",
   "notes": "BLOCKED ON EGRESS, not on work. Re-checked: KISA's portal at rootca.kisa.or.kr is live and is the authoritative publisher, but every API endpoint read out of its SPA bundle answers 500 from this egress -- the bead already recorded /api/trust-list/trust-list/latest among them. The remaining NPKI accredited civilian CAs cannot be fetched from here, so the corpus cannot be extended without either a different egress or someone exporting the list by hand. Nothing in the workspace is wrong meanwhile: kr-npki holds the eleven certificates GPKI's own CTL carried, including the two KISA roots that arrived incidentally, and the gap is documented rather than silent. Leaving open as an external dependency rather than closing it as declined.",
-  "status": "open",
+  "status": "blocked",
   "priority": 2,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-11-28T22:45:27.468505756Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-11-30T02:20:45.548607949Z",
+  "updated_at": "2026-12-01T00:33:28.119952094Z",
   "dependencies": [
     {
       "issue_id": "PKIX-2mof.16",
