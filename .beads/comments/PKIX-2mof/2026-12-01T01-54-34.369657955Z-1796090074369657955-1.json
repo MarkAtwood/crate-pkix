@@ -1,0 +1,7 @@
+{
+  "id": "1796090074369657955-1",
+  "issue_id": "PKIX-2mof",
+  "author": "Mark Atwood",
+  "text": "Closing. Sixteen of seventeen children are closed and the seventeenth,\n2mof.16, is blocked on KISA rather than on anything in this workspace.\n\nThe epic asked for trust-anchor validation at construction with refused\nanchors reported, and that shipped: AnchorAdmission::{AsPublished,\nStrict}, anchor_profile_deviation, anchor_is_structurally_usable and\nTrustAnchor::from_cert_ref_admitting, with the corpus taken from 281 to\n2,236 self-issued certificates verifying across 29 stores, zero\nmalformed-key refusals, and ten unsupported algorithms left -- all MD2\nor MD5.\n\n2mof.16 (Korea NPKI beyond the two KISA roots) was never about anchor\nvalidation; it is a corpus-expansion task that was filed here. It is\nalso largely overtaken: the accredited CAs it wanted were found in\nCertificate Transparency and vendored in bfe9e293, taking kr-npki from\n11 certificates to 26. What remains unreachable is only what KISA\npublishes through its own broken portal, and that is recorded on the\nbead with the evidence, including that the maintainer could not reach it\nfrom a browser either.\n\nLeaving 2mof.16 blocked and open rather than dragging it closed with the\nepic, so it is still findable if KISA fixes their API.",
+  "created_at": "2026-12-01T01:54:34.369657955Z"
+}

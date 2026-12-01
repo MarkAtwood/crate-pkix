@@ -1,0 +1,7 @@
+{
+  "id": "1796089972163315849-1",
+  "issue_id": "PKIX-wnnn.17",
+  "author": "Mark Atwood",
+  "text": "Closing: records a design decision that was right, not work to do.\n\nSame disposition as the seven affirmations closed in the pkix-ct review\nepics. Kept closed rather than deleted so a later change that breaks the\ndecision can find the bead that said why it was made, but it does not\nbelong in an open queue where it inflates the outstanding-findings count.",
+  "created_at": "2026-12-01T01:52:52.163315849Z"
+}

@@ -1,0 +1,7 @@
+{
+  "id": "1796090027147564390-1",
+  "issue_id": "PKIX-o3op.3",
+  "author": "Mark Atwood",
+  "text": "Moot: the code this describes no longer exists. Closing.\n\n`label_for` and `kind_for` were introduced when the crate was founded\n(70b91aa5) and removed by 52931f0b, \"fix: resolve P0 bugs across pkix\nworkspace (do-beads sweep)\". Both SHAs are on main, so they are safe to\ncite.\n\npkix-aia now carries one `impl core::fmt::Display for AiaError` with a\nsingle `match self` at pkix-aia/src/lib.rs:233. The crate exports no\npublic functions at all; it is types plus the AiaFetcher trait. So:\n\n  o3op.2  the rustdoc that claimed label_for used the Debug impl is gone\n          with the function\n  o3op.3  the \"1.74 expansions\" coverage claim appears nowhere in the\n          crate any more\n  o3op.9  the two 20-variant tables are now one match in Display, so\n          there is nothing left to duplicate\n  o3op.10 label_round_trip_covers_recognized_variants does not exist\n\nChecked by searching the whole repository for each symbol, not just\npkix-aia/src/lib.rs, after a narrower grep in this session twice\nreported live code as missing.",
+  "created_at": "2026-12-01T01:53:47.14756439Z"
+}
