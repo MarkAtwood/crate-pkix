@@ -1,0 +1,7 @@
+{
+  "id": "1796154902006879503-1",
+  "issue_id": "PKIX-ppbr.23",
+  "author": "Mark Atwood",
+  "text": "Documented. The asymmetry is RFC 6962's, not the API's. Closing.\n\nverify_sth takes log_id separately because RFC 6962 §3.5's\nTreeHeadSignature has no log identity in it: version, signature type,\ntimestamp, tree size, root hash. It is a log's signed statement about\nits own tree and it does not name the log. Identity comes from which log\nthe caller asked.\n\nverify_sct_for_cert needs no such argument because §3.2 puts log_id\nINSIDE the SCT -- SignedCertificateTimestamp has the field, checked, at\nsct.rs:67. So the two signatures differ because the two wire formats\ndiffer, and making them uniform would mean inventing a log_id for a\nstructure that has none.\n\nThere is also something lost by \"fixing\" it, now written down: a caller\nverifying inclusion for a specific SCT already holds the right value in\nsct.log_id, and passing it is what ties the STH to the same log the SCT\nnamed. A function that sourced the log_id itself would drop that check.\n\nRustdoc now states all of it, plus an example -- see PKIX-ppbr.36,\nclosed alongside -- showing that an unknown log_id reports UnknownLog\nbefore any verification is attempted.",
+  "created_at": "2026-12-01T19:55:02.006879503Z"
+}

@@ -64,6 +64,67 @@
 //! - Everything past parsing — signature, inclusion-proof and STH
 //!   verification — needs the issuing log's public key, so it sits behind
 //!   the `log-list` feature. A default build parses SCTs and no more.
+//!
+//! # Caller workflow
+//!
+//! The pipeline, for the common case of checking the SCTs a server
+//! stapled into its certificate:
+//!
+//! 1. **Get a log list.** Parse Chrome's published JSON with
+//!    [`CtLogList::from_google_log_list_json`] (needs
+//!    `log-list-json`), or build one by hand with
+//!    [`CtLogList::insert`], which checks each entry's
+//!    `log_id == SHA-256(key_der)`.
+//! 2. **Build a verifier.** [`SctVerifier::new`] takes that list and a
+//!    [`SignatureVerifier`] — [`pkix_path::DefaultVerifier`] unless you
+//!    have your own.
+//! 3. **Verify.** [`SctVerifier::verify_embedded_scts`] takes the leaf
+//!    and issuer DER and returns the logs that vouched for the
+//!    certificate.  Use
+//!    [`SctVerifier::verify_embedded_scts_with_report`] when you need
+//!    to know *why* an SCT failed, or
+//!    [`SctVerifier::count_embedded_sct_logs`] when your policy is a
+//!    plain count.
+//!
+//! SCTs delivered outside the certificate reach the same step 3 by a
+//! different route: [`sct_list_from_ocsp_response`] (needs `ocsp`) or
+//! [`sct_list_from_tls_extension`], then
+//! [`SctVerifier::verify_sct_for_cert`] per SCT.
+//!
+//! Proving a certificate is *still* in a log's tree is a separate
+//! errand, and nothing above is a prerequisite: build the leaf hash
+//! with [`merkle_tree_leaf_for_cert`] and [`merkle_leaf_hash`], then
+//! call [`verify_inclusion_proof`] against a root hash you trust —
+//! usually one from an STH checked with [`SctVerifier::verify_sth`].
+//!
+//! # Features
+//!
+//! `default = []`. Nothing is enabled, and a default build parses SCTs
+//! and verifies nothing, because verification needs a log's public key
+//! and this crate will not invent one.
+//!
+//! | Feature | Adds | Implies |
+//! |---|---|---|
+//! | `log-list` | [`CtLog`], [`CtLogList`], [`SctVerifier`] and every verification entry point | — |
+//! | `log-list-json` | [`CtLogList::from_google_log_list_json`] | `log-list`, `serde` |
+//! | `ocsp` | [`sct_list_from_ocsp_response`] | — |
+//! | `serde` | `Serialize`/`Deserialize` on the public types | — |
+//! | `std` | [`std::error::Error`] for [`Error`]; `std` in the dependencies | — |
+//!
+//! Two interactions worth knowing, since neither is visible from the
+//! list:
+//!
+//! - **`log-list-json` implies `serde`**, so turning it on gives the
+//!   public types their `Serialize`/`Deserialize` impls whether or not
+//!   you asked for them. It needs serde for the JSON itself.
+//! - **`ocsp` and `log-list` are independent.** `ocsp` adds a way to
+//!   *find* SCTs; `log-list` adds the ability to *check* them. With
+//!   `ocsp` alone you can pull an SCT list out of an OCSP response and
+//!   have nothing to verify it with, which is a legitimate
+//!   configuration for a tool that only inspects.
+//!
+//! `std` is not required by any of the others. This crate is
+//! `no_std + alloc` throughout.
 
 extern crate alloc;
 

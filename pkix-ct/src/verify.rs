@@ -979,6 +979,32 @@ impl<V: SignatureVerifier> SctVerifier<V> {
     /// need — a CT monitor with a captured STH should not have to build
     /// an `SctVerifier` whose log list and signature verifier are never
     /// consulted.
+    ///
+    /// # Example
+    ///
+    /// The smallest tree RFC 6962 §2.1 defines: one leaf, whose root
+    /// *is* its leaf hash, so the audit path is empty.
+    ///
+    /// ```
+    /// use pkix_ct::{CtLogList, MerkleAuditPath, SctVerifier, merkle_leaf_hash};
+    /// use pkix_path::DefaultVerifier;
+    ///
+    /// let verifier = SctVerifier::new(CtLogList::new(), DefaultVerifier);
+    ///
+    /// // Stand-in for the serialized MerkleTreeLeaf; a real caller
+    /// // builds it with `merkle_tree_leaf_for_cert`.
+    /// let leaf_hash = merkle_leaf_hash(b"one MerkleTreeLeaf");
+    ///
+    /// let proof = MerkleAuditPath::new(0, 1, Vec::new());
+    /// assert_eq!(verifier.verify_inclusion(&leaf_hash, &proof, &leaf_hash), Ok(()));
+    ///
+    /// // Any other root is rejected: that is the whole content of the
+    /// // check, and no amount of well-formedness substitutes for it.
+    /// assert_eq!(
+    ///     verifier.verify_inclusion(&leaf_hash, &proof, &[0u8; 32]),
+    ///     Err(pkix_ct::Error::MerkleProofInvalid)
+    /// );
+    /// ```
     pub fn verify_inclusion(
         &self,
         leaf_hash: &[u8; 32],
@@ -1011,6 +1037,52 @@ impl<V: SignatureVerifier> SctVerifier<V> {
     ///
     /// On success the matching [`CtLog`] is returned so the caller
     /// can correlate the STH with the log entry it came from.
+    ///
+    /// # Why `log_id` is a separate argument
+    ///
+    /// Because the structure above has no log identity in it. RFC 6962
+    /// §3.5's `TreeHeadSignature` is version, signature type,
+    /// timestamp, tree size and root hash — a log's signed statement
+    /// about its own tree, which does not name the log. The identity
+    /// comes from which log the caller asked.
+    ///
+    /// That is the difference from
+    /// [`SctVerifier::verify_sct_for_cert`], which needs no such
+    /// argument: RFC 6962 §3.2 puts `log_id` *inside* the SCT, so the
+    /// SCT identifies its own issuer and
+    /// [`SignedCertificateTimestamp`] has the field. The asymmetry
+    /// between the two signatures mirrors an asymmetry in the wire
+    /// formats rather than adding one.
+    ///
+    /// A caller verifying inclusion for a specific SCT already holds
+    /// the right value in `sct.log_id`, and passing it is what ties the
+    /// STH to the same log the SCT named — a check that would be lost
+    /// if this function guessed.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use pkix_ct::{CtLogList, SctVerifier, SignedTreeHead};
+    /// use pkix_path::DefaultVerifier;
+    ///
+    /// let verifier = SctVerifier::new(CtLogList::new(), DefaultVerifier);
+    /// let sth = SignedTreeHead::new(
+    ///     42,              // tree_size
+    ///     1_700_000_000_000, // timestamp_ms
+    ///     [0u8; 32],       // root_hash
+    ///     4,               // hash_alg: sha256
+    ///     3,               // sig_alg: ecdsa
+    ///     vec![0u8; 8],    // signature
+    /// );
+    ///
+    /// // An empty log list knows no logs, so this reports UnknownLog
+    /// // rather than a signature failure — the log_id is looked up
+    /// // before any verification is attempted.
+    /// assert_eq!(
+    ///     verifier.verify_sth(&[0u8; 32], &sth),
+    ///     Err(pkix_ct::Error::UnknownLog)
+    /// );
+    /// ```
     ///
     /// # Errors
     ///

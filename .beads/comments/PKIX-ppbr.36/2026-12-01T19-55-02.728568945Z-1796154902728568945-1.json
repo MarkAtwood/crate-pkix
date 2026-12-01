@@ -1,0 +1,7 @@
+{
+  "id": "1796154902728568945-1",
+  "issue_id": "PKIX-ppbr.36",
+  "author": "Mark Atwood",
+  "text": "Done. Both functions now carry doctested examples.\n\nverify_sth: builds an STH via SignedTreeHead::new and asserts that an\nempty log list reports UnknownLog, which shows the useful ordering --\nthe log_id is looked up before any signature work, so an unrecognised\nlog is not reported as a verification failure.\n\nverify_inclusion: the smallest tree RFC 6962 §2.1 defines, one leaf\nwhose root IS its leaf hash, so the audit path is empty. It then asserts\nthat any other root is rejected with MerkleProofInvalid, because that\ncomparison is the entire content of the check -- the point PKIX-ppbr.21\ndocumented when it declined to make MerkleAuditPath validate its own\nshape. The example uses merkle_leaf_hash on a stand-in byte string and\nsays so, pointing at merkle_tree_leaf_for_cert for the real thing, which\nis the hazard PKIX-ppbr.22 documented.\n\nBoth run under --all-features and neither needs a #[cfg] guard: they sit\nin a module already behind `log-list`, so the doctest exists only when\nthe items it names do. That is the distinction PKIX-ppbr.37 recorded,\nand it is also what I got wrong earlier in this session by adding a\nguard that was not needed.",
+  "created_at": "2026-12-01T19:55:02.728568945Z"
+}

@@ -71,6 +71,45 @@ pub struct SignedCertificateTimestamp {
     /// CT extensions byte string. Usually empty in deployed v1 SCTs (no
     /// extensions are currently defined by RFC 6962); preserved verbatim
     /// for forward compatibility and inclusion in the signed structure.
+    ///
+    /// # Length bound
+    ///
+    /// RFC 6962 §3.2 declares `CtExtensions` as `opaque<0..2^16-1>`, so
+    /// 65535 bytes. A value parsed from the wire cannot exceed it — the
+    /// length prefix is a `u16`. A value built through the public
+    /// fields or constructor can, and the signed-input builders reject
+    /// it with [`Error::SctExtensionsTooLong`](crate::Error::SctExtensionsTooLong)
+    /// rather than truncating, because a truncated extensions field
+    /// would change the bytes the log signed and turn a caller's
+    /// mistake into an apparent signature failure.
+    ///
+    /// # What to do when it is non-empty
+    ///
+    /// **Do not reject it.** No extensions are defined today, so a
+    /// non-empty field means either a future specification or
+    /// corruption — and the distinction is already settled for you by
+    /// the signature, because these bytes are inside the signed
+    /// structure:
+    ///
+    /// - If verification **succeeds**, the log authored these bytes.
+    ///   Whatever they mean, they are the log's, and rejecting the SCT
+    ///   for carrying them would refuse a valid future SCT for the
+    ///   crime of being newer than this crate.
+    /// - If verification **fails**, the SCT is rejected anyway, and the
+    ///   extensions are not the interesting part of that answer.
+    ///
+    /// So a defensive "reject non-empty extensions" check buys nothing
+    /// and costs forward compatibility. Verify first; if you then need
+    /// a policy about extension content, apply it to an SCT that
+    /// already verified.
+    ///
+    /// # No structural guarantee
+    ///
+    /// These are opaque bytes. Nothing here parses them, and nothing
+    /// could: `CtExtensions` has no defined contents to parse, so there
+    /// is no well-formedness to check beyond the length. A caller must
+    /// not assume the bytes are structured, nul-terminated, UTF-8, or
+    /// anything else.
     pub extensions: Vec<u8>,
     /// `HashAlgorithm` value (RFC 5246 §7.4.1.4.1). For typical
     /// CT-enforced TLS deployments this is 4 (SHA-256).
