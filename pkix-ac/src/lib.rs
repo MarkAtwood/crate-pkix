@@ -1125,7 +1125,7 @@ fn subject_alt_names(cert: &Certificate) -> Option<alloc::vec::Vec<GeneralName>>
 /// `false` means "decodes, and names no OCSP access method" rather
 /// than "could not be read".
 ///
-/// That ordering is load-bearing, and two earlier versions of this
+/// That ordering decides the verdict, and two earlier versions of this
 /// comment got it wrong — the first asserting a check that did not
 /// exist, the second asserting an order that was reversed. If the
 /// pointer test is ever moved out of `check_extensions`, the

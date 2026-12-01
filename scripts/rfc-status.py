@@ -59,7 +59,8 @@ def cited_rfcs() -> dict[str, int]:
     # manifest a citation of itself.
     skip = {"scripts/rfc-status.py", "scripts/rfc-manifest.toml"}
     files = [f for f in files if f not in skip]
-    # The negative lookahead is load-bearing. `RFC822Name` is the
+    # The negative lookahead is what stops `RFC822Name` being counted as a
+    # citation of RFC 822. It is the
     # `cryptography` library's class for an rfc822Name SAN, and it
     # appears 134 times across the fixture generators; without the
     # lookahead the manifest would have to carry an entry for RFC 822 to

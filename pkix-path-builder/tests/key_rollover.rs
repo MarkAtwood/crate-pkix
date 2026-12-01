@@ -79,8 +79,8 @@ fn the_rollover_chain_is_built_under_a_same_name_anchor() {
 ///
 /// Without this, the test above would pass just as well if the builder were
 /// somehow validating the leaf directly under the anchor — the assertion on
-/// length says the result has two certificates, not that the second one is
-/// load-bearing.
+/// length says the result has two certificates, not that the second one
+/// is doing anything.
 #[test]
 fn without_the_rollover_ca_there_is_no_path() {
     let leaf = load("leaf");

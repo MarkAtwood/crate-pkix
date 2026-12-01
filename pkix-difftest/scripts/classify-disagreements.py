@@ -982,7 +982,7 @@ def render(path, entries, assigned, probe, corpus) -> str:
             "question.\n"
         )
         w(
-            "That exclusion is still load-bearing, and more confusing now\n"
+            "That exclusion still changes the number, and is more confusing now\n"
             "that the honest answer and the vacuous one are the same number.\n"
             "This section read 32 of 32 once before, on the join \"did any\n"
             "lint fire\", which was true of every entry the day it was\n"

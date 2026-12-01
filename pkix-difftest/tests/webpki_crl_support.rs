@@ -1,6 +1,6 @@
 //! Which PKITS CRLs `rustls-webpki` will parse, and why it declines the rest.
 //!
-//! A load-bearing measurement for the comparison table (PKIX-ady7.2), not
+//! A measurement the comparison table depends on (PKIX-ady7.2), not
 //! a correctness test of either library.
 //!
 //! The comparison runs PKITS through both verifiers, and PKITS is

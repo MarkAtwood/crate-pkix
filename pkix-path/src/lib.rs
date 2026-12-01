@@ -3838,8 +3838,8 @@ mod tests_dn_comparison {
     /// *either* AVA loop to `||` leaves every other test in this crate
     /// green, because for well-formed RDNs the two passes are redundant and
     /// each catches what the other would miss. That redundancy is the
-    /// design, and this is the input where it is load-bearing instead of
-    /// redundant — a duplicated OID, which the loop's own comment claims to
+    /// design, and this is the input where the second pass is the one that
+    /// catches it instead of merely agreeing — a duplicated OID, which the loop's own comment claims to
     /// handle and nothing verified.
     #[test]
     fn a_duplicated_oid_does_not_match_two_distinct_attributes() {
@@ -5597,7 +5597,8 @@ fn check_issuer_linkage(
 /// pre-2050 `GeneralizedTime` into a `UTCTime`, which is why
 /// [`tbs_certificate_der`] carries a hand-written encoder that keeps each
 /// time as it was parsed. Every other field is assumed faithful. That
-/// assumption is load-bearing and unverifiable in general; a `SET OF` the
+/// assumption cannot be checked in general, and a great deal rests on it:
+/// a `SET OF` the
 /// encoder sorts, a `DEFAULT` it omits or an integer it minimises
 /// differently would each produce a correct-looking certificate whose
 /// signature does not verify.
@@ -7147,7 +7148,7 @@ fn check_mailbox_against_rfc822(
 // Send + Sync compile-time assertions
 // ---------------------------------------------------------------------------
 //
-// AGENTS.md non-negotiable #6 requires load-bearing result types to be
+// AGENTS.md non-negotiable #6 requires public result types to be
 // `Send + Sync` so callers can move values across thread boundaries and
 // store them in shared caches. The auto-derive does the right thing today
 // (no `Rc<T>`, `RefCell<T>`, or raw pointers in any of these types), but

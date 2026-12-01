@@ -143,7 +143,7 @@ Rationale, condensed:
   the baseline would balloon git history within months.
 * In-tree fixtures only make sense when reproducibility requires the
   exact bytes. Tier-3's purpose is statistical-shape signal across
-  real-wild chains; specific bytes are not load-bearing. The PKITS and
+  real-wild chains; specific bytes are not what it measures. The PKITS and
   limbo fixtures are kept in tree because they exercise specific
   numbered test vectors and oracles depend on them.
 * The committed JSON summaries are sufficient for the differential-CI

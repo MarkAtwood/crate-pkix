@@ -180,7 +180,7 @@ pub enum TlsaSelector {
     /// This crate hashes the certificate bytes **as presented by the peer**,
     /// never a re-encoding of a parsed certificate. See the
     /// [`selector`](crate::selector) module documentation for why that
-    /// distinction is load-bearing rather than merely tidy.
+    /// distinction changes behaviour rather than merely tidying.
     Cert,
 
     /// **SPKI (1)** — the DER-encoded `SubjectPublicKeyInfo`.

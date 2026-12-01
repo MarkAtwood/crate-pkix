@@ -536,7 +536,8 @@ fn a_signed_max_age_is_not_a_digit_string() {
 /// `00000000001` is eleven characters, every one a DIGIT, and parses to
 /// 1 -- comfortably inside [`MAX_AGE_LIMIT`]. So the length is the only
 /// thing wrong with it, and it is the input that makes the `is_empty()`
-/// and `len() > 10` checks load-bearing rather than merely early: every
+/// and `len() > 10` checks decide the outcome rather than merely arrive
+/// early: every
 /// other malformed value is caught again further down, an empty string
 /// by `parse` failing and an over-long one by the limit, both producing
 /// the same `InvalidMaxAge`. This one would be accepted.

@@ -71,7 +71,7 @@ fn conformant_tlv() -> Vec<u8> {
 /// The decoder rejects fractional seconds, and accepts the same instant
 /// without them.
 ///
-/// Fact 1, and the load-bearing one: because the check is in the decoder,
+/// Fact 1, and the one that matters: because the check is in the decoder,
 /// it holds for every `GeneralizedTime` this workspace reads regardless of
 /// where it was found. The conformant half is asserted alongside so a
 /// decoder that rejected *all* `GeneralizedTime` could not pass.

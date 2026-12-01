@@ -20,7 +20,7 @@ suppress the fetch that would find a conformant replacement.
 
 A different key is not enough to test this: the signature check already
 rejects that, so basicConstraints never decides anything. Sharing the key is
-what makes the CA bit load-bearing.
+what leaves the CA bit something to decide.
 
 xsign-*: A SELF-SIGNED ROOT THAT IS NOT THE ANCHOR
 --------------------------------------------------

@@ -152,7 +152,7 @@ fn a_registered_id_is_refused_under_an_excluded_registered_id_subtree() {
 /// RFC 8398 §6 routes these through the rfc822Name constraints, and the
 /// comparison is over ASCII domains: a U-label domain is not the A-label
 /// one a constraint carries, and treating the two as comparable would be
-/// guessing. The excluded direction is what makes the guard load-bearing
+/// guessing. The excluded direction is what gives the guard its effect
 /// --- a mailbox that cannot be compared matches no excluded subtree, so
 /// dropping the ASCII requirement admits it.
 ///

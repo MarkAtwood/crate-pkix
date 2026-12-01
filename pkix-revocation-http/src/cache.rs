@@ -1951,7 +1951,7 @@ mod tests {
         // not exact timestamps — the generator may re-run.
         const RESP: &[u8] = include_bytes!("../tests/fixtures/http-ocsp-good.der");
         let meta = parse_ocsp_metadata(RESP).expect("real OCSP must parse");
-        // thisUpdate ≤ nextUpdate is the load-bearing invariant; producedAt
+        // thisUpdate ≤ nextUpdate is the invariant that matters; producedAt
         // can fall on either side of thisUpdate depending on whether the
         // responder pre-computed the response.
         let next = meta.next_update.expect("fixture has nextUpdate");

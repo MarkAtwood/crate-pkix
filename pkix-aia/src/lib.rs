@@ -524,7 +524,7 @@ impl AiaFetcher for NoAiaFetcher {
 // Send + Sync invariant (AGENTS.md non-negotiable #6 / PKIX-2l0v.2)
 // ---------------------------------------------------------------------------
 
-// Compile-time assertion that load-bearing types are `Send + Sync`.
+// Compile-time assertion that the public types are `Send + Sync`.
 // A future field that breaks this invariant (e.g. an `Rc<T>` or
 // raw-pointer field on `AiaError`) fails the workspace build
 // immediately, not a runtime test. Pattern is the workspace

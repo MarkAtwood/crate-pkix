@@ -558,7 +558,7 @@ artefacts are summary JSON files plus
 
 Rationale: a meaningful Tier-3 scrape is at least 1000 chains
 (~16MB). Refreshing the baseline regularly would balloon git history,
-while the specific cert bytes are not load-bearing — Tier-3's purpose
+while the specific cert bytes are not what it measures — Tier-3's purpose
 is statistical-shape signal, not RFC-numbered conformance vectors. The
 JSON summaries and per-class counts are sufficient for differential
 analysis; per-chain reason strings drift with OpenSSL minor releases

@@ -18,8 +18,8 @@ and bought nothing measurable.
 PKIX-2mof.7 is the prerequisite: build the fixture set, show the repair
 working, and only then revisit the decision. This is that set.
 
-THE SHAPE, and why each piece is load-bearing
----------------------------------------------
+THE SHAPE, and why each piece is needed
+---------------------------------------
 Two roots with DIFFERENT subject DNs. That matters: if they shared a DN
 the path builder could reach the second by name alone and the AIA fetch
 would never be the thing that repaired anything.

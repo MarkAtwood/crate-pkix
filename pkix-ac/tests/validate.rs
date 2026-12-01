@@ -452,7 +452,7 @@ fn no_rev_avail_and_audit_identity_are_readable() {
         ac("ac-audit-identity.der").audit_identity(),
         // The OCTET STRING's contents, with no ASN.1 header. This
         // assertion previously pinned the header-included form, which is
-        // how the wrong behaviour became load-bearing in the suite: the
+        // how the wrong behaviour became what the suite required: the
         // test recorded what the code did rather than what the value is.
         Some(&[0, 1, 2, 3, 4, 5, 6, 7][..])
     );
@@ -798,7 +798,8 @@ fn all_six_profiled_attribute_types_parse_uninterpreted() {
 ///    [`AttributeCertificate::signed_bytes`] is a slice of the original
 ///    DER rather than a re-encoding.
 ///
-/// Together those say the slice is load-bearing rather than tidy. The
+/// Together those say the slice changes the result rather than tidying
+/// it. The
 /// companion test in `parse.rs` shows re-encoding matching for a
 /// canonical fixture, which is exactly how the old `pkix-ct` approach
 /// passed its tests while being wrong.

@@ -108,7 +108,7 @@ fn a_supplied_issuer_on_a_direct_crl_is_a_contradiction() {
 /// This is also the input that tells the third name check's conjuncts
 /// apart: discovery is on, the CRL is direct, and the two issuers do agree,
 /// so the check must pass -- and it is the only combination where all three
-/// conjuncts are individually load-bearing.
+/// conjuncts individually changes the answer.
 #[test]
 fn a_discovered_signer_is_authoritative_against_the_anchor() {
     let ca = load("ca.der");

@@ -31,7 +31,7 @@ WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 export WORK
 mkdir -p "$WORK/newcerts"; : > "$WORK/index.txt"; echo 01 > "$WORK/serial"
 
-# unique_subject = no is load-bearing: the two roots share a subject DN, and
+# unique_subject = no is required here: the two roots share a subject DN, and
 # the `openssl ca` database would otherwise refuse the second one.
 cat > "$WORK/ca.cnf" <<'CNF'
 [req]

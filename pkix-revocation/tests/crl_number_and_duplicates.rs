@@ -19,7 +19,8 @@
 //!
 //! # Why a verifier enforces an issuer's profile rule at all
 //!
-//! Because the number is load-bearing, and because the crate already does
+//! Because the number decides which CRL supersedes which, and because the
+//! crate already does
 //! this elsewhere. §5.2.3's first paragraph says what `cRLNumber` is for:
 //! it "allows users to easily determine when a particular CRL supersedes
 //! another CRL" and the numbers "support the identification of

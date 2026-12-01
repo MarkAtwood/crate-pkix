@@ -21,8 +21,8 @@ default = []
 # `std` is the sibling `pkix-dane-resolver` crate.
 
 # `serde` derives `Serialize`/`Deserialize` on the public result and
-# record types. Per AGENTS.md non-negotiable #6, load-bearing public
-# types SHOULD support serde behind a feature flag so cross-process and
+# record types. Per AGENTS.md non-negotiable #6, public result types
+# SHOULD support serde behind a feature flag so cross-process and
 # persistent caches can keep them — TLSA records carry DNS TTLs, so
 # caching them is an expected deployment pattern.
 serde = ["dep:serde"]

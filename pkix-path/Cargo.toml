@@ -43,7 +43,7 @@ default   = ["rustcrypto"]
 # Propagate std to all workspace crates that gate behaviour behind it.
 std = ["der/std", "spki/std", "x509-cert/std"]
 
-# Enable serde::Serialize / serde::Deserialize on the load-bearing result
+# Enable serde::Serialize / serde::Deserialize on the public result
 # types (ValidatedPath, ValidationPolicy, TrustAnchor, PolicyTreeNode,
 # DnAttrRule, Error, DerError). Format-adaptive DER wire form per
 # `serde_der`: base64 in human-readable serializers, raw bytes in binary

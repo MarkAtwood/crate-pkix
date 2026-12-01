@@ -24,7 +24,7 @@ fixture where the names differ proves nothing about either.
 WHY THE URIs MATCH ON PURPOSE
 -----------------------------
 Both pairs here name the same distribution point, `http://crl.example/a.crl`.
-That is what makes the guards load-bearing: with the names agreeing, the
+That is what leaves the guards something to decide: with the names agreeing, the
 issuer question is the only thing left to refuse on, and a weakened guard
 returns `Ok(())` instead of `OutOfScope`. Differing names would be refused
 by the name half of the rule whatever the guards did.

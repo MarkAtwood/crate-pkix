@@ -160,7 +160,8 @@ fn the_absent_and_unset_cases_are_different_errors() {
 /// 2 (v2) X.509 certificate, as these versions do not have an extensions
 /// field where the key usage extension can be included."
 ///
-/// So the version is load-bearing, not incidental, and this test holds the
+/// So the version changes the verdict rather than being incidental, and
+/// this test holds the
 /// implementation to the exemption rather than to a convenient reading of
 /// it. Rejecting a v1 CRL issuer for lacking something it cannot carry is
 /// the failure mode the carve-out exists to prevent.

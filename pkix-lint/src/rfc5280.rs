@@ -1808,7 +1808,7 @@ const CRITICALITY_RULES: &[CriticalityRule] = &[
     },
     // "Conforming CAs MUST include this extension in all CA certificates
     // ... and MUST mark the extension as critical in such certificates."
-    // The qualifier is load-bearing: an end-entity certificate carrying
+    // The qualifier decides the scope: an end-entity certificate carrying
     // basicConstraints is addressed nowhere in §4.2.1.9's criticality
     // sentence, so a non-critical one on a leaf is not a violation of it.
     CriticalityRule {

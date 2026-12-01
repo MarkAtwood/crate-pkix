@@ -1436,7 +1436,8 @@ fn check_crl_usable_as_complete(crl: &CertificateList) -> crate::Result<()> {
 ///
 /// # Why a verifier enforces an issuer's profile rule here
 ///
-/// Because the number is load-bearing. §5.2.3's own first paragraph says
+/// Because the number decides which CRL supersedes which. §5.2.3's own
+/// first paragraph says
 /// what for: the extension "allows users to easily determine when a
 /// particular CRL supersedes another CRL" and the numbers "support the
 /// identification of complementary complete CRLs and delta CRLs". A CRL

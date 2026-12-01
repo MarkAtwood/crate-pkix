@@ -19,7 +19,7 @@ permitted-*: THE INTERSECTION DROPS THE WRONG ENTRY
   leaf-other-example SAN dNSName host.other.example -- inside `example`,
                     outside both of ca-specific's entries, so refused
 
-The order in `ca-specific` is load-bearing. Intersecting against the
+The order in `ca-specific` changes the result. Intersecting against the
 broader `example` keeps both of its entries, and the second one --
 `a.example` -- is reached with `sub.a.example` already in the result. The
 two are the same name form and one contains the other in one direction

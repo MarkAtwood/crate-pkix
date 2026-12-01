@@ -71,7 +71,7 @@
 // Gated on `crl` as well as on the absence of `std`, because that is the
 // one combination that needs it: the CRL distribution-point scope check
 // uses `Cow` and `vec!`, and under `std` those come from `std` instead.
-// Both halves of the gate are load-bearing under `-D warnings` — an
+// Both halves of the gate are needed under `-D warnings` — an
 // `extern crate alloc` nothing uses is an `unused_extern_crates` error, so
 // a looser gate fails the bare `--no-default-features` build.
 //
@@ -563,8 +563,8 @@ pub enum Error {
     /// > extension in all CRLs and MUST mark this extension as
     /// > non-critical.
     ///
-    /// Enforced because the number is load-bearing rather than
-    /// decorative. §5.2.3's own first paragraph says what it is for:
+    /// Enforced because the number decides which CRL supersedes which,
+    /// rather than being decorative. §5.2.3's own first paragraph says what it is for:
     /// the extension "allows users to easily determine when a particular
     /// CRL supersedes another CRL" and the numbers "support the
     /// identification of complementary complete CRLs and delta CRLs". A

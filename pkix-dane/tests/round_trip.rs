@@ -1,6 +1,6 @@
 //! Serde round-trips for the cacheable public types.
 //!
-//! AGENTS.md non-negotiable #6 asks that load-bearing public types support
+//! AGENTS.md non-negotiable #6 asks that public result types support
 //! serde so cross-process and persistent caches can hold them. TLSA records
 //! carry DNS TTLs, which makes caching them an expected deployment pattern
 //! rather than a hypothetical one, so these round-trips are part of the

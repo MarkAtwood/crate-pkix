@@ -16,7 +16,7 @@ println!("mode: {:?}, max_age: {}", policy.mode(), policy.max_age());
 # Ok::<(), pkix_mta_sts_http::FetchError>(())
 ```
 
-## What §3.3 requires, and why each one is load-bearing
+## What §3.3 requires, and why dropping any one of them breaks authentication
 
 The policy's only authentication is this HTTPS connection — the `_mta-sts` TXT
 record is unsigned. So none of these is hygiene:

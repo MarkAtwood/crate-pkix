@@ -508,7 +508,7 @@ fn no_certificate_is_verified_by_more_than_one_candidate_key() {
 /// Pinned rather than merely non-zero: a change that broke signature
 /// verification for one algorithm, or that stopped trying candidates after
 /// the first failure, would still leave some pairs resolving. The
-/// `ambiguous_resolved` column is the load-bearing one — it counts the
+/// `ambiguous_resolved` column is the one that matters — it counts the
 /// certificates where the issuer DN matched more than one candidate and the
 /// key chose correctly.
 #[cfg_attr(

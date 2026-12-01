@@ -1380,7 +1380,8 @@ mod tests {
     //! hex bytes into the test expectations. The helpers are *not* used
     //! to compute the expected values — they are checked against the
     //! external openssl-derived ground truth.
-    #[allow(unused_extern_crates)] // load-bearing under #![no_std] default features
+    // Needed under `#![no_std]` default features: the tests below use `std`.
+    #[allow(unused_extern_crates)]
     extern crate std;
 
     use super::{cert_aki_key_id, cert_ski_key_id};

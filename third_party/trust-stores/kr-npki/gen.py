@@ -120,7 +120,7 @@ they are not useful here; what *is* useful is that the SignedData's
 
 That is the only route this script found to the two KISA roots, and it
 is also the only working route to two of the three roots the root page
-links (see below). So the CTL is load-bearing, not a bonus.
+links (see below). So the CTL is the only route, not a bonus.
 
 ACCESS QUIRKS A FUTURE READER WILL HIT
 

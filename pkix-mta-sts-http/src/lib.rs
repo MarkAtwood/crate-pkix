@@ -17,8 +17,8 @@
 //! # What §3.3 requires, and why each one matters
 //!
 //! The policy's only authentication is this HTTPS connection. The `_mta-sts`
-//! TXT record is unsigned, so every requirement below is load-bearing rather
-//! than hygiene.
+//! TXT record is unsigned, so every requirement below is what the
+//! authentication rests on, not hygiene.
 //!
 //! - **The certificate MUST be valid for `mta-sts.<policy-domain>`**, chain
 //!   to a trusted root, and be unexpired. Matching is against DNS-IDs only,

@@ -305,7 +305,7 @@ def camel_of(name: str) -> str:
 # ---------------------------------------------------------------------------
 #
 # One vocabulary across all four sources, because the table joins them.
-# "declined" is the load-bearing one: a project that does not implement
+# "declined" is the one that matters: a project that does not implement
 # certificate policy processing and does not run those tests has not
 # failed them, and rendering it as a failure is the scoreboard this whole
 # exercise is supposed to avoid.

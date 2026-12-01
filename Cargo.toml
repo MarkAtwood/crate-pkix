@@ -318,7 +318,7 @@ hickory-resolver = { version = "0.26", default-features = false, features = ["sy
 hickory-proto    = { version = "0.26", default-features = false, features = ["dnssec-ring"] }
 
 # Serialization (used by pkix-lint serde feature and by the
-# `serde` feature on the load-bearing result types in pkix-path,
+# `serde` feature on the public result types in pkix-path,
 # pkix-chain, pkix-revocation, and pkix-truststore per AGENTS.md
 # non-negotiable #6 / PKIX-2l0v.1).
 serde     = { version = "1", default-features = false, features = ["derive", "alloc"] }

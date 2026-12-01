@@ -67,7 +67,7 @@ SHOUL = "SHOUL"
 SEQUENC = "SEQUENC"
 Certi = "Certi"
 
-# --- deliberate, and load-bearing ---------------------------------------
+# --- deliberate, and a test depends on the misspelling -------------------
 #
 # `O=Chinese Governmant` in pkix-path/tests/names_match_mixed_string_types.rs
 # is a COUNTER-name: the fixture certificate's real subject reads

@@ -266,7 +266,7 @@ Forum's 398-day cap, so its firing is a fact about the corpus
 rather than evidence that anything here owns the rule in
 question.
 
-That exclusion is still load-bearing, and more confusing now
+That exclusion still changes the number, and is more confusing now
 that the honest answer and the vacuous one are the same number.
 This section read 32 of 32 once before, on the join "did any
 lint fire", which was true of every entry the day it was

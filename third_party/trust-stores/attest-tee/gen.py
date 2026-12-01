@@ -132,7 +132,7 @@ The rest of the value is algorithm and name shape:
   - AMD's distinguished names are ordered OU, C, L, ST, O, CN -- the
     RDN sequence is not the conventional country-first order, and `OU =
     Engineering` leads. Name chaining is an octet comparison of the
-    encoded sequence, so order is semantically load-bearing; code that
+    encoded sequence, so order is semantically significant; code that
     reassembles a DN from a dictionary of attributes gets this wrong.
   - Intel's two roots do not agree with each other either: the SGX Root
     CA runs CN, O, L, ST, C and the Attestation Report Signing CA runs

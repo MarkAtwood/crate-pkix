@@ -2319,7 +2319,7 @@ pub fn check_shape(
 // Send + Sync compile-time assertions (AGENTS.md non-negotiable #6, PKIX-2l0v.2)
 // ---------------------------------------------------------------------------
 
-// Every load-bearing public type — results, errors, config carriers,
+// Every public type a caller holds — results, errors, config carriers,
 // runners, stores — is asserted Send+Sync at compile time. AGENTS.md
 // non-negotiable #6 requires these types to admit cross-thread caching
 // and batch evaluation. The const block fails the workspace build
@@ -2746,7 +2746,7 @@ mod tests {
 
     /// `description` defaults to `None`, not to an empty string.
     ///
-    /// The distinction is load-bearing for OSCAL emit: `None` omits the
+    /// The distinction changes the OSCAL output: `None` omits the
     /// `parts[name=statement]` block entirely, while `Some("")` would
     /// emit a statement part with empty prose — a shape that reads to a
     /// downstream consumer as "this control has a statement and it says

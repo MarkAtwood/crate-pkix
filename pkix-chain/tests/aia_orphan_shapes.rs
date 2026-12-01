@@ -68,7 +68,7 @@ impl AiaFetcher for MapFetcher {
 ///
 /// `noca-int-ee` holds the same subject DN *and the same public key* as
 /// `noca-int-ca`, so it does verify the leaf's signature. Only the CA bit
-/// separates them, which is what makes the `cert_is_ca` test load-bearing:
+/// separates them, which is what leaves `cert_is_ca` something to decide:
 /// with a different key the signature check would already have rejected it
 /// and the CA bit would decide nothing.
 ///

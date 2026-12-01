@@ -120,7 +120,7 @@ const OID_SUBJECT_KEY_IDENTIFIER: der::asn1::ObjectIdentifier =
 ///   accepts both.
 /// - The DN fallback is order-sensitive for any two certificates sharing
 ///   the issuer's subject DN — a rollover pair, say, where the two hold
-///   *different* keys. Here the choice is load-bearing: pick the wrong
+///   *different* keys. Here the choice decides the outcome: pick the wrong
 ///   one and the CRL signature check fails, so the caller sees
 ///   `CrlSignatureInvalid` rather than a correct verdict. A caller with
 ///   a rollover bundle and no AKI on the CRL should order the bundle
@@ -653,7 +653,7 @@ mod tests {
     }
 
     /// The DN fallback also takes the first match in bundle order, and
-    /// here the choice is load-bearing.
+    /// here the choice decides the outcome.
     ///
     /// The two certificates share the issuer's subject DN but hold
     /// DIFFERENT keys -- a rollover pair. Pick the wrong one and the CRL

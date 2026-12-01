@@ -59,7 +59,7 @@ fn quick_start(chain: Chain, anchors: Anchors, policy: ValidationPolicy) -> pkix
 }
 
 /// README: "With CRL revocation" — `CrlChecker::new` returns a `Result`, so
-/// the `?` is load-bearing: `&Result<CrlChecker>` is not a
+/// the `?` is required: `&Result<CrlChecker>` is not a
 /// `RevocationChecker`.
 #[cfg(feature = "crl")]
 fn with_crl(
