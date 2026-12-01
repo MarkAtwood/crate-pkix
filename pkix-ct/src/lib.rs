@@ -92,8 +92,35 @@ pub use sct::{SctList, SignedCertificateTimestamp};
 pub use verify::{
     EmbeddedSctReport, LogEntryType, MerkleAuditPath, RejectedSct, SctVerifier, SignedTreeHead,
     VerifiedSct, merkle_leaf_hash, merkle_tree_leaf_for_cert, merkle_tree_leaf_for_precert,
-    verify_inclusion_proof,
+    signature_algorithm_oid, verify_inclusion_proof,
 };
+
+/// The signature-verification callback [`SctVerifier`] is built around,
+/// re-exported from `pkix-path`.
+///
+/// Re-exported for the reason `AGENTS.md` non-negotiable #9 gives:
+/// "Re-export them, from every crate whose own public API names them,
+/// so a caller reads one crate's docs and finds everything." This
+/// crate's API names it in `SctVerifier<V: SignatureVerifier>`, so a
+/// caller could not previously implement the bound without declaring
+/// `pkix-path` themselves and keeping its version in step by hand.
+///
+/// As #9 also requires, said plainly: **`pkix-path`'s major version is
+/// part of this crate's public contract.** That is deliberate rather
+/// than a leak. Non-negotiable #6 makes the per-certificate callbacks
+/// the framework's seams — "Per-cert callbacks (`SignatureVerifier`,
+/// `RevocationChecker`, `AiaFetcher`, `Lint`) admit caller-side caching
+/// by design" — and they are shared across the workspace so that a
+/// caller implements verification once and uses it with `pkix-path`,
+/// `pkix-ct` and `pkix-chain` alike. A `SignatureVerifier` of this
+/// crate's own would force every caller to implement it twice or write
+/// an adapter, which is the cost the shared trait exists to avoid.
+///
+/// The workspace manages the resulting coupling explicitly, by bumping
+/// these crates together and recording why in the root `Cargo.toml`.
+#[cfg(feature = "log-list")]
+#[cfg_attr(docsrs, doc(cfg(feature = "log-list")))]
+pub use pkix_path::SignatureVerifier;
 
 // --- Upstream types this crate's public API names ---------------------------
 //
@@ -115,7 +142,38 @@ pub enum Error {
     NoScts,
     /// An SCT signature was invalid.
     InvalidSignature,
-    /// DER parsing of the SCT list extension failed.
+    /// Input was not well-formed: DER, JSON, base64 or a timestamp,
+    /// depending on what was being read.
+    ///
+    /// # Why this is one variant and carries no cause
+    ///
+    /// It is returned from eleven places across four entry points, and
+    /// splitting it has been considered and declined twice over.
+    ///
+    /// **A caller already knows which input failed**, because they know
+    /// which function they called, and every site that returns this
+    /// documents what it means there. Within one entry point the
+    /// response is uniform: for
+    /// [`SctVerifier::verify_embedded_scts`](crate::SctVerifier::verify_embedded_scts)
+    /// it is always "these certificates are malformed", for
+    /// [`sct_list_from_ocsp_response`](crate::sct_list_from_ocsp_response)
+    /// always "this OCSP response is malformed", and for
+    /// `CtLogList::from_google_log_list_json` always "this log list is
+    /// unusable, keep the one you have". Bad JSON and bad base64 inside
+    /// that log list do not lead anywhere different.
+    ///
+    /// **A `source()` cannot carry the real cause.** `AGENTS.md`
+    /// non-negotiable #6 requires this type to derive
+    /// `Clone + Debug + PartialEq + Eq`, and it also derives `Hash`.
+    /// The causes available are `der::Error`, which is `PartialEq + Eq`
+    /// but not `Hash`, and `serde_json::Error`, which is none of them.
+    /// Embedding either would break #6, and exposing a dependency's
+    /// error type in this one's public API would tie this crate's major
+    /// version to theirs — the coupling PKIX-ppbr.27 objects to
+    /// elsewhere.
+    ///
+    /// So the detail lives where it is actionable: in each function's
+    /// `# Errors` section, naming what that call could not read.
     ParseError,
     /// The SCT version byte was not 0 (v1). RFC 6962 §3.2 defines only
     /// version 1; RFC 9162 introduces v2 but is not yet deployed.
@@ -181,7 +239,24 @@ pub enum Error {
     /// The SCT carries `(hash_alg, sig_alg)` tags that
     /// [`SctVerifier`] does not know how to map to an X.509 signature
     /// algorithm. See the [`SctVerifier`] module documentation for the
-    /// supported combinations.
+    /// supported combinations, or ask
+    /// [`signature_algorithm_oid`] before verifying.
+    ///
+    /// # Why these are `u8` and not an enum
+    ///
+    /// They are the RFC 5246 §7.4.1.4.1 tags exactly as the SCT
+    /// carries them, and that is the only payload this variant could
+    /// honestly have. The error reports a pair the crate does **not**
+    /// recognise, so an enum of the pairs it does recognise cannot
+    /// represent it; such an enum would need an `Unknown(u8, u8)`
+    /// variant, which is the only arm this error would ever use. The
+    /// byte is not an implementation detail leaking out — it is the
+    /// fact being reported.
+    ///
+    /// The consequence #9 asks to be stated: the numbering is RFC
+    /// 5246's, and an SCT that names a pair this crate does not map
+    /// will keep reporting the same two numbers whatever
+    /// `pkix-path`'s backends later support.
     UnsupportedSignatureAlgorithm {
         /// RFC 5246 §7.4.1.4.1 `HashAlgorithm` tag carried by the SCT.
         hash_alg: u8,

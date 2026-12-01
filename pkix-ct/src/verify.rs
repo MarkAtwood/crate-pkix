@@ -127,6 +127,37 @@ const OID_SHA512_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.
 /// `pkix-path`'s built-in [`SignatureVerifier`] backends.
 ///
 /// See the module-level table for the recognised combinations.
+///
+/// # Asking before verifying
+///
+/// This is public so a caller can find out whether a pair is supported
+/// without attempting a verification and matching on
+/// [`Error::UnsupportedSignatureAlgorithm`]. The arguments are the
+/// RFC 5246 §7.4.1.4.1 `HashAlgorithm` and `SignatureAlgorithm` tags as
+/// the SCT carries them, which is also what that error reports, so a
+/// caller can route an SCT it cannot handle before doing the work:
+///
+/// ```
+/// use pkix_ct::signature_algorithm_oid;
+/// // (4, 3) is sha256 + ecdsa, which CT logs are required to use.
+/// assert!(signature_algorithm_oid(4, 3).is_some());
+/// // (2, 1) is sha1 + rsa: a legal TLS pair, not one accepted here.
+/// assert!(signature_algorithm_oid(2, 1).is_none());
+/// ```
+///
+/// No `#[cfg]` guard on that example, unlike [`SctVerifier`]'s: this
+/// whole module is behind `log-list`, so the doctest exists only when
+/// the re-export it names does.
+///
+/// `None` means "not recognised by this crate's verifier backends",
+/// which is narrower than "not a valid RFC 5246 pair" and narrower
+/// still than "insecure". It is the set this crate will act on, and it
+/// moves when `pkix-path`'s backends move.
+#[must_use]
+pub fn signature_algorithm_oid(hash_alg: u8, sig_alg: u8) -> Option<ObjectIdentifier> {
+    tls_alg_to_x509_oid(hash_alg, sig_alg)
+}
+
 fn tls_alg_to_x509_oid(hash_alg: u8, sig_alg: u8) -> Option<ObjectIdentifier> {
     // RFC 5246 §7.4.1.4.1 HashAlgorithm: 4=SHA256, 5=SHA384, 6=SHA512.
     // SignatureAlgorithm: 1=RSA, 3=ECDSA.

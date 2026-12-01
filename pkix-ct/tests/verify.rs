@@ -506,3 +506,20 @@ fn log_list_can_be_refreshed_in_place_and_the_parts_recovered() {
     let (logs, _verifier) = v.into_parts();
     assert!(logs.is_empty(), "into_parts yields the list it held");
 }
+
+/// A caller must be able to name the bound `SctVerifier` requires
+/// without declaring `pkix-path` themselves. `AGENTS.md` non-negotiable
+/// #9: "Re-export them, from every crate whose own public API names
+/// them, so a caller reads one crate's docs and finds everything."
+/// See PKIX-ppbr.27.
+#[test]
+fn signature_verifier_is_reachable_through_this_crate() {
+    // The point is that this path resolves: `pkix_ct::`, not
+    // `pkix_path::`. A generic function over the re-exported trait is
+    // what a caller writing a caching wrapper would need.
+    fn build_with<V: pkix_ct::SignatureVerifier>(logs: CtLogList, v: V) -> SctVerifier<V> {
+        SctVerifier::new(logs, v)
+    }
+    let v = build_with(oracle_log_list(), DefaultVerifier);
+    assert_eq!(v.logs().len(), 1);
+}

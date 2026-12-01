@@ -1,0 +1,7 @@
+{
+  "id": "1796150600293915672-1",
+  "issue_id": "PKIX-ppbr.17",
+  "author": "Mark Atwood",
+  "text": "Documented at the variant. The u8 is the fact being reported, not a leak.\nClosing.\n\nThe bead says the raw hash_alg/sig_alg \"locks RFC 5246 wire encoding\".\nIt does, and that is the only honest shape available: this variant\nreports a pair the crate does NOT recognise, so an enum of the pairs it\nDOES recognise cannot represent it. Such an enum would need an\nUnknown(u8, u8) arm, and that arm is the only one this error would ever\nuse. The byte is not an implementation detail escaping -- it is the\nsubject of the sentence.\n\nThe fields already cited RFC 5246 §7.4.1.4.1; what was missing is that\nreasoning and the consequence non-negotiable #9 asks to be said plainly:\nthe numbering is RFC 5246's, and an SCT naming an unmapped pair will\nkeep reporting the same two numbers whatever pkix-path's backends later\nsupport.\n\nAlso now points at signature_algorithm_oid, made public under\nPKIX-ppbr.31 and closed alongside this, so a caller can ask which pairs\nmap instead of discovering it from this error. That is the half of the\ncomplaint that was actionable: the problem was not the u8, it was having\nno way to ask the question in the same units before doing the work.",
+  "created_at": "2026-12-01T18:43:20.293915672Z"
+}
