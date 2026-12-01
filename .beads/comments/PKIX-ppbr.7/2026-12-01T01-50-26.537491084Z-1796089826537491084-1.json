@@ -1,0 +1,7 @@
+{
+  "id": "1796089826537491084-1",
+  "issue_id": "PKIX-ppbr.7",
+  "author": "Mark Atwood",
+  "text": "q74z.12 and q74z.13 are the same finding from the other pkix-ct review\npass, closed as duplicates. Their detail, which this bead did not have:\n\n  q74z.12: the asymmetry is specific -- verify_embedded_scts re-encodes\n  leaf+issuer DER ONCE, but verify_sct_for_precert re-parses the\n  certificate N times inside the inner loop. So the waste is in the\n  per-SCT callee, not the caller.\n\n  q74z.13: the N=1 case is pure loss. The caller already handed over a\n  parsed Certificate, so re-encoding it to DER to verify a single SCT\n  buys nothing at all.\n\nFix this once, against all three.",
+  "created_at": "2026-12-01T01:50:26.537491084Z"
+}

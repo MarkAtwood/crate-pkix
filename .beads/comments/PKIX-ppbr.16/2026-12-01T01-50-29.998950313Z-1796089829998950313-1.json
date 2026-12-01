@@ -1,0 +1,7 @@
+{
+  "id": "1796089829998950313-1",
+  "issue_id": "PKIX-ppbr.16",
+  "author": "Mark Atwood",
+  "text": "q74z.26 is the same finding (pub const fn on SctVerifier::new and ::logs\nlocking const-callability) and is closed as a duplicate. It named ::logs\nas well as ::new, and framed the cost as MSRV rather than versioning;\nboth apply.",
+  "created_at": "2026-12-01T01:50:29.998950313Z"
+}

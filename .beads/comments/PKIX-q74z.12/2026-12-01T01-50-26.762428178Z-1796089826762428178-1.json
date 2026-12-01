@@ -1,0 +1,7 @@
+{
+  "id": "1796089826762428178-1",
+  "issue_id": "PKIX-q74z.12",
+  "author": "Mark Atwood",
+  "text": "Duplicate of ppbr.7 (verify_embedded_scts re-runs tbs_without_sct_list /\nissuer_key_hash per SCT). The detail unique to this bead has been copied\ninto ppbr.7 so it is not lost. Closing there, not here.",
+  "created_at": "2026-12-01T01:50:26.762428178Z"
+}

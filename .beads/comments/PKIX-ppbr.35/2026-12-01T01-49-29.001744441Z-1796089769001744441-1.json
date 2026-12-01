@@ -1,0 +1,7 @@
+{
+  "id": "1796089769001744441-1",
+  "issue_id": "PKIX-ppbr.35",
+  "author": "Mark Atwood",
+  "text": "Duplicate of q74z.25, fixed by PKIX-d4h.6. SctList wraps a private Vec\nat pkix-ct/src/sct.rs:188. Closing with it.",
+  "created_at": "2026-12-01T01:49:29.001744441Z"
+}

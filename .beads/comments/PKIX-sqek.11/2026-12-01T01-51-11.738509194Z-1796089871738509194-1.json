@@ -1,0 +1,7 @@
+{
+  "id": "1796089871738509194-1",
+  "issue_id": "PKIX-sqek.11",
+  "author": "Mark Atwood",
+  "text": "Already fixed. Closing as done.\n\nBoth pkix-chain review passes found this independently -- q9hv.15 and\nsqek.11 are the same defect -- and it has since been collapsed into a\nsingle arm at pkix-chain/src/lib.rs:2189:\n\n    match eku.0.as_slice() {\n        [oid] if *oid == ID_KP_TIME_STAMPING =\u003e Ok(()),\n        _ =\u003e Err(Error::profile_violation(\n            ProfileViolationKind::TsaEkuNotSoleTimeStamping,\n        )),\n    }\n\nThe duplicate Err arms with identical reason strings are gone, and the\ncomment above it now states why one arm is correct rather than leaving\nthe reader to wonder whether cases were merged by accident:\n\n    RFC 3161 §2.3: timeStamping MUST be the sole EKU value. Everything\n    the guarded arm does not accept -- a different single OID, several\n    OIDs, or none -- fails for that one reason, so it is one arm.\n\nVerified in the code, not inferred from the comment existing.",
+  "created_at": "2026-12-01T01:51:11.738509194Z"
+}

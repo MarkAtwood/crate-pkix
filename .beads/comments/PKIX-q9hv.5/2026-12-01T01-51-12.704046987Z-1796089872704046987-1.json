@@ -1,0 +1,7 @@
+{
+  "id": "1796089872704046987-1",
+  "issue_id": "PKIX-q9hv.5",
+  "author": "Mark Atwood",
+  "text": "sqek.12 is the same underlying fact from the other pkix-chain pass --\n\"verify_smime_signer and verify_smime_recipient have byte-identical\nbodies; differ only by function name\" -- and is closed as a duplicate.\n\nKeeping this one because it names the consequence rather than the symptom.\nIdentical bodies are not in themselves a bug; the problem is that the\nsigner/recipient distinction the API advertises is documentation-only,\nwith no shipped profile enforcing it. A caller who picks\nverify_smime_recipient believing it checks something verify_smime_signer\ndoes not is relying on a difference that does not exist.\n\nFixing it means either making the two enforce different profiles or\ncollapsing them into one function with the distinction removed from the\nAPI. sqek.12s framing would permit deduplicating the bodies while\nleaving the misleading pair in place, which is the worse outcome.",
+  "created_at": "2026-12-01T01:51:12.704046987Z"
+}

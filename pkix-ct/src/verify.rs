@@ -1306,13 +1306,21 @@ fn build_merkle_tree_leaf_precert_entry(
 
 /// Check whether `timestamp_ms` falls inside the log's usable window.
 ///
-/// RFC 6962 §3.5 / §6.2 (and CT log lifecycle documentation) describe
-/// `usable_from`/`retired_at` as inclusive lower and upper bounds: SCTs
-/// timestamped at or after `usable_from` and strictly before
-/// `retired_at` are trustworthy. `usable_from_ms = None` means the log
-/// has never reached the usable state, so the check always fails.
-/// `retired_at_ms = None` means the log has not been retired, so the
-/// upper bound is unbounded.
+/// The window is `[usable_from, retired_at)`. RFC 6962 §3.5 / §6.2 and
+/// the CT log lifecycle make `usable_from` an inclusive lower bound and
+/// `retired_at` an exclusive upper one, so an SCT timestamped exactly at
+/// `retired_at` is outside it.
+///
+/// Each [`UsableFrom`] variant answers the lower bound differently:
+///
+/// - [`At`](UsableFrom::At) imposes it, inclusively.
+/// - [`Unrecorded`](UsableFrom::Unrecorded) imposes none. The log is or
+///   was usable and the list does not say when, which is the normal
+///   shape for a readonly or retired log in Google's v3 schema.
+/// - [`Never`](UsableFrom::Never) fails every timestamp, because
+///   nothing the log signed is trusted.
+///
+/// `retired_at_ms = None` leaves the upper bound unbounded.
 fn log_window_contains(log: &CtLog, timestamp_ms: u64) -> bool {
     match log.usable_from {
         UsableFrom::At(lo) if timestamp_ms < lo => return false,

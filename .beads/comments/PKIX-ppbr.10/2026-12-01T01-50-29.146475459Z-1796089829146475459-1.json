@@ -1,0 +1,7 @@
+{
+  "id": "1796089829146475459-1",
+  "issue_id": "PKIX-ppbr.10",
+  "author": "Mark Atwood",
+  "text": "q74z.14 is the same finding and is closed as a duplicate. It counted the\nscope more precisely: the shared byte-layout logic is spread across FOUR\nseparate functions, not two.",
+  "created_at": "2026-12-01T01:50:29.146475459Z"
+}

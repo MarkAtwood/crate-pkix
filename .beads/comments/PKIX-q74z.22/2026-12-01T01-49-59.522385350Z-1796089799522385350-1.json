@@ -1,0 +1,7 @@
+{
+  "id": "1796089799522385350-1",
+  "issue_id": "PKIX-q74z.22",
+  "author": "Mark Atwood",
+  "text": "Closing: this records a design decision that was right, not work to do.\n\nThe two pkix-ct review passes both emitted affirmations alongside\ndefects, and two of these are the same affirmation found twice --\nppbr.11 = q74z.20 (the layered independent-oracle fixture design) and\nppbr.12 = q74z.21 (SignatureVerifier dispatch keeping algorithm code out\nof pkix-ct, per non-negotiable #3).\n\nKept as closed rather than deleted: the reasoning stays searchable, and\na later change that breaks one of these decisions should be able to find\nthe bead that said why it was made. But they do not belong in an open\nqueue, where they read as 125 outstanding findings when the real number\nis smaller.",
+  "created_at": "2026-12-01T01:49:59.52238535Z"
+}

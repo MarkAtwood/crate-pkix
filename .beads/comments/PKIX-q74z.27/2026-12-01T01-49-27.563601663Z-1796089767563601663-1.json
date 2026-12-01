@@ -1,0 +1,7 @@
+{
+  "id": "1796089767563601663-1",
+  "issue_id": "PKIX-q74z.27",
+  "author": "Mark Atwood",
+  "text": "Already fixed, by PKIX-d4h.4. Closing as done, not declined.\n\nThis asked that log_window_contains stop treating usable_from_ms=None as\n\"unbounded usable\" when CtLogs docstring said None meant \"never reached\nusable state\". The ambiguity is gone by construction: the Option is now\na three-variant enum in pkix-ct/src/log_list.rs:79, so the two readings\nthis bead found in conflict are separate variants that cannot be\nconfused.\n\n  UsableFrom::At(u64)     inclusive lower bound\n  UsableFrom::Unrecorded  no lower bound -- usable, list does not say when\n  UsableFrom::Never       fails every timestamp\n\nBoth readings were real and both are now representable, which is why\nthis closes as fixed rather than as a misunderstanding.",
+  "created_at": "2026-12-01T01:49:27.563601663Z"
+}

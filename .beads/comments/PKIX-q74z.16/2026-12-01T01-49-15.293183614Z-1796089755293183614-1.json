@@ -1,0 +1,7 @@
+{
+  "id": "1796089755293183614-1",
+  "issue_id": "PKIX-q74z.16",
+  "author": "Mark Atwood",
+  "text": "Fixed. log_window_contains doc rewritten in pkix-ct/src/verify.rs.\n\nTHREE BEADS, ONE DEFECT. ppbr.5, ppbr.38 and q74z.16 are the same\nfinding: ppbr.5 and ppbr.38 duplicate each other inside one epic, and\nq74z.16 found it independently in the other pkix-ct review pass. Closing\nall three against one change.\n\nThe defect was narrower than the titles say. The comment opened with\n\"inclusive lower and upper bounds\" and then described the real behaviour\ncorrectly in its next clause -- \"at or after usable_from and strictly\nbefore retired_at\". So it contradicted itself rather than being simply\nwrong, which is worse for a reader who stops at the summary.\n\nThe code was right all along: timestamp_ms \u003c lo returns false, so the\nlower bound is inclusive; timestamp_ms \u003e= hi returns false, so the upper\nis exclusive. [lo, hi).\n\nThe rest of that comment had also gone stale and is rewritten with it: it\nstill described `usable_from_ms = None`, a field that no longer exists.\nIt is now the three-variant UsableFrom enum, and the doc states what each\nvariant does to the lower bound.",
+  "created_at": "2026-12-01T01:49:15.293183614Z"
+}

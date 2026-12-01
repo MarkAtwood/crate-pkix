@@ -1,0 +1,7 @@
+{
+  "id": "1796089768253369273-1",
+  "issue_id": "PKIX-q74z.25",
+  "author": "Mark Atwood",
+  "text": "Already fixed, by PKIX-d4h.6, for SctList. Closing.\n\nSctList is now a newtype over a PRIVATE Vec at pkix-ct/src/sct.rs:188:\n\n    pub struct SctList(Vec\u003cSignedCertificateTimestamp\u003e);\n\nso the storage type is no longer part of the public API and a caller\ncannot construct one holding invalid SCTs. ppbr.35 is the same finding\nfrom the other review pass and closes with it.\n\nThe other structs this bead names -- SignedCertificateTimestamp,\nMerkleAuditPath, SignedTreeHead -- still expose Vec fields. That part is\nNOT fixed and is tracked by ppbr.21, which names MerkleAuditPath\nspecifically. Leaving that open rather than closing this bead over the\nwhole cluster.",
+  "created_at": "2026-12-01T01:49:28.253369273Z"
+}

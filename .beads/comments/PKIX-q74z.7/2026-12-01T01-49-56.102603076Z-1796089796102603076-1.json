@@ -1,0 +1,7 @@
+{
+  "id": "1796089796102603076-1",
+  "issue_id": "PKIX-q74z.7",
+  "author": "Mark Atwood",
+  "text": "Done, by PKIX-d4h.1/.2/.3 plus d4h.6. Closing.\n\nFour of the five named structs carry #[non_exhaustive]:\n\n  CtLog                      log_list.rs:103\n  SignedCertificateTimestamp sct.rs:58\n  SignedTreeHead             verify.rs:942\n  MerkleAuditPath            verify.rs:990\n\nSctList does not, and does not need it. It is a tuple struct whose only\nfield is PRIVATE:\n\n    pub struct SctList(Vec\u003cSignedCertificateTimestamp\u003e);\n\n#[non_exhaustive] exists to stop callers writing struct literals and\nexhaustive patterns. Neither is reachable through a private field, so the\nattribute would change nothing a caller can observe. d4h.6 closed this\nhole by making the field private instead, which is the stronger fix: it\nalso stops construction with invalid contents.\n\nVerified in the code rather than inferred from d4h being closed. A first\ncheck grepped only pkix-ct/src/lib.rs and found one attribute, which\nlooked like four unfinished items; the types live in sct.rs, log_list.rs\nand verify.rs.",
+  "created_at": "2026-12-01T01:49:56.102603076Z"
+}

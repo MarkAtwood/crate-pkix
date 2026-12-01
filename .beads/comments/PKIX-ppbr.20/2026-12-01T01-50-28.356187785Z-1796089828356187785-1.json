@@ -1,0 +1,7 @@
+{
+  "id": "1796089828356187785-1",
+  "issue_id": "PKIX-ppbr.20",
+  "author": "Mark Atwood",
+  "text": "q74z.9 is the same finding from the other review pass and is closed as a\nduplicate. It was filed P3 where this is P2; keeping the P2, since a\nsilently dropped log is a trust-data correctness problem and not merely\nan undocumented return value.",
+  "created_at": "2026-12-01T01:50:28.356187785Z"
+}
