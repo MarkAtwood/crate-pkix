@@ -1,0 +1,7 @@
+{
+  "id": "1796157430104708892-1",
+  "issue_id": "PKIX-sqek.33",
+  "author": "Mark Atwood",
+  "text": "Fixed. The duplicated block is replaced by the cross-reference it\nalready carried.\n\nThe second copy said \"Identical to [`verify_chain`]:\" and then repeated\nverify_chain's two bullets. That is precisely how such a claim stops\nbeing true: the copies can drift while the sentence asserting they have\nnot goes on reading correctly. The bead's \"future divergence risk\" was\nalready half-realised -- one copy said \"The last cert in `chain`\", the\nother \"The last cert in the validated chain\".\n\nNow it points at verify_chain for the shared behaviour and states only\nwhat differs, which turns out to be the thing neither copy mentioned: on\nthe AIA slow path the chain revocation-checked is the REASSEMBLED one,\nnot the slice the caller passed. Verified rather than asserted --\nverify_one calls run_revocation_checks(\u0026built, ..) at lib.rs:1114.\n\nSo removing the duplication added a fact instead of only deleting text.",
+  "created_at": "2026-12-01T20:37:10.104708892Z"
+}

@@ -1074,14 +1074,17 @@ where
     ///
     /// # Revocation coverage
     ///
-    /// Identical to [`verify_chain`]:
+    /// Identical to [`verify_chain`]'s, including the default
+    /// `check_revocation_against_anchor` behaviour and the reason for
+    /// it. Stated there and not restated here: this method's one
+    /// difference is that on the AIA slow path the chain checked is the
+    /// *reassembled* one, not the slice the caller passed.
     ///
-    /// - `chain[i]` where `chain[i + 1]` exists: checked via
-    ///   [`RevocationChecker::check_revocation`] with `chain[i + 1]` as
-    ///   the issuer.
-    /// - The last cert in the validated chain (issued directly by the
-    ///   trust anchor): checked via
-    ///   [`RevocationChecker::check_revocation_against_anchor`].
+    /// The duplicate copy that used to sit here claimed to be
+    /// "Identical to `verify_chain`" and then repeated its bullets,
+    /// which is how such a claim stops being true — the two can drift
+    /// while the sentence asserting they have not goes on reading
+    /// correctly.
     pub fn verify_one<C>(&self, chain: &[C]) -> crate::Result<ValidatedPath>
     where
         C: PathCertificate + DecodeCertificate + Clone,
@@ -1204,6 +1207,42 @@ where
     /// revocation lookups, etc.) should layer that on top of
     /// `verify_one` or inside their [`SignatureVerifier`] /
     /// [`RevocationChecker`] implementations.
+    ///
+    /// # What is promised, and what merely happens to be true
+    ///
+    /// Contractual: the returned vector's length and ordering, and that
+    /// one chain's failure does not affect another's result. Those hold
+    /// however this is implemented.
+    ///
+    /// Not contractual: that the work happens on the calling thread, in
+    /// index order. A caller whose [`SignatureVerifier`] or
+    /// [`RevocationChecker`] has observable side effects — a counter, a
+    /// log line, a cache being filled — sees that order today and must
+    /// not rely on it.
+    ///
+    /// # Parallelising this later would be a breaking change, and the
+    /// doc sentence above is not why
+    ///
+    /// The bounds on this `impl` are [`SignatureVerifier`],
+    /// [`RevocationChecker`] and [`AiaFetcher`], none of which requires
+    /// `Send` or `Sync`. Every callback takes `&self`, so running the
+    /// chains concurrently would need `V: Sync`, `R: Sync` and
+    /// `A: Sync` at minimum — a bound a caller's existing type may not
+    /// satisfy. That is the lock: a parallel `verify_batch` cannot be
+    /// added without either tightening these bounds or adding a second
+    /// method that carries the stricter ones.
+    ///
+    /// A caller who wants parallelism now does not have to wait for
+    /// either. `Verifier` is [`Copy`], so a copy per worker is free, and
+    /// [`Verifier::verify_one`] takes `&self`:
+    ///
+    /// ```text
+    /// chains.par_iter().map(|c| verifier.verify_one(c)).collect()
+    /// ```
+    ///
+    /// which preserves the ordering promised above, and puts the
+    /// `Send + Sync` requirement where it belongs — on the caller's own
+    /// types, which they know.
     pub fn verify_batch<C>(&self, chains: &[&[C]]) -> Vec<crate::Result<ValidatedPath>>
     where
         C: PathCertificate + DecodeCertificate + Clone,

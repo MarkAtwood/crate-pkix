@@ -1,0 +1,7 @@
+{
+  "id": "1796157429498110273-1",
+  "issue_id": "PKIX-sqek.13",
+  "author": "Mark Atwood",
+  "text": "Obsolete: the field the comment explained no longer exists. Closing.\n\nThe bead describes Error::ProfileViolation::reason and\nError::OcspDelegation::reason both carrying Cow\u003c'static, str\u003e with a\nverbatim-duplicated rationale about the serde deserialize path yielding\nan owned String.\n\nNeither field exists. Both variants now carry a typed kind:\n\n    ProfileViolation { kind: ProfileViolationKind }\n    OcspDelegation   { kind: OcspDelegationKind }\n\nwith pub enums at lib.rs:400 and :449. `Cow` appears nowhere in\npkix-chain/src at all -- grepped, zero hits.\n\nSo the duplication resolved itself by the design improving rather than\nby the comment being hoisted, which is the better outcome: a typed kind\nneeds no explanation of how its string survives deserialization, and a\ncaller can match on it instead of comparing message text. That change\nis also what made PKIX-sqek.15's mutation check possible, since the four\nOcspDelegationKind variants are individually assertable.",
+  "created_at": "2026-12-01T20:37:09.498110273Z"
+}
