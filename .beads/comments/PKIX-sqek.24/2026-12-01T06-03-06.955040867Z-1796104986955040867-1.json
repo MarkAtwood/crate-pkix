@@ -1,0 +1,7 @@
+{
+  "id": "1796104986955040867-1",
+  "issue_id": "PKIX-sqek.24",
+  "author": "Mark Atwood",
+  "text": "Addressed in 7baf939a. See that commit; closing.\n\nThe walk below the reachability pass was re-deriving the issuer graph it\nalready had -- names_match, cert_is_ca, signed_by per candidate per\nqueued certificate, each signed_by a signature verification. It now\nconsults the graph. Signature verifications per AIA round go from\nO(pool² + queued × pool + queued × anchors) to O(pool² + pool ×\nanchors), and the walk performs none.\n\nNOTE ON THIS BEAD'S TEXT: it describes a shape that no longer exists. It\ncites build_with_aia at lines 595-691 and a helper `issuer_resolvable`\nat 1648-1659, both since replaced by orphans_on_paths. The cost concern\nwas live, though, and cb7182e4 had just made it worse by adding the\nreachability pass without removing the duplicate derivation -- so this\ncloses against a real improvement rather than against a refactor that\nmoved the lines.\n\nWhat is NOT addressed, and is the remaining cost in that loop: each AIA\nround rebuilds the graph from scratch, so a five-round build pays\nO(pool²) five times over a pool that only grows. Caching across rounds\nwould need the graph to live in ChainBuildState rather than in the\nfunction. Worth a bead if a profile ever shows it mattering; not worth\nspeculative state today.",
+  "created_at": "2026-12-01T06:03:06.955040867Z"
+}

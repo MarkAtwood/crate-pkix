@@ -1,0 +1,7 @@
+{
+  "id": "1796105117782776519-1",
+  "issue_id": "PKIX-tit4.32",
+  "author": "Mark Atwood",
+  "text": "Documented on both from_pem_file_with_cap and from_der_file_with_cap,\nwith the behaviour measured rather than inferred.\n\nThe bead asks what cap=0 means. Measured against a 1094-byte PEM fixture\nand an empty file:\n\n  cap        1094-byte file                  empty file\n  0          Error::Io, FileTooLarge         Error::NoCertificates\n  1          Error::Io, FileTooLarge         Error::NoCertificates\n  u64::MAX   loads, 1 anchor                 Error::NoCertificates\n\nSo cap=0 is a literal zero-byte limit: it admits only a zero-length\nfile, which then fails for holding no certificates. It is \"reject\neverything\", NOT \"no limit\" -- and 0 means no limit in enough other APIs\nthat a caller could reasonably expect the opposite. u64::MAX is the way\nto disable the bound, which the rustdoc now says.\n\nAlso recorded: a wrinkle the implementation comment already knew but the\npublic docs did not. metadata().len() reports 0 for FIFOs and character\ndevices, so the fast-path size check cannot reject them and the\ntake-bounded read decides instead. Same outcome by a different route,\nwhich is worth stating for anyone passing a path that is not a regular\nfile.\n\nNo behaviour change. The semantics are coherent; they were just\nundocumented at the only boundary a caller reads.",
+  "created_at": "2026-12-01T06:05:17.782776519Z"
+}

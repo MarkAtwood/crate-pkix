@@ -139,9 +139,26 @@
 //!   match the variant in an fs-free build. (PKIX-raox)
 //!
 //! - **`serde`** (off by default) — adds `serde::Serialize` and
-//!   `serde::Deserialize` derives to [`Error`] and [`IoFailure`], and
-//!   propagates `pkix-path/serde` so the re-exported [`DerError`] gains
-//!   the matching wire form. Useful for caching load failures across
+//!   `serde::Deserialize` derives to [`Error`], [`IoFailure`] and
+//!   [`RejectedAnchor`], and propagates `pkix-path/serde` so the
+//!   re-exported [`DerError`] **and [`TrustAnchor`]** gain the matching
+//!   wire form. `TrustAnchor` is the one a caller is most likely to
+//!   want and this list used to omit it.
+//!
+//!   What it does NOT cover, measured rather than assumed:
+//!   [`LoadedAnchors`] and [`DeviantAnchor`] carry no derives, so the
+//!   type this crate actually returns cannot be serialized even though
+//!   `TrustAnchor` can. A caller caching a load therefore takes
+//!   `loaded.anchors` — a `Vec<TrustAnchor>`, which does serialize —
+//!   and keeps or discards `rejected` and `deviations` by hand.
+//!
+//!   That asymmetry is worth flagging rather than papering over:
+//!   AGENTS.md non-negotiable #6 is about cache-friendly *result*
+//!   types, and `LoadedAnchors` is the result type. Closing it looks
+//!   additive — `RejectedAnchor` already derives, and `AnchorDefect`
+//!   gains serde through `pkix-path` — but it commits a wire format for
+//!   two more public types, which is a decision rather than an
+//!   oversight to tidy. Useful for caching load failures across
 //!   processes or persisting them for later replay (AGENTS.md
 //!   non-negotiable #6, PKIX-2l0v.1). Round-trip notes: the [`DerError`]
 //!   inner `der::Error` is dropped on deserialize (its `Display` message
@@ -1100,6 +1117,26 @@ pub fn from_pem_file(path: impl AsRef<Path>) -> Result<LoadedAnchors> {
 /// caller's responsibility — see [`DEFAULT_FILE_SIZE_CAP`] for the
 /// rationale behind the default.
 ///
+///
+/// # `cap` is a byte count, not a sentinel
+///
+/// Measured, because 0 means "no limit" in enough other APIs to be a
+/// trap here:
+///
+/// | `cap` | a 1094-byte PEM file | an empty file |
+/// |---|---|---|
+/// | `0` | `Error::Io`, `FileTooLarge` | `Error::NoCertificates` |
+/// | `1` | `Error::Io`, `FileTooLarge` | `Error::NoCertificates` |
+/// | `u64::MAX` | loads | `Error::NoCertificates` |
+///
+/// So `cap = 0` admits only a zero-length file, which then fails for
+/// holding no certificates. It is "reject everything", not "no limit".
+/// [`u64::MAX`] is how a caller disables the bound.
+///
+/// One wrinkle worth knowing if `path` is not a regular file:
+/// `metadata().len()` reports 0 for FIFOs and character devices, so the
+/// fast-path size check cannot reject them and the `take`-bounded read
+/// decides. The outcome is the same, by a different route.
 /// # Errors
 ///
 /// Same as [`from_pem_file`], substituting `cap` for the default.
@@ -1134,6 +1171,26 @@ pub fn from_der_file(path: impl AsRef<Path>) -> Result<TrustAnchor> {
 /// Same shape as [`from_der_file`] but accepts an explicit byte cap.
 /// Pass [`u64::MAX`] to disable the cap entirely.
 ///
+///
+/// # `cap` is a byte count, not a sentinel
+///
+/// Measured, because 0 means "no limit" in enough other APIs to be a
+/// trap here:
+///
+/// | `cap` | a 1094-byte PEM file | an empty file |
+/// |---|---|---|
+/// | `0` | `Error::Io`, `FileTooLarge` | `Error::NoCertificates` |
+/// | `1` | `Error::Io`, `FileTooLarge` | `Error::NoCertificates` |
+/// | `u64::MAX` | loads | `Error::NoCertificates` |
+///
+/// So `cap = 0` admits only a zero-length file, which then fails for
+/// holding no certificates. It is "reject everything", not "no limit".
+/// [`u64::MAX`] is how a caller disables the bound.
+///
+/// One wrinkle worth knowing if `path` is not a regular file:
+/// `metadata().len()` reports 0 for FIFOs and character devices, so the
+/// fast-path size check cannot reject them and the `take`-bounded read
+/// decides. The outcome is the same, by a different route.
 /// # Errors
 ///
 /// Same as [`from_der_file`], substituting `cap` for the default.

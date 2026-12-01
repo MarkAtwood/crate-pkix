@@ -178,8 +178,27 @@ impl CtLogList {
     ///
     /// Verifies that `log.log_id == SHA-256(log.key_der)` per RFC 6962
     /// §3.2. A mismatched `log_id` indicates a corrupted log-list
-    /// source and is rejected. Inserting a log with a `log_id` already
-    /// present overwrites the previous entry.
+    /// source and is rejected.
+    ///
+    /// # An existing entry is replaced, and `Ok(())` does not say so
+    ///
+    /// Inserting a log whose `log_id` is already present overwrites the
+    /// previous entry, and the return type cannot report it. A caller
+    /// loading a list from an untrusted or merged source therefore
+    /// cannot tell from `insert` alone whether it has thirty logs or
+    /// thirty-one entries that collapsed into twenty-nine.
+    ///
+    /// Two ways to find out, both already available:
+    ///
+    /// - [`get`](Self::get) before inserting. `Some` means this call
+    ///   will replace something.
+    /// - [`len`](Self::len) across a batch. A count that did not rise by
+    ///   the number of inserts had collisions.
+    ///
+    /// Returning the displaced [`CtLog`] the way `HashMap::insert`
+    /// returns `Option<V>` would be the better shape and is not done
+    /// here: it changes this function's signature, which is breaking
+    /// for a caller matching on `Ok(())`. Recorded rather than taken.
     ///
     /// # Errors
     ///

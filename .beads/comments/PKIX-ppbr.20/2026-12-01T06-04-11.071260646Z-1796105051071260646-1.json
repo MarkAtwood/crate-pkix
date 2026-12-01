@@ -1,0 +1,7 @@
+{
+  "id": "1796105051071260646-1",
+  "issue_id": "PKIX-ppbr.20",
+  "author": "Mark Atwood",
+  "text": "Documented, not changed. Closing.\n\nThe prose already said an existing entry is overwritten. What was\nmissing is the consequence the bead's title names: `Result\u003c()\u003e` cannot\nreport that it happened, so a caller loading a merged or untrusted list\ncannot tell from `insert` alone whether thirty inserts produced thirty\nentries.\n\nBoth detection routes already exist and now the rustdoc names them:\n\n  get(log_id) before inserting -- Some means this call replaces something\n  len() across a batch -- a count that did not rise by the number of\n    inserts had collisions\n\nNOT CHANGED: returning the displaced CtLog, the way HashMap::insert\nreturns Option\u003cV\u003e, is the better shape. It changes insert's signature,\nwhich breaks a caller matching on Ok(()), and a breaking change to a\npublic API is not something to land unsupervised. Recorded in the\nrustdoc so the option is visible to whoever decides it rather than\nrediscovered.",
+  "created_at": "2026-12-01T06:04:11.071260646Z"
+}
