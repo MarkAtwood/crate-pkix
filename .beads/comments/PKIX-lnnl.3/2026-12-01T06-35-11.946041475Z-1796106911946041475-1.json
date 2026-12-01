@@ -1,0 +1,7 @@
+{
+  "id": "1796106911946041475-1",
+  "issue_id": "PKIX-lnnl.3",
+  "author": "Mark Atwood",
+  "text": "Comment corrected. The bead is right: there is no DN tracking.\n\nIt claimed \"A cycle (which should not occur in a well-formed bundle)\nwould re-visit a subject DN we've already seen\", which describes a\nvisited-set. There is none, and never was -- the loop carries `steps`\nagainst `max_steps = bundle.len() + 1` and nothing else.\n\nTHE BOUND IS THE CYCLE HANDLING, and is sufficient, which is why no set\nis needed. Each step moves to the certificate whose subject matches the\ncurrent issuer, so a walk that has taken more steps than the bundle has\nentries must have returned to a certificate it already stood on -- there\nis nowhere else for it to be. A cycle ends the walk by exhausting the\nbudget rather than by being recognised, and the answer is the one a\nvisited-set would give: false, no reachable self-signed terminator.\n\nSo the code was right and the comment described a different mechanism.\nNow it describes this one, and says what the difference would buy: a\nvisited-set could report \"cycle\" where this reports \"no anchor\ncandidate\", and that distinction has nowhere to go in a function\nreturning bool.",
+  "created_at": "2026-12-01T06:35:11.946041475Z"
+}

@@ -212,9 +212,27 @@ pub fn reaches_self_signed(bundle: &[Certificate], signer: &Certificate) -> bool
     // first-match-in-bundle-order is still what the walk observes.
     let skis: Vec<Option<OctetString>> = bundle.iter().map(cert_subject_key_id).collect();
 
-    // Bounded walk: at most one step per bundle entry, plus one to detect
-    // the self-signed terminator. A cycle (which should not occur in a
-    // well-formed bundle) would re-visit a subject DN we've already seen.
+    // Bounded walk: at most one step per bundle entry, plus one to reach
+    // the self-signed terminator.
+    //
+    // The bound IS the cycle handling. This comment used to say a cycle
+    // "would re-visit a subject DN we've already seen", which describes
+    // a visited-set that does not exist and never did -- there is no DN
+    // tracking below, only `steps` against `max_steps`.
+    //
+    // Exhaustion is sufficient, which is why no set is needed. Each step
+    // moves to the certificate whose subject matches the current
+    // issuer, so a walk that has taken more steps than the bundle has
+    // entries must have returned to a certificate it already stood on;
+    // there is nowhere else for it to be. A cycle therefore ends the
+    // walk by running out of budget rather than by being recognised, and
+    // the answer is the same one a visited-set would give: `false`, no
+    // reachable self-signed terminator.
+    //
+    // The difference that would matter is diagnostic -- a visited-set
+    // could say "cycle" where this says "no anchor candidate" -- and
+    // this function returns bool, so it has nowhere to put the
+    // distinction even if it made it.
     let mut current = signer;
     let mut steps = 0usize;
     let max_steps = bundle.len().saturating_add(1);

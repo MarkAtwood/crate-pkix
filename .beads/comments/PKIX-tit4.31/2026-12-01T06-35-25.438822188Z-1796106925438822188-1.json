@@ -1,0 +1,7 @@
+{
+  "id": "1796106925438822188-1",
+  "issue_id": "PKIX-tit4.31",
+  "author": "Mark Atwood",
+  "text": "Already fixed. Closing.\n\nThe bead says the cap-exceeded path reuses Error::Io(InvalidData) with a\nmessage prefix instead of a typed variant. It uses\nio::ErrorKind::FileTooLarge now -- six occurrences in\npkix-truststore/src/lib.rs, and read_file_capped carries the reasoning:\n\n    `io::ErrorKind::FileTooLarge` (stabilised 1.83) is the kind this\n    means, and the workspace MSRV is 1.88, so use it. It used to be\n    `InvalidData` with an explicit \"exceeds N-byte cap\" message, because\n    the MSRV was 1.73 when this was written -- and `InvalidData` was\n    always a slight lie: the data is not invalid, there is too much of\n    it. A caller can now branch on the kind instead of matching on the\n    message, which is what the message was standing in for.\n\nThat is this bead's complaint and its answer, including the part the\nbead was really after: a caller branches on a kind rather than parsing a\nstring.\n\nLanded in 482665a5. The only InvalidData left in the crate is a serde\nlabel table that deserializes an io::ErrorKind from its Debug name, and\nit has to list the kind to round-trip it -- not the cap path.\n\nVerified by grep rather than at the line the bead cites, since the file\nhas moved since it was written. Confirmed empirically earlier in this\nsession too: a 1094-byte file against cap=0 answers \"trust-anchor file\nis 1094 bytes; exceeds 0-byte cap\" with kind FileTooLarge.",
+  "created_at": "2026-12-01T06:35:25.438822188Z"
+}
