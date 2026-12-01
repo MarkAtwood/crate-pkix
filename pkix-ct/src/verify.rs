@@ -1450,6 +1450,26 @@ fn sct_extensions_len(sct: &SignedCertificateTimestamp) -> Result<u16> {
     u16::try_from(sct.extensions.len()).map_err(|_| Error::SctExtensionsTooLong)
 }
 
+/// Append an RFC 6962 `opaque<1..2^24-1>`: a three-byte big-endian
+/// length, then the bytes.
+///
+/// Extracted because the four builders below each need it and the
+/// arithmetic is where a layout bug would hide: a wrong shift or mask
+/// produces a plausible buffer that only a byte-exact test catches.
+/// Having it once means the four cannot disagree, which they could
+/// while each spelled it out.
+///
+/// The length bound is NOT checked here. Each caller checks it against
+/// its own limit first, because the error it returns names what was too
+/// long — a certificate or a reconstructed TBS — and this function
+/// cannot know which.
+fn push_u24_opaque(out: &mut Vec<u8>, bytes: &[u8]) {
+    let len = bytes.len();
+    out.push(((len >> 16) & 0xFF) as u8);
+    out.extend_from_slice(&(len as u16).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
 /// MerkleTreeLeaf builder for the x509_entry case. Shares the wire
 /// layout from byte index 2 onward with [`build_signed_input_x509_entry`];
 /// the difference is the byte at index 1
@@ -1472,9 +1492,7 @@ fn build_merkle_tree_leaf_x509_entry(
     out.push(MERKLE_LEAF_TYPE_TIMESTAMPED_ENTRY);
     out.extend_from_slice(&sct.timestamp_ms.to_be_bytes());
     out.extend_from_slice(&ENTRY_TYPE_X509.to_be_bytes());
-    out.push(((cert_len >> 16) & 0xFF) as u8);
-    out.extend_from_slice(&(cert_len as u16).to_be_bytes());
-    out.extend_from_slice(cert_der);
+    push_u24_opaque(&mut out, cert_der);
     out.extend_from_slice(&ext_len.to_be_bytes());
     out.extend_from_slice(&sct.extensions);
     Ok(out)
@@ -1507,9 +1525,7 @@ fn build_merkle_tree_leaf_precert_entry(
     out.extend_from_slice(&sct.timestamp_ms.to_be_bytes());
     out.extend_from_slice(&ENTRY_TYPE_PRECERT.to_be_bytes());
     out.extend_from_slice(issuer_key_hash);
-    out.push(((tbs_len >> 16) & 0xFF) as u8);
-    out.extend_from_slice(&(tbs_len as u16).to_be_bytes());
-    out.extend_from_slice(tbs_no_sct);
+    push_u24_opaque(&mut out, tbs_no_sct);
     out.extend_from_slice(&ext_len.to_be_bytes());
     out.extend_from_slice(&sct.extensions);
     Ok(out)
@@ -1580,10 +1596,7 @@ fn build_signed_input_x509_entry(
     out.push(SIG_TYPE_CERTIFICATE_TIMESTAMP);
     out.extend_from_slice(&sct.timestamp_ms.to_be_bytes());
     out.extend_from_slice(&ENTRY_TYPE_X509.to_be_bytes());
-    // u24 length prefix: top byte, then u16.
-    out.push(((cert_len >> 16) & 0xFF) as u8);
-    out.extend_from_slice(&(cert_len as u16).to_be_bytes());
-    out.extend_from_slice(cert_der);
+    push_u24_opaque(&mut out, cert_der);
     out.extend_from_slice(&ext_len.to_be_bytes());
     out.extend_from_slice(&sct.extensions);
     Ok(out)
@@ -1628,9 +1641,7 @@ fn build_signed_input_precert_entry(
     out.extend_from_slice(&sct.timestamp_ms.to_be_bytes());
     out.extend_from_slice(&ENTRY_TYPE_PRECERT.to_be_bytes());
     out.extend_from_slice(issuer_key_hash);
-    out.push(((tbs_len >> 16) & 0xFF) as u8);
-    out.extend_from_slice(&(tbs_len as u16).to_be_bytes());
-    out.extend_from_slice(tbs_no_sct);
+    push_u24_opaque(&mut out, tbs_no_sct);
     out.extend_from_slice(&ext_len.to_be_bytes());
     out.extend_from_slice(&sct.extensions);
     Ok(out)
