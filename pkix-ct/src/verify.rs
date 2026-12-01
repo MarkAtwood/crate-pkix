@@ -942,8 +942,8 @@ impl<V: SignatureVerifier> SctVerifier<V> {
 /// u64      tree_size
 /// 32B      sha256_root_hash
 /// ```
-fn build_signed_input_tree_head(sth: &SignedTreeHead) -> alloc::vec::Vec<u8> {
-    let mut out = alloc::vec::Vec::with_capacity(1 + 1 + 8 + 8 + 32);
+fn build_signed_input_tree_head(sth: &SignedTreeHead) -> Vec<u8> {
+    let mut out = Vec::with_capacity(1 + 1 + 8 + 8 + 32);
     out.push(SCT_VERSION_V1);
     out.push(SIG_TYPE_TREE_HASH);
     out.extend_from_slice(&sth.timestamp_ms.to_be_bytes());
@@ -983,7 +983,7 @@ pub struct SignedTreeHead {
     pub sig_alg: u8,
     /// Raw signature bytes (DER-encoded ECDSA-Sig-Value for ECDSA, or
     /// raw RSA signature octet string for RSA).
-    pub signature: alloc::vec::Vec<u8>,
+    pub signature: Vec<u8>,
 }
 
 impl SignedTreeHead {
@@ -995,7 +995,7 @@ impl SignedTreeHead {
         root_hash: [u8; 32],
         hash_alg: u8,
         sig_alg: u8,
-        signature: alloc::vec::Vec<u8>,
+        signature: Vec<u8>,
     ) -> Self {
         Self {
             tree_size,
@@ -1027,13 +1027,13 @@ pub struct MerkleAuditPath {
     pub tree_size: u64,
     /// Sibling hashes from leaf-to-root, ordered RFC 6962 §2.1.1-style
     /// (innermost sibling first, root's-direct-child sibling last).
-    pub audit_path: alloc::vec::Vec<[u8; 32]>,
+    pub audit_path: Vec<[u8; 32]>,
 }
 
 impl MerkleAuditPath {
     /// Construct a `MerkleAuditPath` from its constituent fields.
     #[must_use]
-    pub fn new(leaf_index: u64, tree_size: u64, audit_path: alloc::vec::Vec<[u8; 32]>) -> Self {
+    pub fn new(leaf_index: u64, tree_size: u64, audit_path: Vec<[u8; 32]>) -> Self {
         Self {
             leaf_index,
             tree_size,
@@ -1114,6 +1114,13 @@ pub fn verify_inclusion_proof(
         return Err(Error::MerkleProofMalformed);
     }
 
+    // `fn_` and `sn` are RFC 6962 §2.1.1's own variable names for this
+    // algorithm -- `fn` the leaf index, `sn` the tree size minus one --
+    // kept so the loop below can be read against the specification line
+    // by line. `fn` is a Rust keyword, and the trailing underscore is
+    // the least mangling that compiles; it is fidelity rather than the
+    // hack it looks like. Renaming both to something idiomatic would
+    // cost a reader the correspondence that makes this verifiable.
     let mut fn_ = proof.leaf_index;
     let mut sn = proof.tree_size - 1;
     let mut r: [u8; 32] = *leaf_hash;
@@ -1149,6 +1156,27 @@ pub fn verify_inclusion_proof(
         // the proof never bubbled all the way to the root.
         return Err(Error::MerkleProofMalformed);
     }
+    // Plain `!=`, not a constant-time compare, and that is correct for
+    // what this function is for.
+    //
+    // `expected_root` is the `sha256_root_hash` of a Signed Tree Head --
+    // a log-signed artefact anyone may fetch. A timing side channel on
+    // this comparison leaks how many leading bytes of `r` match it, and
+    // both sides are already known to whoever is asking: they supplied
+    // the proof that produced `r`, and the STH is published. There is no
+    // secret for the leak to reach, which is the whole reason a MAC or
+    // tag comparison needs constant time and this does not.
+    //
+    // Nothing in this crate pulls `subtle`, so making it constant-time
+    // means a new dependency in a no_std crate to protect a public
+    // value. A reviewer noted the asymmetry with `verify_sth` (PKIX-
+    // q74z.11) -- there is none: that path uses `!=` too.
+    //
+    // The caller this WOULD matter to: one using this function for a
+    // Merkle tree whose root is secret rather than published. That is
+    // outside RFC 6962 and outside what the signature documents, and
+    // such a caller needs a constant-time comparison of their own
+    // around it.
     if r != *expected_root {
         return Err(Error::MerkleProofInvalid);
     }

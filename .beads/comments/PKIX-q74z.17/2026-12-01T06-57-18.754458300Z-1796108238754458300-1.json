@@ -1,0 +1,7 @@
+{
+  "id": "1796108238754458300-1",
+  "issue_id": "PKIX-q74z.17",
+  "author": "Mark Atwood",
+  "text": "Fixed. Six fully-qualified uses dropped; `alloc::vec::Vec` now appears\nonly on the two `use` statements that import it, one for the crate body\nand one for the test module.\n\nSites: build_signed_input_tree_head's return type, its\nVec::with_capacity, SignedTreeHead::signature, that type's constructor\nparameter, MerkleAuditPath::audit_path, and its constructor parameter.\n\nNo behaviour change; clippy and the suite are clean.",
+  "created_at": "2026-12-01T06:57:18.7544583Z"
+}

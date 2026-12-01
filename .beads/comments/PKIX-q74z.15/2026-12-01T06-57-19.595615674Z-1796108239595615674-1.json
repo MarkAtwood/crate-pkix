@@ -1,0 +1,7 @@
+{
+  "id": "1796108239595615674-1",
+  "issue_id": "PKIX-q74z.15",
+  "author": "Mark Atwood",
+  "text": "Documented rather than renamed, because the name is fidelity and not a\nhack. Closing.\n\n`fn_` and `sn` are RFC 6962 §2.1.1's own variable names for the\ninclusion-proof algorithm -- `fn` the leaf index, `sn` the tree size\nminus one. `fn` is a Rust keyword and the trailing underscore is the\nleast mangling that compiles.\n\nKeeping them is what lets the loop be read against the specification\nline by line, which for a Merkle proof verifier is the property worth\nprotecting: the algorithm is five lines of bit manipulation whose\ncorrectness is not self-evident from the code, and the only practical\ncheck is comparing it to the RFC's text. Renaming both to something\nidiomatic -- leaf_idx, tree_size_minus_one -- would cost a reader that\ncorrespondence to buy a small amount of comfort.\n\nSo the comment now says where the names come from, which removes the\n\"this reads as a hack\" reaction the bead describes without removing what\nthe names are for.",
+  "created_at": "2026-12-01T06:57:19.595615674Z"
+}
