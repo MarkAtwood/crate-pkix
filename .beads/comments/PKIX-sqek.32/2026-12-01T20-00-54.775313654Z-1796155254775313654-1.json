@@ -1,0 +1,7 @@
+{
+  "id": "1796155254775313654-1",
+  "issue_id": "PKIX-sqek.32",
+  "author": "Mark Atwood",
+  "text": "Fixed. The link and the prose disagreed, and the prose was wrong.\n\nThe rustdoc said:\n\n    Returns `Err(Error)` for any validation failure. See [`Error`] in\n    `pkix_path` and `pkix_revocation` for the full list of failure\n    conditions.\n\n`[`Error`]` resolves to pkix_chain::Error -- the local one, correctly --\nwhile the sentence told the reader it was pkix_path's. So a caller\nfollowing the link landed on the right type while being told it was a\ndifferent crate's, and a caller believing the sentence went looking for\na type this function does not return.\n\nIt returns crate::Result\u003cValidatedPath\u003e, so pkix_chain::Error, an enum\nwhose variants carry the underlying errors. Rewritten to say that, name\nthe two variants this entry point can actually produce, and link each\ninner type:\n\n  Error::Path         wrapping pkix_path::Error\n  Error::Revocation   wrapping pkix_revocation::Error\n\nAnd to say which variants are NOT reachable here -- Error::Identity and\nthe attribute-certificate one -- because the enum has four and a caller\nwriting a match needs to know that two of them are the use-case\nwrappers' business. The Identity variant's own doc already said so from\nits side; this is the same fact from the function's side, where a caller\nhandling this function's result is actually standing.",
+  "created_at": "2026-12-01T20:00:54.775313654Z"
+}

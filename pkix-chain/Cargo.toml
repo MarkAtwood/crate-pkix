@@ -112,7 +112,19 @@ x509-cert         = { workspace = true }
 # Ad-hoc probe only (examples/real_world_probe.rs): loads the platform CA
 # bundle so a real TLS chain can be validated end to end. Not a dependency
 # of the library.
-pkix-truststore = { workspace = true }
+#
+# `fs` is required, not optional, and leaving it off broke the example in a
+# way the gates could not see. The probe calls
+# pkix_truststore::from_pem_file, which sits behind that feature. A
+# workspace-wide `cargo test --workspace --all-features` builds it anyway,
+# because some other member turns `fs` on and feature unification does the
+# rest -- but `cargo test -p pkix-chain --all-features`, which is what
+# someone working on this crate alone runs, got
+# "cannot find function `from_pem_file` in crate `pkix_truststore`".
+# Requesting the feature here makes the per-package build stand on its own.
+# This is a dev-dependency, so it adds no filesystem dependency to the
+# published library.
+pkix-truststore = { workspace = true, features = ["fs"] }
 # Used by tests/serde_round_trip.rs (gated by required-features).
 serde      = { workspace = true }
 serde_json = { workspace = true }

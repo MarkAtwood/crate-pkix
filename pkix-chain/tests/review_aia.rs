@@ -860,3 +860,42 @@ fn review_aia_total_fetch_budget_depletes_across_rounds() {
         f.fetched()
     );
 }
+
+/// The depth-cap *mechanism* is covered by
+/// `review_aia_depth_cap_one_hop_short_fails`, which sets
+/// `cfg.max_depth = 4` explicitly. That leaves the **default** unpinned:
+/// raising `AIA_MAX_DEPTH` from 5 to 50 breaks no test, even though the
+/// default is what every caller who never touches `AiaConfig` gets.
+///
+/// This pins it, so changing the default is a deliberate act that
+/// updates a test rather than a one-character edit nothing notices. See
+/// PKIX-sqek.16.
+#[test]
+fn review_aia_default_depth_is_bounded_and_small() {
+    // The constant and the config default must not drift apart: a
+    // caller who never builds an AiaConfig gets the latter.
+    assert_eq!(
+        AiaConfig::new().max_depth,
+        pkix_chain::AIA_MAX_DEPTH,
+        "AiaConfig::new() must take its depth from AIA_MAX_DEPTH"
+    );
+    assert_eq!(
+        AiaConfig::default().max_depth,
+        pkix_chain::AIA_MAX_DEPTH,
+        "Default must agree with new()"
+    );
+
+    // And the value itself. Each round issues a batch_fetch over the
+    // caIssuers URIs of every cert whose issuer is still missing, so
+    // the bound is on attacker-driven network work: a chain of
+    // AIA-pointing-at-AIA costs at most this many rounds before
+    // Error::AiaDepthExceeded. Five covers every real hierarchy --
+    // the deepest public PKI is far shallower -- while keeping a
+    // hostile one cheap to refuse.
+    assert_eq!(
+        pkix_chain::AIA_MAX_DEPTH,
+        5,
+        "raising this raises the work a hostile AIA chain can force; \
+         if the change is intended, say why here"
+    );
+}

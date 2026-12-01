@@ -1,0 +1,7 @@
+{
+  "id": "1796155243614522153-1",
+  "issue_id": "PKIX-sqek.39",
+  "author": "Mark Atwood",
+  "text": "Already fixed. The code is a let-chain, not nested ifs. Closing.\n\n    if let Some(leaf) = \u0026self.leaf_id\n        \u0026\u0026 leaf.matches(cert)\n    {\n        return Ok(());\n    }\n\nBoth NoCheckShim impls read that way -- check_revocation at\npkix-chain/src/lib.rs:2212 and the other at 2227. That is the shape the\nbead asks for, and it arrived with the let-chain stabilisation rather\nthan as a deliberate response to this finding.",
+  "created_at": "2026-12-01T20:00:43.614522153Z"
+}

@@ -744,8 +744,18 @@ pub type Result<T> = core::result::Result<T, Error>;
 ///
 /// # Errors
 ///
-/// Returns `Err(Error)` for any validation failure. See [`Error`] in `pkix_path`
-/// and `pkix_revocation` for the full list of failure conditions.
+/// Returns this crate's [`Error`], which is the type a caller matches
+/// on. For this entry point only two of its variants are reachable,
+/// and each carries the underlying error:
+///
+/// - [`Error::Path`] wrapping [`pkix_path::Error`] — RFC 5280 path
+///   validation failed.
+/// - [`Error::Revocation`] wrapping [`pkix_revocation::Error`] — the
+///   supplied [`RevocationChecker`] rejected a certificate.
+///
+/// [`Error::Identity`] and the attribute-certificate variant are not
+/// produced here: identity binding belongs to the use-case wrappers,
+/// and this function performs none.
 pub fn verify_chain_default<R, C>(
     chain: &[C],
     anchors: &[TrustAnchor],
@@ -949,6 +959,33 @@ where
     A: AiaFetcher,
 {
     /// Construct a verifier from its components.
+    ///
+    /// # An empty `anchors` slice is accepted
+    ///
+    /// Nothing here rejects it, and every subsequent verification then
+    /// fails with [`Error::Path`] wrapping
+    /// [`pkix_path::Error::NoTrustedPath`] — the same error a chain
+    /// gets when it has anchors and none of them match, because
+    /// `pkix_path`'s input guard returns `NoTrustedPath` for an empty
+    /// anchor list too. So "I was given no anchors" and "no anchor
+    /// matched this chain" are indistinguishable from the result.
+    ///
+    /// A caller whose anchors come from a trust store, a config file or
+    /// the network should check before constructing, since an empty
+    /// store usually means the load failed rather than that nothing is
+    /// trusted:
+    ///
+    /// ```text
+    /// if anchors.is_empty() {
+    ///     // a loading problem, not a validation verdict
+    /// }
+    /// ```
+    ///
+    /// It is not rejected here because an empty anchor set is a
+    /// coherent state to hold — a program may build the verifier before
+    /// it has finished loading — and because making this fallible would
+    /// move the check from the one place that knows where the anchors
+    /// came from to a place that does not.
     pub fn new(
         anchors: &'a [TrustAnchor],
         sig_verifier: &'a V,
