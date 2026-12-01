@@ -868,3 +868,25 @@ The JSON Data Interchange Format. §7 is the part used: a string's
 escaping rules, including that characters below U+0020 take the
 \\uXXXX form with exactly four hex digits.
 """
+
+# Cited twice in pkix-identity, both times to justify accepting an
+# underscore in a DNS label. RFC 1035 §2.3.1's LDH rule excludes `_`;
+# this registry is why certificates carrying it exist and therefore why
+# refusing them would be the wrong strictness. Context and not
+# normative: nothing here implements underscore-scoped lookup, parses a
+# `_prefix` for meaning, or consults the registry this document creates.
+# The citation supports a validation decision rather than encoding a
+# rule.
+#
+# It would become normative if this workspace ever treated an
+# underscore-prefixed label as structure rather than as an ordinary
+# character -- refusing `_dmarc` in a SAN, say, or deriving a service
+# name from one.
+[rfc8552]
+disposition = "context"
+why = """
+Scoped Interpretation of DNS Resource Records through "Underscored"
+Naming of Attribute Leaves. Establishes the `_underscore` label
+convention and its IANA registry, which is the evidence that DNS names
+carrying `_` are real and issued for.
+"""

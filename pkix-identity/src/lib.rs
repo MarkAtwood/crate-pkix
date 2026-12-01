@@ -63,7 +63,11 @@
 //! - RFC 6125 §6.4 — Server identity matching
 //! - RFC 5280 §4.2.1.6 — Subject Alternative Name extension
 //! - RFC 8398 — Internationalized Email Addresses in X.509 Certificates
-//! - IDNA 2008 (RFC 5890–5894) — A-label / U-label conversion
+//! - UTS #46 (which implements IDNA 2008, RFC 5890–5894, with its own
+//!   compatibility processing) — A-label / U-label conversion, via
+//!   `idna::domain_to_ascii`. Non-transitional. Not the `beStrict`
+//!   variant: see `normalize_dns_name` for why, and for how each of its
+//!   permissive settings is tightened afterwards
 //!
 //! # Versioning
 //!
@@ -217,7 +221,11 @@ impl<'a> ServerName<'a> {
     ///   than 63 octets are rejected with [`IdentityError::MalformedInput`].
     /// - Pure-ASCII inputs are validated against the LDH (letter / digit /
     ///   hyphen) rule of RFC 1035 §2.3.1 (hyphens may not start or end a
-    ///   label) and lower-cased.
+    ///   label), **plus underscore**, and lower-cased. `_` is non-LDH
+    ///   and accepted anyway: certificates are issued for names that
+    ///   carry it, including the underscore-prefixed labels RFC 8552
+    ///   registers. The same rule applies to SAN entries, so targets and
+    ///   certificates are held to one standard.
     /// - Inputs containing non-ASCII code points are run through IDNA
     ///   2008 (RFC 5890) to produce the A-label form before storage.
     /// - A single trailing dot (absolute form) is accepted and stripped;
@@ -238,7 +246,8 @@ impl<'a> ServerName<'a> {
     /// # Errors
     ///
     /// Returns [`IdentityError::MalformedInput`] for empty, overlong, or
-    /// non-LDH inputs, and for inputs that fail IDNA 2008 conversion.
+    /// non-LDH inputs (underscore excepted), and for inputs that fail
+    /// UTS #46 conversion.
     pub fn dns_name(name: &'a str) -> Result<Self, IdentityError> {
         let normalized = normalize_dns_name(name)?;
         Ok(Self {
@@ -1210,7 +1219,8 @@ fn matches_smtp_utf8_mailbox(san_value: &str, target: &MailboxName<'_>) -> bool 
 /// Normalize a DNS hostname target per RFC 6125 §6.4.
 ///
 /// Pure-ASCII inputs are LDH-validated and lower-cased; non-ASCII
-/// inputs are A-label-encoded via IDNA 2008.
+/// inputs are A-label-encoded via UTS #46, then held to the same
+/// ASCII rules.
 fn normalize_dns_name(name: &str) -> Result<Cow<'_, str>, IdentityError> {
     if name.is_empty() {
         return Err(IdentityError::MalformedInput);
@@ -1233,7 +1243,34 @@ fn normalize_dns_name(name: &str) -> Result<Cow<'_, str>, IdentityError> {
             Ok(Cow::Borrowed(trimmed))
         }
     } else {
-        // IDNA 2008 to_ascii: U-label → A-label.
+        // U-label to A-label, by UTS #46 -- NOT IDNA2008-strict, which
+        // this comment used to claim. `idna::domain_to_ascii` is
+        //
+        //     Uts46::new().to_ascii(domain, AsciiDenyList::EMPTY,
+        //                           Hyphens::Allow, DnsLength::Ignore)
+        //
+        // non-transitional, since idna 1.x dropped transitional
+        // processing. Every one of those permissive settings is
+        // deliberate and every one is tightened by the
+        // `validate_ascii_dns` call below, which is why it runs on the
+        // OUTPUT rather than the input:
+        //
+        //   DnsLength::Ignore      -> validate_ascii_dns enforces the
+        //                             253-octet name and 63-octet label
+        //                             limits itself
+        //   AsciiDenyList::EMPTY   -> validate_ascii_label admits only
+        //                             alphanumeric, '-' and '_', so the
+        //                             WHATWG forbidden-domain code
+        //                             points cannot survive
+        //   Hyphens::Allow         -> validate_ascii_label rejects a
+        //                             leading or trailing hyphen
+        //
+        // `domain_to_ascii_strict` is deliberately not used. idna's own
+        // documentation warns that it "rejects various real-world names
+        // including YouTube CDN nodes, some GitHub user pages,
+        // pseudo-hosts used by various TXT record-based protocols" --
+        // and a name-matching library that cannot express a name a CA
+        // has already issued for is useless at the only job it has.
         let ascii = idna::domain_to_ascii(trimmed).map_err(|_| IdentityError::MalformedInput)?;
         validate_ascii_dns(&ascii)?;
         Ok(Cow::Owned(ascii))
@@ -1271,6 +1308,16 @@ fn validate_ascii_label(label: &[u8]) -> Result<(), IdentityError> {
             // RFC 6125 §6.4.2 does not require strict LDH rejection of
             // SAN entries on the matching path, but we apply the same
             // rule here for target normalization symmetry.
+            //
+            // So "LDH" as this crate's own documentation uses the word
+            // means letter-digit-hyphen PLUS underscore, everywhere.
+            // Saying LDH and accepting `_` reads as a contradiction
+            // until someone finds this comment, which is the whole of
+            // the problem: the rule is one rule, applied to targets and
+            // to SAN entries alike, and it is deliberately looser than
+            // RFC 1035 because `_` appears in names certificates are
+            // issued for -- `_dmarc`, service labels, and the
+            // underscore-prefixed names RFC 8552 registers.
             return Err(IdentityError::MalformedInput);
         }
     }

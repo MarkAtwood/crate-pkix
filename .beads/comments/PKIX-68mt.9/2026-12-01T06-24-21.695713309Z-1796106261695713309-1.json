@@ -1,0 +1,7 @@
+{
+  "id": "1796106261695713309-1",
+  "issue_id": "PKIX-68mt.9",
+  "author": "Mark Atwood",
+  "text": "Documented. Closing.\n\nThe bead is right that it reads as a contradiction: the module doc and\nServerName::parse both said inputs are validated against \"the LDH\n(letter / digit / hyphen) rule of RFC 1035 §2.3.1\", and\nvalidate_ascii_label then accepts '_' as well. The only explanation was\nan inline comment forty lines away.\n\nBoth public sites now say LDH PLUS UNDERSCORE, and say why: certificates\nare issued for names carrying '_', including the underscore-prefixed\nlabels RFC 8552 registers, and _dmarc and service labels in practice.\nRefusing them would mean this crate cannot express a name a CA has\nalready issued for.\n\nAlso recorded at the code: the looseness is ONE rule applied to targets\nand to SAN entries alike, which is the symmetry the original comment was\nreaching for. RFC 6125 §6.4.2 does not require strict LDH rejection on\nthe matching path, so applying the same relaxed rule to both sides is a\nchoice rather than an oversight -- and it is the choice that keeps\ntarget normalization and SAN matching from disagreeing about what a\nname is.",
+  "created_at": "2026-12-01T06:24:21.695713309Z"
+}
