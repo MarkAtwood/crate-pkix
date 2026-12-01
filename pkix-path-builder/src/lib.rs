@@ -195,6 +195,24 @@ impl<C> IntoIterator for CertPool<C> {
 }
 
 /// Errors returned by path building.
+///
+/// # `#[non_exhaustive]` stops at the Rust API
+///
+/// Adding a variant here is not a breaking change for a Rust caller:
+/// `#[non_exhaustive]` forces a wildcard arm, so their `match` still
+/// compiles. It IS a breaking change across a serde boundary, and the
+/// attribute does nothing to help there.
+///
+/// With the `serde` feature on, a producer at version N+1 can emit a
+/// variant a consumer at version N has never heard of, and that
+/// consumer's `Deserialize` fails — the derived impl rejects an unknown
+/// variant rather than skipping it. So two processes exchanging these
+/// errors, or a cache holding them across an upgrade, are coupled by
+/// the variant set in a way the Rust API is not.
+///
+/// What that means in practice: treat the serde wire form as a
+/// versioned contract and upgrade consumers before producers. Nothing
+/// in the type can enforce that, which is why it is written down.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
@@ -243,9 +261,20 @@ pub enum Error {
     /// dispatch; cross-cert chains where one issuer is expired at the
     /// validation time; etc.).
     ///
-    /// `tried` is the count of candidate chains rejected; it is always
-    /// `>= 1` for this variant (zero-yield exhaustion is reported as
-    /// [`Error::NoPathFound`] instead, matching [`build_path`]'s contract).
+    /// `tried` is the count of candidate chains REJECTED BY
+    /// `validate_path`; it is always `>= 1` for this variant (zero-yield
+    /// exhaustion is reported as [`Error::NoPathFound`] instead,
+    /// matching [`build_path`]'s contract).
+    ///
+    /// It is not a count of iterator yields and not a count of DFS
+    /// frames, and the three differ. The iterator may yield a chain
+    /// that validates, which ends the search and raises no error at all.
+    /// The search may enter and abandon many frames per yielded
+    /// candidate, since a frame that runs out of ranked candidates
+    /// unwinds without producing one. So `tried` is a measure of how
+    /// many complete chains were built and found wanting — useful for
+    /// telling "nothing was reachable" from "several were reachable and
+    /// all were bad" — and not a measure of search effort.
     ///
     /// `last_error` is the last candidate's validation failure, so a
     /// caller can match on it.

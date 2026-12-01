@@ -1,0 +1,7 @@
+{
+  "id": "1796107203892278967-1",
+  "issue_id": "PKIX-wnnn.21",
+  "author": "Mark Atwood",
+  "text": "Moot: the field is no longer a string. Closing.\n\nThis asks that the stability of Error::NoValidPath.last_error's STRING\nFORMAT be documented. There is no string. The field carries\npkix_path::Error, and the variant's own rustdoc records the change and\nwhy:\n\n    It used to be a `String` -- the `Display` rendering -- because\n    [`Error`] derives `Hash` and [`pkix_path::Error`] did not implement\n    it. The advice that went with it was to iterate\n    [`build_path_candidates`] and call [`pkix_path::validate_path`] per\n    candidate yourself, which is a lot to ask for a failure reason.\n    `pkix_path::Error` implements `Hash` now, so the field carries the\n    error.\n\nSo the concern is answered by removal rather than by documentation: a\ncaller matches on the error instead of parsing a rendering, which is\nwhat the bead wanted stability guarantees FOR.\n\nPKIX-wnnn.24 closes with it for the same reason -- its complaint was\nthat the rustdoc linked [pkix_path::Error::Display], which pointed at\nthe type rather than the impl. That link is gone; grepped for it.",
+  "created_at": "2026-12-01T06:40:03.892278967Z"
+}

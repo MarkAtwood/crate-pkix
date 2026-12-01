@@ -1,0 +1,7 @@
+{
+  "id": "1796107187962639294-1",
+  "issue_id": "PKIX-wnnn.20",
+  "author": "Mark Atwood",
+  "text": "Documented on Error. Closing.\n\nThe bead's point is exact and worth having in the type's own rustdoc:\n#[non_exhaustive] buys source compatibility and nothing across a serde\nboundary. A Rust caller is forced to write a wildcard arm, so a new\nvariant does not break their match. A serde consumer has no such\nprotection -- the derived Deserialize rejects an unknown variant rather\nthan skipping it -- so a producer at version N+1 emitting a new variant\nbreaks a consumer at version N.\n\nWhich makes the serde wire form a versioned contract where the Rust API\nis not, and means consumers upgrade before producers. Nothing in the\ntype can enforce that ordering, which is exactly why it needed writing\ndown rather than leaving for someone to discover from a deserialization\nfailure in a cache.\n\nRelevant beyond this crate: the same asymmetry applies to every\nserde-derived #[non_exhaustive] error in the workspace, and AGENTS.md\nnon-negotiable #6 asks these types to be cache-friendly precisely so\nthey cross process boundaries. Worth a wider note if anyone trips on it\ntwice; documented here where the bead found it.",
+  "created_at": "2026-12-01T06:39:47.962639294Z"
+}

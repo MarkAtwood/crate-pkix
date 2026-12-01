@@ -1,0 +1,7 @@
+{
+  "id": "1796107204671115227-1",
+  "issue_id": "PKIX-wnnn.24",
+  "author": "Mark Atwood",
+  "text": "Already gone. Closing.\n\nThe broken intra-doc link [pkix_path::Error::Display] is not in the file\n-- grepped. It went when last_error stopped being a String and started\ncarrying pkix_path::Error, so there was no longer a Display rendering to\npoint at. See PKIX-wnnn.21, closed with the same change.\n\nConfirmed clean independently: RUSTFLAGS=-Dwarnings cargo doc\n-p pkix-path-builder --all-features reports zero unresolved links, and a\nworkspace-wide run reported zero earlier this session after the last two\nwere fixed in 636171b0 and a6cf8b64.",
+  "created_at": "2026-12-01T06:40:04.671115227Z"
+}

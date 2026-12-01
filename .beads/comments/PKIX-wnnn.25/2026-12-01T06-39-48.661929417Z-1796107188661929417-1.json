@@ -1,0 +1,7 @@
+{
+  "id": "1796107188661929417-1",
+  "issue_id": "PKIX-wnnn.25",
+  "author": "Mark Atwood",
+  "text": "Documented. Closing.\n\nThe doc said \"tried is the count of candidate chains rejected\", which is\nright but did not rule out the two readings the bead names. It now says\nrejected BY validate_path, and says explicitly that it is neither\niterator yields nor DFS frames, with why the three differ:\n\n  - the iterator may yield a chain that VALIDATES, which ends the search\n    and raises no error at all, so yields \u003e= tried\n  - the search may enter and abandon many frames per yielded candidate,\n    since a frame that exhausts its ranked candidates unwinds without\n    producing one, so frames \u003e\u003e yields\n\nAnd what it is therefore good for, which is the part a caller acts on:\ntelling \"nothing was reachable\" from \"several were reachable and all\nwere bad\". It is not a measure of search effort, and reading it as one\nwould understate the work by the frame factor.",
+  "created_at": "2026-12-01T06:39:48.661929417Z"
+}
