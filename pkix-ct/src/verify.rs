@@ -274,6 +274,28 @@ pub struct EmbeddedSctReport {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// # Sharing one across threads
+///
+/// `SctVerifier<V>` is `Send` and `Sync` exactly when `V` is, by the
+/// usual auto-trait rule: its own fields are a [`CtLogList`] and the
+/// verifier, and the log list is unconditionally both. So the common
+/// deployment — one verifier behind an `Arc`, shared by a pool of
+/// workers — needs nothing from this crate beyond a `V` that is itself
+/// `Send + Sync`, which [`pkix_path::DefaultVerifier`] is.
+///
+/// Verification takes `&self`, so concurrent callers need no lock. A
+/// lock is only needed to use [`SctVerifier::logs_mut`] or
+/// [`SctVerifier::set_logs`], which refresh the log list and therefore
+/// take `&mut self` — a reader-writer lock is the natural fit, since
+/// the refresh is rare and the verifications are not.
+///
+/// `AGENTS.md` non-negotiable #6's `Send + Sync` MUST covers "Public
+/// result/error types", which this is not — it holds a callback, and
+/// the first bullet of #6 governs it instead ("Callbacks not closed
+/// structs"). The crate's result types are pinned by a compile-time
+/// assertion in `lib.rs`; this one cannot be, because whether it holds
+/// is the caller's choice of `V`.
 #[derive(Clone, Debug)]
 pub struct SctVerifier<V: SignatureVerifier> {
     logs: CtLogList,
@@ -290,6 +312,50 @@ impl<V: SignatureVerifier> SctVerifier<V> {
     #[must_use]
     pub const fn logs(&self) -> &CtLogList {
         &self.logs
+    }
+
+    /// Mutable access to the log list, for refreshing it in place.
+    ///
+    /// A deployment following a published log list re-reads it
+    /// periodically: logs are added, retired, and given a `retired`
+    /// timestamp they did not previously carry. Without this, every
+    /// refresh means rebuilding the verifier, which means moving the
+    /// [`SignatureVerifier`] out of it or constructing a second one.
+    ///
+    /// Handing out `&mut CtLogList` is safe where
+    /// `CtLogList::iter_mut` would not be, and the difference is worth
+    /// stating because the two look alike. [`CtLogList`] keeps its own
+    /// invariant — its map is private and every way in runs the
+    /// `log_id == SHA-256(key_der)` check — so a caller holding `&mut`
+    /// to the list still cannot install a log whose ID does not match
+    /// its key. `&mut CtLog` would hand out the inside of an entry and
+    /// bypass that check, which is why [`CtLogList::set_window`] exists
+    /// instead.
+    pub const fn logs_mut(&mut self) -> &mut CtLogList {
+        &mut self.logs
+    }
+
+    /// Replace the log list, returning the one it held.
+    ///
+    /// For a caller that builds a fresh list from a newly fetched
+    /// source rather than editing the one in place. The returned list
+    /// can be compared against the new one — [`CtLogList`] derives
+    /// `PartialEq` — to decide whether cached verdicts are still good.
+    pub fn set_logs(&mut self, logs: CtLogList) -> CtLogList {
+        core::mem::replace(&mut self.logs, logs)
+    }
+
+    /// Take the verifier apart, recovering both halves.
+    ///
+    /// The [`SignatureVerifier`] is moved in by [`SctVerifier::new`]
+    /// and there is otherwise no way back out. A caller that built one
+    /// around an expensive verifier — a hardware-backed signer, a
+    /// handle to something it does not want to construct twice — needs
+    /// this to reuse it, and so does anyone rebuilding the verifier
+    /// against a different log list without discarding `V`.
+    #[must_use]
+    pub fn into_parts(self) -> (CtLogList, V) {
+        (self.logs, self.verifier)
     }
 
     /// Verify one SCT against a final certificate (RFC 6962 `x509_entry`).

@@ -309,9 +309,27 @@ impl core::fmt::Display for Error {
 #[cfg(feature = "std")]
 impl std::error::Error for Error {}
 
+/// `AGENTS.md` non-negotiable #6 requires that "Public result/error
+/// types ... MUST be `Send + Sync`", so every one this crate exports is
+/// pinned here rather than only `Error`. A type that stopped being
+/// `Send + Sync` -- by gaining an `Rc`, a raw handle or a borrow, which
+/// is the list #6 names -- would otherwise break callers at their use
+/// site and not here.
+///
+/// `SctVerifier<V>` is deliberately absent: it is a callback holder
+/// rather than a result type, so #6's first bullet governs it and its
+/// auto-traits follow `V`. See its own documentation.
 const _: fn() = || {
     fn _assert_send_sync<T: Send + Sync>() {}
     _assert_send_sync::<Error>();
+    #[cfg(feature = "log-list")]
+    {
+        _assert_send_sync::<CtLog>();
+        _assert_send_sync::<CtLogList>();
+        _assert_send_sync::<UsableFrom>();
+    }
+    _assert_send_sync::<SignedCertificateTimestamp>();
+    _assert_send_sync::<SctList>();
 };
 
 /// Result alias for this crate.

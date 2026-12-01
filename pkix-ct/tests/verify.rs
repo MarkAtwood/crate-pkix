@@ -457,3 +457,52 @@ fn verifies_a_precert_sct_over_a_tbs_larger_than_64_kib() {
         "and it must be the actual length of what follows"
     );
 }
+
+/// `SctVerifier` moves its log list and verifier in and, until
+/// PKIX-ppbr.32, offered no way to reach either again beyond `&CtLogList`.
+/// A deployment re-reading a published log list needs that. See
+/// PKIX-ppbr.32.
+#[test]
+fn log_list_can_be_refreshed_in_place_and_the_parts_recovered() {
+    let mut v = SctVerifier::new(oracle_log_list(), DefaultVerifier);
+    let original = v.logs().clone();
+    assert_eq!(v.logs().len(), 1);
+
+    // In-place edit, the daily-refresh case: a log gains a `retired`
+    // timestamp the earlier list did not carry.
+    let log_id = v.logs().iter().next().expect("one log").log_id;
+    assert!(
+        v.logs_mut()
+            .set_window(&log_id, UsableFrom::Unrecorded, Some(1_800_000_000_000))
+    );
+    assert_eq!(
+        v.logs().get(&log_id).expect("still there").retired_at_ms,
+        Some(1_800_000_000_000)
+    );
+    assert_ne!(*v.logs(), original, "the refresh is observable");
+
+    // Mutable access cannot break CtLogList's invariant: the map is
+    // private, so every way in still runs the log_id check.
+    // Via CtLog::new, since CtLog is #[non_exhaustive] and a struct
+    // expression is not available outside the crate. new() performs no
+    // validation by design; insert() is where the check lives.
+    let bogus = CtLog::new(
+        [0u8; 32], // not SHA-256 of key_der
+        b"not the key for that id".to_vec(),
+        "bogus".into(),
+        "http://example.com/ct/".into(),
+        UsableFrom::Never,
+        None,
+    );
+    assert_eq!(v.logs_mut().insert(bogus), Err(Error::ParseError));
+    assert_eq!(v.logs().len(), 1, "the rejected log did not land");
+
+    // Wholesale replacement hands back what it displaced.
+    let displaced = v.set_logs(CtLogList::new());
+    assert!(v.logs().is_empty());
+    assert_eq!(displaced.len(), 1);
+
+    // And both halves come back out.
+    let (logs, _verifier) = v.into_parts();
+    assert!(logs.is_empty(), "into_parts yields the list it held");
+}

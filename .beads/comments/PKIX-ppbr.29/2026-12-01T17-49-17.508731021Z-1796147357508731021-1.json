@@ -1,0 +1,7 @@
+{
+  "id": "1796147357508731021-1",
+  "issue_id": "PKIX-ppbr.29",
+  "author": "Mark Atwood",
+  "text": "Premise is stale -- both entry points take DER bytes, not a parsed\ncertificate. Closing.\n\n    pub fn verify_embedded_scts_with_report(\n        \u0026self,\n        leaf_cert_der: \u0026[u8],\n        issuer_cert_der: \u0026[u8],\n    ) -\u003e Result\u003cEmbeddedSctReport\u003e\n\n    pub fn verify_embedded_scts(\n        \u0026self,\n        leaf_cert_der: \u0026[u8],\n        issuer_cert_der: \u0026[u8],\n    ) -\u003e Result\u003cVec\u003cVerifiedSct\u003e\u003e\n\nSo there is no `\u0026Certificate` in the signature and nothing is\nre-encoded to recover bytes. x509-cert is still used inside to READ the\nextensions, which is a parse and not a round-trip.\n\nThe change was made for correctness rather than to hide a dependency,\nand the reason sits at the call site:\n\n    // not `\u0026Certificate`: re-encoding a parsed certificate to\n    // recover its bytes reintroduces exactly the divergence\n    // `tbs_without_sct_list` was rewritten to avoid.\n\nPKIX-q74z.5, closed earlier in this session, is the other half of that\nstory: tbs_without_sct_list no longer decodes and re-encodes either. It\nsplices byte ranges out of the caller's original buffer, so no field can\ncome back differently than it went in.",
+  "created_at": "2026-12-01T17:49:17.508731021Z"
+}
