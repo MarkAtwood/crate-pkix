@@ -1,29 +1,25 @@
 {
-  "compaction_level": 0,
-  "content_hash": "c5f4049fbe5f3d9527086033bf339182cb4039882f6f2e544732b767b7098ff2",
+  "id": "PKIX-ppbr.34",
+  "title": "CtLogList missing remove/clear/extend/FromIterator — caller must rebuild to update",
+  "description": "pkix-ct/src/log_list.rs:61-111\n\nPublic API of `CtLogList` consists of:\n\n- `new()`\n- `insert(log) -\u003e Result\u003c()\u003e`\n- `get(\u0026log_id) -\u003e Option\u003c\u0026CtLog\u003e`\n- `len()`, `is_empty()`\n- `iter() -\u003e impl Iterator\u003cItem = \u0026CtLog\u003e`\n\nMissing for any realistic deployment:\n\n1. `remove(\u0026log_id) -\u003e Option\u003cCtLog\u003e` — when a log is retired or\n   rejected by Chrome, the caller needs to drop it from their\n   trust set. Today they have to rebuild the entire list.\n\n2. `clear()` — for \"reset all trust state, start over from a fresh\n   list\".\n\n3. `extend\u003cI: IntoIterator\u003cItem = CtLog\u003e\u003e(\u0026mut self, iter: I)` — for\n   \"merge multiple log list sources\" (Google + Apple + custom).\n\n4. `impl FromIterator\u003cCtLog\u003e for CtLogList` — constructor from\n   raw vec of CtLog values, with the same SHA-256 consistency\n   check.\n\n5. `iter_mut()` — to mutate `usable_from_ms` / `retired_at_ms`\n   in-place when refreshing metadata. Without it, the caller has to\n   `clone`, mutate, `remove`, `insert`.\n\n6. `contains_log_id(\u0026log_id) -\u003e bool` — small, but common, and\n   currently has to be done via `get(..).is_some()`.\n\n7. `impl IntoIterator for CtLogList` — `for log in list { ... }`\n   ergonomics; `for log in list.iter()` is the only path today.\n\nThe contract today is \"build once, query, discard\". A long-running\ndeployment that refreshes log lists weekly has to allocate-and-drop\na fresh `CtLogList` on every refresh because the type provides no\nin-place mutation.\n\nRecommendation: add `remove`, `clear`, `extend`, `FromIterator`,\n`IntoIterator`, `iter_mut`, `contains_log_id` — the standard\nBTreeMap-shaped accessor set. The implementation is trivial (one-\nline delegations); the contract gain is large.\n\nNote on consistency check: `insert` verifies log_id == SHA256(key_der).\nThe added methods should preserve this invariant. For `iter_mut`,\nthe danger is the caller mutating `key_der` and breaking the\ninvariant. Either skip `iter_mut` and provide only field-specific\nsetters like `update_usable_from_ms(\u0026log_id, new_ms)`, or document\nthat `iter_mut` is \"unsafe-ish\" and the caller is responsible for\nre-validating with a `Self::check_invariants()` method.\n\nPriority P2: defensive-forcing for the production refresh use case,\nnot blocking but ugly.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T17:46:53Z",
   "created_by": "Mark Atwood",
-  "description": "pkix-ct/src/log_list.rs:61-111\n\nPublic API of `CtLogList` consists of:\n\n- `new()`\n- `insert(log) -> Result<()>`\n- `get(&log_id) -> Option<&CtLog>`\n- `len()`, `is_empty()`\n- `iter() -> impl Iterator<Item = &CtLog>`\n\nMissing for any realistic deployment:\n\n1. `remove(&log_id) -> Option<CtLog>` \u2014 when a log is retired or\n   rejected by Chrome, the caller needs to drop it from their\n   trust set. Today they have to rebuild the entire list.\n\n2. `clear()` \u2014 for \"reset all trust state, start over from a fresh\n   list\".\n\n3. `extend<I: IntoIterator<Item = CtLog>>(&mut self, iter: I)` \u2014 for\n   \"merge multiple log list sources\" (Google + Apple + custom).\n\n4. `impl FromIterator<CtLog> for CtLogList` \u2014 constructor from\n   raw vec of CtLog values, with the same SHA-256 consistency\n   check.\n\n5. `iter_mut()` \u2014 to mutate `usable_from_ms` / `retired_at_ms`\n   in-place when refreshing metadata. Without it, the caller has to\n   `clone`, mutate, `remove`, `insert`.\n\n6. `contains_log_id(&log_id) -> bool` \u2014 small, but common, and\n   currently has to be done via `get(..).is_some()`.\n\n7. `impl IntoIterator for CtLogList` \u2014 `for log in list { ... }`\n   ergonomics; `for log in list.iter()` is the only path today.\n\nThe contract today is \"build once, query, discard\". A long-running\ndeployment that refreshes log lists weekly has to allocate-and-drop\na fresh `CtLogList` on every refresh because the type provides no\nin-place mutation.\n\nRecommendation: add `remove`, `clear`, `extend`, `FromIterator`,\n`IntoIterator`, `iter_mut`, `contains_log_id` \u2014 the standard\nBTreeMap-shaped accessor set. The implementation is trivial (one-\nline delegations); the contract gain is large.\n\nNote on consistency check: `insert` verifies log_id == SHA256(key_der).\nThe added methods should preserve this invariant. For `iter_mut`,\nthe danger is the caller mutating `key_der` and breaking the\ninvariant. Either skip `iter_mut` and provide only field-specific\nsetters like `update_usable_from_ms(&log_id, new_ms)`, or document\nthat `iter_mut` is \"unsafe-ish\" and the caller is responsible for\nre-validating with a `Self::check_invariants()` method.\n\nPriority P2: defensive-forcing for the production refresh use case,\nnot blocking but ugly.",
-  "ephemeral": 0,
-  "id": "PKIX-ppbr.34",
-  "is_template": 0,
-  "issue_type": "task",
+  "updated_at": "2026-12-01T16:50:07.434120748Z",
+  "closed_at": "2026-12-01T16:50:07.434120748Z",
+  "close_reason": "Closed",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 2,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "CtLogList missing remove/clear/extend/FromIterator \u2014 caller must rebuild to update",
-  "updated_at": "2026-05-14T17:46:53Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-ppbr",
+      "type": "parent-child",
       "created_at": "2026-05-14T10:46:52Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-ppbr",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }

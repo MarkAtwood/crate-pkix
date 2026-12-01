@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-e5n7.1",
+  "title": "Review RustCrypto/formats #2299: PKCS 12 builder in the pkcs12 crate",
+  "description": "Review RustCrypto/formats PR #2299, \"add a PKCS 12 builder to pkcs12\ncrate\", by Carl Wallace. Open, last updated 2026-11-06.\n\nCOMMITMENT. Mark promised Carl by email on 2026-12-01 that he would\nlook at this one. Record:\n~/PROJECT/IETF/notes/2026-12-01-carl-wallace-pkix-path-finding-sent.md\n\nSo this is not discretionary backlog. It has a named person waiting and\na date on the promise.\n\nReference clone, read-only: /data/GIT/formats (the pkcs12 crate is\nthere). Do not write to it.\n\nThe review text must be approved by Mark verbatim before anything is\nposted to GitHub.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T16:47:26.803370253Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T16:47:26.803370253Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-e5n7.1",
+      "depends_on_id": "PKIX-e5n7",
+      "type": "parent-child",
+      "created_at": "2026-12-01T16:47:26.943825051Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

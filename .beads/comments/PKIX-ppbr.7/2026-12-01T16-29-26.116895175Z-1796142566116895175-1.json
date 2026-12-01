@@ -1,0 +1,7 @@
+{
+  "id": "1796142566116895175-1",
+  "issue_id": "PKIX-ppbr.7",
+  "author": "Mark Atwood",
+  "text": "Already hoisted, and hoisted for a better reason than the bead gives.\nClosing.\n\nBoth calls sit above the `for sct in scts.scts()` loop, computed once:\n\n    let tbs_no_sct = tbs_without_sct_list(leaf_cert_der)?;\n    let issuer_key_hash = issuer_key_hash_from_cert(issuer_cert_der)?;\n    // Also loop-invariant: the limit is on the reconstructed TBS,\n    // which is the same for every SCT in the list.\n\nSo the O(N) DER work the bead describes does not happen; it is O(1) in\nthe SCT count, and the MAX_ASN1_CERT_LEN check is hoisted with them.\n\nTHE REASON WAS CORRECTNESS, NOT SPEED, which is worth recording because\nit is the stronger argument for keeping them out of the loop. From the\ncomment at the hoist:\n\n    \"Folded into the per-SCT loop they made every SCT fail with\n    ParseError, so `verify_embedded_scts` answered Ok(vec![]) -- 'no log\n    vouched for this certificate' -- for what was really 'you handed me\n    a certificate I cannot read'. The rustdoc listed the failures that\n    fold into an empty result and never listed these two.\"\n\nA malformed issuer certificate or an over-long leaf TBS is a fact about\nthe caller's input, not a verdict about anybody's SCT. Inside the loop\nit became both, and the resulting empty success looked like a policy\nanswer. So anyone tempted to move them back in for tidiness has the\nfailure mode written down next to the code.",
+  "created_at": "2026-12-01T16:29:26.116895175Z"
+}

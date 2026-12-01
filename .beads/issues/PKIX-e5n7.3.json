@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-e5n7.3",
+  "title": "Move RustCrypto/formats #2569 forward: UserNotice::notice_ref type, DisplayText::BmpString, and #2570 visibleString",
+  "description": "Mark's own open PR: RustCrypto/formats #2569, \"x509-cert: fix\nUserNotice::notice_ref type, add DisplayText::BmpString\". Open, last\nupdated 2026-11-29. Plus his issue #2570, \"DisplayText has no\nvisibleString variant\".\n\nNOT a commitment to anyone else -- this is our change awaiting\nattention, so the work here is whatever moves it along: responding to\nreview, rebasing, or deciding the visibleString question.\n\nWHAT CARL SAYS, which matters for how #2570 gets framed: the omission\nwas almost certainly his own, from early days before some charsets were\nin the der layer. So visibleString's absence is history rather than a\ndeliberate restriction, and nobody needs to be talked out of a design\nposition. That makes #2570 a straightforward fill-in rather than an\nargument.\n\nRFC 5280 §4.2.1.4 defines DisplayText as a CHOICE of ia5String,\nvisibleString, bmpString and utf8String, so a type missing\nvisibleString cannot represent every conforming certificate. Confirm\nthat against the current x509-cert source in the read-only clone before\nwriting anything -- the PR may already cover it.\n\nReference clone, read-only: /data/GIT/formats (x509-cert is there).\n\nAny comment posted to either the PR or the issue needs Mark's OK on the\nexact text, the same as a review.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T16:47:38.454780041Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T16:47:38.454780041Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-e5n7.3",
+      "depends_on_id": "PKIX-e5n7",
+      "type": "parent-child",
+      "created_at": "2026-12-01T16:47:38.599346475Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

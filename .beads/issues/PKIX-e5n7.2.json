@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-e5n7.2",
+  "title": "Review RustCrypto/formats #2565: pluggable CMS content encryption, key transport, key agreement",
+  "description": "Review RustCrypto/formats PR #2565, \"cms: add pluggable content\nencryption, key transport and key agreement to the builders\", by Carl\nWallace. Open, last updated 2026-11-24.\n\nCOMMITMENT, same email as PKIX-e5n7.1. Mark promised Carl on\n2026-12-01 that he would look at this one too. Record:\n~/PROJECT/IETF/notes/2026-12-01-carl-wallace-pkix-path-finding-sent.md\n\nWHAT CARL SAYS ABOUT HIS OWN PR, which shapes what a useful review is:\n\n  - It is incomplete. More builders are needed.\n  - SignedData digesting should be pluggable too, and is not yet.\n  - Open design question he is asking about: should the builders be\n    SEPARATE CRATES, leaving the asn1 crates closer to pure encoders\n    and decoders?\n\nThat last one is the substantive question and it is addressed to us.\nMARK HAS NO VIEW YET and will form one after reading -- so do not\nmanufacture a position on his behalf, and do not put one in a draft.\nSummarise the tradeoff and let him decide.\n\nWorth noting the question is one this workspace has an opinion-shaped\nstake in: pkix-* deliberately separates framework from policy\n(AGENTS.md non-negotiable #5), and \"pure encoder/decoder vs builder\"\nis the same cut one layer down. That is context for Mark, not a\nconclusion for him.\n\nReference clone, read-only: /data/GIT/formats (the cms crate is there).\n\nThe review text must be approved by Mark verbatim before posting.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T16:47:27.140252299Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T16:47:27.140252299Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-e5n7.2",
+      "depends_on_id": "PKIX-e5n7",
+      "type": "parent-child",
+      "created_at": "2026-12-01T16:47:27.28043763Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}

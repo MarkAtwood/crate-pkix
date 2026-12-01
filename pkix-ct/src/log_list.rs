@@ -155,7 +155,27 @@ impl CtLog {
 }
 
 /// A set of trusted CT logs indexed by `log_id`.
-#[derive(Clone, Debug, Default)]
+///
+/// # Equality
+///
+/// `PartialEq` and `Eq` are derived because `AGENTS.md`
+/// non-negotiable #6 asks it of a cache-friendly result type:
+/// "Cache-friendly result types ... MUST derive Clone + Debug +
+/// PartialEq + Eq ... and SHOULD support serde::Serialize +
+/// Deserialize behind a serde feature flag for cross-process /
+/// persistent caches". A caller holding a verdict it computed earlier
+/// needs to ask whether the log list it used still matches the one it
+/// has now, and comparing two lists is how that question is asked.
+///
+/// Equality is over the logs the list holds, keyed by log ID, so it is
+/// insertion-order independent: the same logs inserted in a different
+/// order compare equal. That is the behaviour a cache key wants, and it
+/// follows from the `BTreeMap` rather than being arranged.
+///
+/// `Hash` is deliberately absent. `BTreeMap` does not implement it, so
+/// deriving it is not available, and a caller needing a hash key should
+/// hash a serialized form rather than have one invented here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
@@ -232,6 +252,128 @@ impl CtLogList {
 
     /// Iterate over the logs in `log_id` order.
     pub fn iter(&self) -> impl Iterator<Item = &CtLog> {
+        self.logs.values()
+    }
+
+    /// Whether a log with this ID is in the list.
+    ///
+    /// Same answer as `get(log_id).is_some()`, which is what a caller
+    /// writes without it.
+    #[must_use]
+    pub fn contains_log_id(&self, log_id: &[u8; 32]) -> bool {
+        self.logs.contains_key(log_id)
+    }
+
+    /// Remove the log with this ID, returning it if it was there.
+    ///
+    /// For a log a program has stopped trusting — retired by its
+    /// operator, or removed from the list a deployment follows —
+    /// without rebuilding the list around it.
+    pub fn remove(&mut self, log_id: &[u8; 32]) -> Option<CtLog> {
+        self.logs.remove(log_id)
+    }
+
+    /// Remove every log.
+    ///
+    /// Leaves the list in the state [`CtLogList::new`] produces, for a
+    /// caller reloading its trust state from a fresh source rather than
+    /// merging into what it holds.
+    pub fn clear(&mut self) {
+        self.logs.clear();
+    }
+
+    /// Insert every log in `logs`, or none of them.
+    ///
+    /// For merging several sources — a program following Google's list
+    /// plus logs of its own.
+    ///
+    /// # Why this is not `Extend`
+    ///
+    /// [`Extend::extend`] returns `()`, and this cannot: every log is
+    /// checked for `log_id == SHA-256(key_der)` the way
+    /// [`CtLogList::insert`] checks it, and a failure has to reach the
+    /// caller. Implementing the trait would leave panicking or silently
+    /// dropping the bad entry as the only options, and silently
+    /// dropping one is how a program ends up trusting fewer logs than
+    /// it believes it does.
+    ///
+    /// All-or-nothing for the same reason: a partial application would
+    /// leave the caller holding a list it did not describe, with no
+    /// indication of where the merge stopped. Every log is checked
+    /// before any is stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ParseError`] if any log fails the consistency
+    /// check, in which case the list is unchanged.
+    pub fn try_extend<I: IntoIterator<Item = CtLog>>(&mut self, logs: I) -> Result<()> {
+        let candidates: alloc::vec::Vec<CtLog> = logs.into_iter().collect();
+        for log in &candidates {
+            let expected: [u8; 32] = Sha256::digest(&log.key_der).into();
+            if expected != log.log_id {
+                return Err(Error::ParseError);
+            }
+        }
+        for log in candidates {
+            self.logs.insert(log.log_id, log);
+        }
+        Ok(())
+    }
+
+    /// Replace the validity window recorded for one log, reporting
+    /// whether it was there.
+    ///
+    /// Metadata refresh: a log list reissued with a `retired` timestamp
+    /// the earlier one did not carry changes when a log's SCTs are
+    /// acceptable, and nothing about its key.
+    ///
+    /// # Why there is no `iter_mut`
+    ///
+    /// A `&mut CtLog` lets a caller write `key_der` without writing
+    /// `log_id`, which is exactly the state [`CtLogList::insert`]
+    /// refuses to create — and the map is keyed by `log_id`, so the
+    /// entry would also stop being findable under the key it is filed
+    /// at. Handing out `&mut` to the whole structure to let callers
+    /// edit two timestamp fields would put that hole in the API
+    /// permanently. This edits the fields that carry no such risk; a
+    /// log whose key changed is a different log, and goes in through
+    /// [`CtLogList::insert`].
+    pub fn set_window(
+        &mut self,
+        log_id: &[u8; 32],
+        usable_from: UsableFrom,
+        retired_at_ms: Option<u64>,
+    ) -> bool {
+        match self.logs.get_mut(log_id) {
+            Some(log) => {
+                log.usable_from = usable_from;
+                log.retired_at_ms = retired_at_ms;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Consuming iteration, for `for log in list`.
+impl IntoIterator for CtLogList {
+    type Item = CtLog;
+    type IntoIter = alloc::collections::btree_map::IntoValues<[u8; 32], CtLog>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.logs.into_values()
+    }
+}
+
+/// Borrowing iteration, for `for log in &list`.
+///
+/// Equivalent to [`CtLogList::iter`], which stays because it is the
+/// form that reads well in a method chain.
+impl<'a> IntoIterator for &'a CtLogList {
+    type Item = &'a CtLog;
+    type IntoIter = alloc::collections::btree_map::Values<'a, [u8; 32], CtLog>;
+
+    fn into_iter(self) -> Self::IntoIter {
         self.logs.values()
     }
 }
@@ -1113,6 +1255,126 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list.get(&log_id), Some(&log));
         assert_eq!(list.get(&[0u8; 32]), None);
+    }
+
+    /// `AGENTS.md` non-negotiable #6's reason for wanting `PartialEq`:
+    /// a caller asking whether the log list changed since it cached a
+    /// verdict. See PKIX-q74z.8.
+    #[test]
+    fn log_lists_compare_by_content_not_insertion_order() {
+        let a = dummy_log(b"key one".to_vec());
+        let b = dummy_log(b"key two".to_vec());
+        assert_ne!(a, b, "fixtures must differ for the test to mean anything");
+
+        let mut forwards = CtLogList::new();
+        forwards.insert(a.clone()).unwrap();
+        forwards.insert(b.clone()).unwrap();
+
+        let mut backwards = CtLogList::new();
+        backwards.insert(b).unwrap();
+        backwards.insert(a.clone()).unwrap();
+
+        // The question a cache asks: same logs, so same list, whatever
+        // order they arrived in.
+        assert_eq!(forwards, backwards);
+
+        // And a list that lost a log is not equal to one that has it.
+        let mut partial = CtLogList::new();
+        partial.insert(a).unwrap();
+        assert_ne!(forwards, partial);
+        assert_ne!(CtLogList::new(), partial);
+    }
+
+    /// `try_extend` promises all-or-nothing. A merge that applied the
+    /// good entries and reported failure would leave a caller holding
+    /// a list it did not describe. See PKIX-ppbr.34.
+    #[test]
+    fn try_extend_applies_everything_or_nothing() {
+        let good = dummy_log(b"key one".to_vec());
+        let also_good = dummy_log(b"key two".to_vec());
+        let bad = CtLog {
+            log_id: [0u8; 32], // not SHA-256 of key_der
+            key_der: b"key three".to_vec(),
+            description: "bad".into(),
+            url: "http://example.com/ct/".into(),
+            usable_from: UsableFrom::Never,
+            retired_at_ms: None,
+        };
+
+        // The bad entry is last, so a naive loop would have stored the
+        // two good ones before noticing.
+        let mut list = CtLogList::new();
+        assert_eq!(
+            list.try_extend(vec![good.clone(), also_good.clone(), bad.clone()]),
+            Err(Error::ParseError)
+        );
+        assert!(list.is_empty(), "a rejected merge must store nothing");
+
+        // And first, so the failure is not merely order-dependent.
+        assert_eq!(
+            list.try_extend(vec![bad, good.clone(), also_good.clone()]),
+            Err(Error::ParseError)
+        );
+        assert!(list.is_empty());
+
+        // The same input without the bad entry goes in whole.
+        list.try_extend(vec![good, also_good]).unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn remove_clear_and_contains() {
+        let log = dummy_log(b"fake key der".to_vec());
+        let log_id = log.log_id;
+        let mut list = CtLogList::new();
+        list.insert(log.clone()).unwrap();
+
+        assert!(list.contains_log_id(&log_id));
+        assert!(!list.contains_log_id(&[0u8; 32]));
+
+        assert_eq!(list.remove(&log_id), Some(log));
+        assert!(!list.contains_log_id(&log_id));
+        assert_eq!(list.remove(&log_id), None, "removing twice is not an error");
+
+        let second = dummy_log(b"another key".to_vec());
+        list.insert(second).unwrap();
+        list.clear();
+        assert_eq!(list, CtLogList::new(), "clear leaves what new() makes");
+    }
+
+    /// The narrow alternative to `iter_mut`: the two fields that can be
+    /// refreshed without invalidating the `log_id` the map is keyed by.
+    #[test]
+    fn set_window_updates_metadata_and_reports_absence() {
+        let log = dummy_log(b"fake key der".to_vec());
+        let log_id = log.log_id;
+        let key_before = log.key_der.clone();
+        let mut list = CtLogList::new();
+        list.insert(log).unwrap();
+
+        assert!(list.set_window(
+            &log_id,
+            UsableFrom::At(1_700_000_000_000),
+            Some(1_800_000_000_000)
+        ));
+        let updated = list.get(&log_id).expect("still present under the same key");
+        assert_eq!(updated.usable_from, UsableFrom::At(1_700_000_000_000));
+        assert_eq!(updated.retired_at_ms, Some(1_800_000_000_000));
+        assert_eq!(updated.key_der, key_before, "the key is not touched");
+
+        assert!(!list.set_window(&[0u8; 32], UsableFrom::Never, None));
+    }
+
+    #[test]
+    fn into_iterator_both_forms() {
+        let a = dummy_log(b"key one".to_vec());
+        let b = dummy_log(b"key two".to_vec());
+        let mut list = CtLogList::new();
+        list.insert(a).unwrap();
+        list.insert(b).unwrap();
+
+        assert_eq!((&list).into_iter().count(), 2, "for log in &list");
+        assert_eq!(list.into_iter().count(), 2, "for log in list");
     }
 
     #[test]

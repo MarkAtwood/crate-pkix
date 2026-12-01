@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-e5n7",
+  "title": "Review and engage RustCrypto/formats: Carl Wallace's builder PRs and Mark's x509-cert fix",
+  "description": "RustCrypto/formats work is tracked here from now on. Mark said \"it's\ntime we got back into RustCrypto\"; the IETF workspace that relayed this\ndoes not do RustCrypto work.\n\nSeparate from PKIX-ar12, which is OUR upstreaming (SpecifiedECDomain in\nsec1, bp512/bp224, a primefield deprecation) and is parked until\n2026-12-21. This epic is review and engagement on other people's\nchanges, which is a different activity with a different clock: two of\nits children are commitments with a date attached.\n\nSTANDING CONSTRAINTS for everything under here:\n\n  - A review posted to RustCrypto needs Mark's OK on the EXACT TEXT\n    first. Draft, show him, then post. Never post from a draft he has\n    not read.\n  - There is a read-only reference clone at /data/GIT/formats. Read it;\n    do not write to it. Anything that needs building or patching gets\n    its own checkout elsewhere.\n  - Do not mail Carl Wallace directly. Replies to him are drafted\n    through the IETF session, which holds that correspondence.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "epic",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T16:47:12.286825189Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T16:47:12.286825189Z"
+}

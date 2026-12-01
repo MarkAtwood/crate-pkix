@@ -44,6 +44,18 @@ log-list-json = ["log-list", "serde", "dep:serde_json", "dep:base64"]
 # signature backends for nothing. `cargo publish` surfaces this as an
 # unused-dependency warning because it verifies with default features;
 # an --all-features CI gate never sees it.
+#
+# DO NOT ADD default-features = false HERE without reading on. It looks
+# like free slimming and it breaks a doctest. pkix-path exports
+# DefaultVerifier only under `any(p256, p384, p521, rsa, ed25519)`,
+# all of which arrive through its default `rustcrypto` feature, and the
+# SctVerifier example in verify.rs names pkix_path::DefaultVerifier. The
+# example is gated on pkix-ct's own `log-list` and `log-list-json`
+# features, which say nothing about pkix-path's, so turning pkix-path's
+# defaults off makes that doctest fail to resolve the type while every
+# ordinary build still succeeds. Checked: `cargo test -p pkix-ct
+# --no-default-features --features log-list-json --doc` passes today.
+# See PKIX-ppbr.37.
 pkix-path = { workspace = true, optional = true }
 der        = { workspace = true }
 # Same story as pkix-path: only `verify` uses it. `sct.rs` names
