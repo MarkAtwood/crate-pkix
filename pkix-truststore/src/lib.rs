@@ -587,7 +587,7 @@ pub struct LoadedAnchors {
     /// requires a clean load should check this is empty rather than
     /// assume it.
     ///
-    /// Under the default [`AnchorAdmission::AsPublished`] this holds
+    /// Under the default [`pkix_path::AnchorAdmission::AsPublished`] this holds
     /// only entries from which no anchor could be formed at all --
     /// unparseable DER, or an empty subject. A certificate that merely
     /// deviates from the CA-certificate profile is admitted and
@@ -601,7 +601,7 @@ pub struct LoadedAnchors {
     /// `basicConstraints`, a non-critical one, `cA=FALSE`, an expired
     /// validity window.
     ///
-    /// Empty under [`AnchorAdmission::Strict`], where a deviation is a
+    /// Empty under [`pkix_path::AnchorAdmission::Strict`], where a deviation is a
     /// refusal and lands in [`rejected`](Self::rejected) instead.
     ///
     /// **This is not a list of problems to fix on someone else's
@@ -722,6 +722,22 @@ pub struct RejectedAnchor {
 /// well-formed block whose body is not a certificate casts no such
 /// doubt: the envelope delimited it correctly and exactly one
 /// certificate is unusable.
+///
+/// The line falls at DER well-formedness, not at certificate-ness, which
+/// is worth stating because "whose DER body is not a `Certificate`" does
+/// not obviously imply it. Both of these blocks carry intact boundaries
+/// and valid base64:
+///
+/// - a body that decodes to `SEQUENCE { INTEGER 1 }` is a well-formed DER
+///   document that is not a certificate, so it is recorded in
+///   [`rejected`](LoadedAnchors::rejected) and the bundle loads;
+/// - a body that decodes to arbitrary bytes, DER or not, fails inside
+///   `der::Document::from_pem` -- which validates the document's own
+///   encoding, not just the base64 -- and is therefore fatal.
+///
+/// So "corrupt base64" above is really "anything `Document::from_pem`
+/// refuses", and that includes base64 that decodes cleanly to something
+/// which is not a DER document.
 ///
 /// Callers that require a clean bundle check [`LoadedAnchors::is_clean`],
 /// which does not distinguish the two kinds of rejection — the `source`
