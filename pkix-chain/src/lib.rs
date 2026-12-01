@@ -1220,6 +1220,13 @@ where
 /// - [`Error::Identity`] — path validation succeeded but the leaf's SAN did
 ///   not contain an entry matching `name` (or the SAN extension was
 ///   missing/malformed).
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_tls_server<V, P, R, A, C>(
     chain: &[C],
@@ -1302,6 +1309,13 @@ where
 ///   succeeded, but the leaf's SAN did not contain an entry matching
 ///   the supplied `ServerName` (or the SAN extension was
 ///   missing/malformed).
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_tls_client_dns<V, P, R, A, C>(
     chain: &[C],
@@ -1376,6 +1390,13 @@ where
 ///   succeeded, but the leaf's SAN did not contain an entry matching
 ///   the supplied `MailboxName` (or the SAN extension was
 ///   missing/malformed).
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_tls_client_mailbox<V, P, R, A, C>(
     chain: &[C],
@@ -1458,6 +1479,13 @@ where
 /// - [`Error::Identity`] — path validation succeeded but the leaf's SAN did
 ///   not contain an entry matching `mailbox` (or the SAN extension was
 ///   missing/malformed).
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_smime_signer<V, P, R, A>(
     chain: &[Certificate],
@@ -1542,6 +1570,13 @@ where
 ///   profile's `id-kp-codeSigning` EKU requirement not being met).
 /// - [`Error::Revocation`] — a cert in the chain was revoked or the
 ///   revocation source was unusable.
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 pub fn verify_code_signer<V, P, R, A>(
     chain: &[Certificate],
     anchors: &[TrustAnchor],
@@ -1607,6 +1642,13 @@ where
 ///   other than `id-kp-timeStamping`, or its `KeyUsage` extension is
 ///   present and asserts a bit other than `digitalSignature` or
 ///   `nonRepudiation`.
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 pub fn verify_time_stamper<V, P, R, A>(
     chain: &[Certificate],
     anchors: &[TrustAnchor],
@@ -1734,6 +1776,13 @@ where
 ///   The cryptographic binding (b) is required by RFC 6960 §4.2.2.2 —
 ///   DN equality alone admits a DN-twin attack in cross-signed
 ///   topologies.
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_ocsp_responder<V, P, R, A, C>(
     chain: &[C],
@@ -1898,6 +1947,13 @@ pub struct ValidatedAttributeCert {
 ///   profile rule, an expired AC, a bad signature, an authority that is
 ///   not the issuer named, a holder mismatch, or an AC targeted at
 ///   another verifier.
+/// - Anything [`verify_chain`] returns. Every wrapper here delegates to
+///   it, so the chain-assembly failures belong to all of them:
+///   [`Error::PathBuild`] when the builder runs out of candidates,
+///   [`Error::Aia`] when a `caIssuers` fetch fails during slow-path
+///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
+///   Listed once per wrapper rather than enumerated again, because nine
+///   copies of one list is how a list stops matching the code.
 #[cfg(feature = "attribute-certs")]
 #[cfg_attr(docsrs, doc(cfg(feature = "attribute-certs")))]
 #[allow(clippy::too_many_arguments)]
@@ -2474,29 +2530,31 @@ fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
             })
         })
         .collect();
+    // The one definition of "this pool certificate is an issuer of
+    // that one", used for the graph below and for the leaf's own links.
+    // A second copy of this predicate is how the fetch set and the
+    // reachability set would come to disagree.
+    let pool_issuers_of = |subject: &C| -> Vec<usize> {
+        let iss = subject.certificate().tbs_certificate().issuer();
+        certs
+            .iter()
+            .enumerate()
+            .filter(|(_, cand)| {
+                let cc = cand.certificate();
+                cc != subject.certificate()
+                    && pkix_path::names_match(cc.tbs_certificate().subject(), iss)
+                    && pkix_path::cert_is_ca(cc).unwrap_or(false)
+                    && signed_by(
+                        subject,
+                        cc.tbs_certificate().subject_public_key_info(),
+                        verifier,
+                    )
+            })
+            .map(|(j, _)| j)
+            .collect()
+    };
     // links[i] = pool indices whose key verifies certs[i]'s signature.
-    let links: Vec<Vec<usize>> = certs
-        .iter()
-        .map(|c| {
-            let iss = c.certificate().tbs_certificate().issuer();
-            certs
-                .iter()
-                .enumerate()
-                .filter(|(j, cand)| {
-                    let cc = cand.certificate();
-                    cc != c.certificate()
-                        && pkix_path::names_match(cc.tbs_certificate().subject(), iss)
-                        && pkix_path::cert_is_ca(cc).unwrap_or(false)
-                        && signed_by(*c, cc.tbs_certificate().subject_public_key_info(), verifier)
-                        && {
-                            let _ = j;
-                            true
-                        }
-                })
-                .map(|(j, _)| j)
-                .collect()
-        })
-        .collect();
+    let links: Vec<Vec<usize>> = certs.iter().map(|c| pool_issuers_of(c)).collect();
     let mut reaches_anchor = signed_by_anchor.clone();
     // Fixed point over the link graph. Terminates because each round
     // either marks a new index or stops, and there are finitely many.
@@ -2516,39 +2574,43 @@ fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
         }
     }
 
+    // The leaf is not in the pool, so its own issuer links are the one
+    // thing the graph above does not already hold.
+    let leaf_links = pool_issuers_of(leaf);
+    let leaf_anchored = anchors.iter().any(|a| {
+        pkix_path::names_match(&a.subject, leaf.certificate().tbs_certificate().issuer())
+            && signed_by(leaf, &a.subject_public_key_info, verifier)
+    });
+
+    // The walk consults the graph instead of re-deriving it. It used to
+    // re-run names_match, cert_is_ca and signed_by for every candidate
+    // of every queued certificate -- a second implementation of the
+    // same predicate, and the expensive half of this function, since
+    // `signed_by` is a signature verification. Both copies had to agree
+    // or the fetch set and the reachability set would disagree about
+    // what an issuer is; now there is one.
+    //
+    // `None` in the queue is the leaf; `Some(i)` is pool index i.
     let mut visited = vec![false; certs.len()];
-    let mut queue: Vec<&C> = vec![leaf];
+    let mut queue: Vec<Option<usize>> = vec![None];
     let mut orphans = Vec::new();
-    while let Some(cur) = queue.pop() {
-        let issuer = cur.certificate().tbs_certificate().issuer();
-        let anchored = anchors.iter().any(|a| {
-            pkix_path::names_match(&a.subject, issuer)
-                && signed_by(cur, &a.subject_public_key_info, verifier)
-        });
+    while let Some(slot) = queue.pop() {
+        let (cur, anchored, candidates): (&C, bool, &[usize]) = match slot {
+            None => (leaf, leaf_anchored, &leaf_links),
+            Some(i) => (certs[i], signed_by_anchor[i], &links[i]),
+        };
         let mut has_pool_issuer = false;
-        for (idx, cand) in certs.iter().enumerate() {
-            let cand_cert = cand.certificate();
-            if cand_cert == cur.certificate()
-                || !pkix_path::names_match(cand_cert.tbs_certificate().subject(), issuer)
-                || !pkix_path::cert_is_ca(cand_cert).unwrap_or(false)
-                || !signed_by(
-                    cur,
-                    cand_cert.tbs_certificate().subject_public_key_info(),
-                    verifier,
-                )
-            {
-                continue;
-            }
+        for &idx in candidates {
             // Only an issuer that gets us home counts. See the
-            // reachability note above: a self-issued certificate of
-            // the real issuer satisfies every test on the way here
-            // and still ends the path.
+            // reachability note above: a self-issued certificate of the
+            // real issuer satisfies every test in the graph and still
+            // ends the path.
             if reaches_anchor[idx] {
                 has_pool_issuer = true;
             }
             if !visited[idx] {
                 visited[idx] = true;
-                queue.push(cand);
+                queue.push(Some(idx));
             }
         }
         if !anchored && !has_pool_issuer {

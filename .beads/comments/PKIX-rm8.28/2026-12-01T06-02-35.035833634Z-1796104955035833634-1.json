@@ -1,0 +1,7 @@
+{
+  "id": "1796104955035833634-1",
+  "issue_id": "PKIX-rm8.28",
+  "author": "Mark Atwood",
+  "text": "Already fixed, by 741cd974 \"feat(pkix-chain)!: typed kinds for\nProfileViolation and OcspDelegation\". Closing.\n\nThis asked that Error::ProfileViolation and Error::OcspDelegation stop\ncarrying Cow\u003c'static, str\u003e. They do not: both now carry typed kinds,\nProfileViolationKind and OcspDelegationKind, and Cow appears zero times\nanywhere in pkix-chain --\n\n  lib.rs 0, sans_io.rs 0, aia_extract.rs 0, aia_response.rs 0,\n  dane.rs 0, smtp.rs 0\n\nThe commit is marked `!` because replacing a string payload with an enum\nis breaking, which is presumably why it waited for a release boundary.\n\nFound while closing PKIX-sqek.38, which complained about the same fields\nfrom the other direction -- that the Cow type was written fully\nqualified despite being imported. One change made both moot.",
+  "created_at": "2026-12-01T06:02:35.035833634Z"
+}

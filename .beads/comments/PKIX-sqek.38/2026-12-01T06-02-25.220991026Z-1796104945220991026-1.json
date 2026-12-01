@@ -1,0 +1,7 @@
+{
+  "id": "1796104945220991026-1",
+  "issue_id": "PKIX-sqek.38",
+  "author": "Mark Atwood",
+  "text": "Already fixed, by 741cd974 \"feat(pkix-chain)!: typed kinds for\nProfileViolation and OcspDelegation\". Closing.\n\nThe bead names two field declarations writing\n`std::borrow::Cow\u003c'static, str\u003e` fully-qualified while line 122 imports\n`Cow`. Both fields are gone: `Cow` appears zero times in every file of\npkix-chain now --\n\n  lib.rs 0, sans_io.rs 0, aia_extract.rs 0, aia_response.rs 0,\n  dane.rs 0, smtp.rs 0\n\n-- because the string `reason` fields were replaced by typed kinds,\n`ProfileViolationKind` and `OcspDelegationKind`. That change made the\nredundancy moot rather than tidying it, which is the better outcome: a\n`Cow\u003c'static, str\u003e` reason was also the thing PKIX-rm8.28 objected to.\n\nVerified by grep across the crate rather than at the two line numbers\nthe bead cites, since a refactor moves lines.",
+  "created_at": "2026-12-01T06:02:25.220991026Z"
+}
