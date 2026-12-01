@@ -116,6 +116,29 @@ pub struct CtLog {
     /// Submission base URL of the log. RFC 6962 §3 / §4 paths
     /// (`ct/v1/add-chain`, `ct/v1/get-proof-by-hash`, etc.) are
     /// resolved relative to this URL.
+    ///
+    /// # No invariant is enforced, and the trailing slash matters
+    ///
+    /// This crate stores the string and never dereferences it —
+    /// `pkix-ct` performs no I/O — so nothing here checks that it
+    /// parses as a URL, uses `https`, or ends in `/`. A caller that
+    /// builds request paths from it owns all three questions.
+    ///
+    /// The trailing slash is the one that silently changes behaviour.
+    /// Under RFC 3986 §5.3, resolving `ct/v1/get-proof-by-hash`
+    /// against `https://ct.example/logs/argon/` gives
+    /// `https://ct.example/logs/argon/ct/v1/get-proof-by-hash`, while
+    /// resolving it against `https://ct.example/logs/argon` discards
+    /// the last segment and gives
+    /// `https://ct.example/logs/ct/v1/get-proof-by-hash`. One of those
+    /// reaches the log.
+    ///
+    /// In practice the published list is uniform — all 35 entries of
+    /// the vendored Chrome v3 snapshot are `https` and all 35 end in
+    /// `/` — so a caller joining paths naively will work against it
+    /// today. That is an observation about one snapshot of one source,
+    /// not a guarantee this type makes, and a caller accepting a log
+    /// list from anywhere else should normalise rather than assume.
     pub url: String,
     /// When the log became usable — see [`UsableFrom`] for the three
     /// states and what each means for the window check.

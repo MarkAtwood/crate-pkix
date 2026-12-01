@@ -335,7 +335,29 @@ pub struct SctVerifier<V: SignatureVerifier> {
 
 impl<V: SignatureVerifier> SctVerifier<V> {
     /// Create an `SctVerifier` from a log list and a signature backend.
-    pub const fn new(logs: CtLogList, verifier: V) -> Self {
+    /// Not `const fn`, deliberately.
+    ///
+    /// It was, and the qualifier was unusable: there is no way to build
+    /// a [`CtLogList`] in a constant, because `CtLogList::new` is not
+    /// `const` and neither is `Default` or the `TryFrom<Vec<CtLog>>`
+    /// conversion. A caller writing
+    ///
+    /// ```text
+    /// const V: SctVerifier<DefaultVerifier> =
+    ///     SctVerifier::new(CtLogList::new(), DefaultVerifier);
+    /// ```
+    ///
+    /// gets E0015, "cannot call non-const associated function
+    /// `CtLogList::new` in constants". So the qualifier committed this
+    /// body to being const-evaluable forever — ruling out ever
+    /// validating the log list here, or interning anything — in
+    /// exchange for a capability nothing could use. See PKIX-ppbr.16.
+    ///
+    /// Making it const again means making `CtLogList::new` const first,
+    /// which is possible since `BTreeMap::new` is. Worth doing only if
+    /// a caller wants a compile-time verifier holding no logs, which
+    /// verifies nothing.
+    pub fn new(logs: CtLogList, verifier: V) -> Self {
         Self { logs, verifier }
     }
 
