@@ -432,6 +432,21 @@ pub trait AiaFetcher {
     ///   pre-parsed the response and the bytes do not look like a
     ///   DER certificate. Adapters that return the bytes verbatim
     ///   leave that classification to the caller.
+    ///
+    /// # This is the place to log a failure
+    ///
+    /// An implementation sees every failure, and sees `uri` alongside
+    /// the error. A consumer of the result does not: a chain build that
+    /// tries several URIs reduces them to one error by the time it
+    /// returns, and that error carries no URI at all. `pkix-chain`'s
+    /// `Error::Aia` holds whichever attempt happened to fail last,
+    /// which is neither the most severe nor the most diagnostic.
+    ///
+    /// So a deployment that wants to know why AIA did not complete
+    /// should record it here, where the pairing is still intact, rather
+    /// than expect it back from the error. A fetcher that wraps another
+    /// one and logs on the way through is a few lines; the caching
+    /// example above has the shape.
     fn fetch(&self, uri: &str) -> Result<Vec<u8>, AiaError>;
 
     /// Fetch multiple URIs in a single call.
