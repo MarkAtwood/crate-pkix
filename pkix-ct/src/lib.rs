@@ -147,6 +147,27 @@ pub enum Error {
     /// and by [`SctList::new`], which is the whole point of the latter
     /// existing.
     EmptySctList,
+
+    /// The certificate offered as the issuer is a Precertificate
+    /// Signing Certificate, which never signs a final certificate.
+    ///
+    /// RFC 6962 §3.1 lets a CA delegate precertificate signing to a
+    /// special-purpose certificate carrying `CA:true` and the extended
+    /// key usage `1.3.6.1.4.1.11129.2.4.4`. That certificate signs
+    /// submissions only; the CA itself signs the end-entity
+    /// certificate.
+    ///
+    /// So an embedded SCT's `issuer_key_hash` commits to the CA's key,
+    /// never the delegate's, and passing the delegate here produces a
+    /// hash the log never signed over. Reported as itself rather than
+    /// as [`InvalidSignature`](Self::InvalidSignature), because the
+    /// signature is intact and it is the reconstruction that is wrong
+    /// — a distinction worth hours to whoever hits it.
+    ///
+    /// The fix at the call site is to pass the certificate that issued
+    /// the delegate, which RFC 6962 §3.1 requires to be the same CA
+    /// that signs the end-entity certificate.
+    IssuerIsPrecertSigningCert,
     /// The leaf certificate carries more than one SCT-list extension.
     ///
     /// RFC 5280 §4.2 forbids a certificate from repeating an
@@ -228,6 +249,11 @@ impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::NoScts => f.write_str("certificate contains no SCTs"),
+            Self::IssuerIsPrecertSigningCert => f.write_str(
+                "the certificate offered as the issuer is a Precertificate Signing \
+                 Certificate (RFC 6962 §3.1); pass the CA that issued it, which is \
+                 the one that signs the end-entity certificate",
+            ),
             Self::InvalidSignature => f.write_str("SCT signature invalid"),
             Self::ParseError => f.write_str("SCT list parse error"),
             Self::UnsupportedVersion(v) => {

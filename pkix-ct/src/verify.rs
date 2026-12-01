@@ -90,6 +90,16 @@ const SCT_VERSION_V1: u8 = 0;
 /// signed over for a `precert_entry` SCT.
 const OID_SCT_LIST: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.4.1.11129.2.4.2");
 
+/// RFC 6962 §3.1's extended key usage for a Precertificate Signing
+/// Certificate. Its presence on a certificate offered as the issuer is
+/// a caller mistake, not a cryptographic failure; see
+/// [`Error::IssuerIsPrecertSigningCert`].
+const OID_PRECERT_SIGNING: ObjectIdentifier =
+    ObjectIdentifier::new_unwrap("1.3.6.1.4.1.11129.2.4.4");
+
+/// X.509 `extendedKeyUsage`, RFC 5280 §4.2.1.12.
+const OID_EXT_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.37");
+
 /// The DER content octets of [`OID_SCT_LIST`], for matching an
 /// `extnID` in the certificate's own bytes without decoding it.
 ///
@@ -388,14 +398,34 @@ impl<V: SignatureVerifier> SctVerifier<V> {
     ///
     /// # Caveats
     ///
-    /// - This entry point assumes the issuer cert IS the cert whose
-    ///   SubjectPublicKeyInfo the log committed to via
-    ///   `issuer_key_hash`. RFC 6962 §3.1 also allows "Precertificate
-    ///   Signing Certificates" (an intermediate with the CT EKU
-    ///   delegated to sign pre-cert submissions). When such an
-    ///   intermediate is in play, the caller must pass the Precert
-    ///   Signing Certificate's issuer, not the immediate signer.
-    ///   Detecting the delegated case is the caller's responsibility.
+    /// - Pass the certificate that issued `leaf_cert_der`. That is
+    ///   correct whether or not the precertificate was signed by a
+    ///   delegate, and there is nothing for a caller to detect.
+    ///
+    ///   An earlier version of this caveat said otherwise — that with
+    ///   a "Precertificate Signing Certificate" in play the caller must
+    ///   pass that certificate's issuer "not the immediate signer", and
+    ///   that detecting the case was their responsibility. Both halves
+    ///   were wrong. RFC 6962 §3.1 requires the delegate to be
+    ///   certified by "the CA certificate that will ultimately sign the
+    ///   end-entity TBSCertificate", so the delegate's issuer and the
+    ///   leaf's issuer are the same certificate; the instruction named
+    ///   the cert a caller would pass anyway, as though it were a trap.
+    ///
+    ///   The reconstruction is uniform because the RFC made it so. When
+    ///   a delegate signs the submission, §3.2 has the CA rewrite the
+    ///   precertificate's `issuer` and, where present, its
+    ///   `authorityKeyIdentifier` to match the final issuer — which is
+    ///   exactly what lets §3.2 say the TBSCertificate "can be
+    ///   reconstructed from the final certificate by extracting the
+    ///   TBSCertificate from it and deleting the SCT extension". That
+    ///   is what this function does.
+    ///
+    ///   Handing the delegate itself to this function is the one
+    ///   mistake available, and it is now refused by name:
+    ///   [`Error::IssuerIsPrecertSigningCert`] rather than
+    ///   [`Error::InvalidSignature`], because the signature is intact
+    ///   and it is the reconstruction that is wrong.
     /// - The verifier does NOT validate that `issuer_cert_der`
     ///   actually issued `leaf_cert_der`. Callers wanting that
     ///   guarantee compose this with `pkix-path` chain validation
@@ -1553,7 +1583,53 @@ fn tbs_without_sct_list(leaf_cert_der: &[u8]) -> Result<Vec<u8>> {
 ///
 /// Returns [`Error::ParseError`] if the cert or its SPKI cannot be
 /// parsed.
+/// Whether `cert_der` carries RFC 6962 §3.1's Precertificate Signing
+/// Certificate extended key usage.
+///
+/// Parsed with `x509-cert` rather than walked by hand because the
+/// answer decides an error message and nothing else: no byte of this
+/// feeds a hash, so the re-encoding hazard that
+/// [`tbs_without_sct_list`] exists to avoid does not apply here.
+///
+/// Answers `false` for anything it cannot read. This is a diagnostic,
+/// and a certificate too malformed to parse has a worse problem than
+/// its EKU; letting a parse failure here replace the real verification
+/// error would hide the thing the caller needs to see.
+fn is_precert_signing_cert(cert_der: &[u8]) -> bool {
+    let Ok(cert) = Certificate::from_der(cert_der) else {
+        return false;
+    };
+    let Some(exts) = cert.tbs_certificate().extensions() else {
+        return false;
+    };
+    // Counted rather than found, for the reason given at the SCT-list
+    // lookup above: two extensions of one kind is the shape where
+    // readers disagree, and `find` silently takes the first. A
+    // duplicate answers `false` here -- a certificate that malformed is
+    // not one this diagnostic should make claims about.
+    let mut matching = exts.iter().filter(|e| e.extn_id == OID_EXT_KEY_USAGE);
+    let Some(ext) = matching.next() else {
+        return false;
+    };
+    if matching.next().is_some() {
+        return false;
+    }
+    let Ok(ekus) = x509_cert::ext::pkix::ExtendedKeyUsage::from_der(ext.extn_value.as_bytes())
+    else {
+        return false;
+    };
+    ekus.0.contains(&OID_PRECERT_SIGNING)
+}
+
 fn issuer_key_hash_from_cert(issuer_cert_der: &[u8]) -> Result<[u8; 32]> {
+    // Guarded here rather than at the three public entry points that
+    // call this, because this is the one place the wrong key would be
+    // hashed and the mistake is identical at all of them: a
+    // Precertificate Signing Certificate's key is never what a log
+    // committed to. See `Error::IssuerIsPrecertSigningCert`.
+    if is_precert_signing_cert(issuer_cert_der) {
+        return Err(Error::IssuerIsPrecertSigningCert);
+    }
     let spki = spki_bytes(issuer_cert_der)?;
     let digest = Sha256::digest(spki);
     let mut out = [0u8; 32];

@@ -78,6 +78,57 @@ fn load_precert_oracle_sct() -> SignedCertificateTimestamp {
     SignedCertificateTimestamp::from_bytes(&sct_bytes).expect("parse precert sct.bin")
 }
 
+// --- the delegate, which is a caller mistake and not a crypto failure ----
+
+/// Handing a Precertificate Signing Certificate to the verifier as the
+/// issuer is named, not reported as `InvalidSignature`.
+///
+/// RFC 6962 §3.1 lets a CA delegate precertificate signing to a
+/// certificate carrying `CA:true` and EKU 1.3.6.1.4.1.11129.2.4.4. That
+/// delegate signs submissions only -- §3.1 requires it to be certified
+/// by "the CA certificate that will ultimately sign the end-entity
+/// TBSCertificate", and that CA signs the final certificate. So an
+/// embedded SCT's `issuer_key_hash` commits to the CA's key, never the
+/// delegate's.
+///
+/// Pass the delegate and the reconstruction is wrong, so the signature
+/// cannot match. The point of this test is the ERROR, not the failure:
+/// `InvalidSignature` sends a reader to look at the cryptography, where
+/// nothing is wrong. The distinction is worth a named variant.
+///
+/// The fixture is a bare delegate rather than a real one certified by
+/// the oracle CA, because the guard runs on the EKU before any
+/// signature work; making it genuine would add moving parts no
+/// assertion here reads. See its gen.py.
+#[test]
+fn a_precert_signing_certificate_as_issuer_is_named_not_blamed_on_the_signature() {
+    let logs = precert_oracle_log_list();
+    let v = SctVerifier::new(logs, DefaultVerifier);
+    let sct = load_precert_oracle_sct();
+    let leaf_der = read_fixture("precert-leaf-final.der");
+    let delegate_der = std::fs::read(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/precert-signing-cert/precert-signing-cert.der"),
+    )
+    .expect("precert-signing-cert fixture");
+
+    let err = v
+        .verify_sct_for_precert(&sct, &leaf_der, &delegate_der)
+        .expect_err("a delegate is never the key a log committed to");
+    assert_eq!(
+        err,
+        pkix_ct::Error::IssuerIsPrecertSigningCert,
+        "the delegate must be named; InvalidSignature would blame the crypto"
+    );
+
+    // The contrast that gives the assertion meaning: the real issuer
+    // still verifies, so the guard rejects the delegate specifically
+    // and has not broken the ordinary path.
+    let issuer_der = read_fixture("precert-issuer.der");
+    v.verify_sct_for_precert(&sct, &leaf_der, &issuer_der)
+        .expect("the actual issuer still verifies");
+}
+
 // --- positive ------------------------------------------------------------
 
 #[test]

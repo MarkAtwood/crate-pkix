@@ -2437,6 +2437,85 @@ fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
     // every candidate link here, and flattening first would throw away
     // the retained bytes it would otherwise use.
     let certs: Vec<&C> = pool.iter().collect();
+
+    // Which pool certs can actually reach an anchor.
+    //
+    // Needed because "something in the pool signs you" is not the same
+    // question as "something in the pool gets you home", and the gap
+    // between them is a real FPKI shape rather than a hypothetical. A
+    // CA that has issued a certificate to ITSELF under its own key --
+    // self-issued, RFC 5280 §3.2, not self-signed -- passes every test
+    // below: the name matches, it is a CA, and its key really does
+    // verify the signature, because it is the same key. But no path
+    // continues through it, since its own issuer is itself and it is
+    // not an anchor. Treating it as the issuer suppressed the AIA fetch
+    // that would have retrieved the certificate that does lead
+    // somewhere, and the build then failed with "no path found" having
+    // asked the network for nothing. Reported by Carl Wallace against
+    // an Entrust/FPKI chain; PKIX-aeog.
+    //
+    // Not fixed by excluding self-issued certificates, which would
+    // break key rollover: a link certificate is also self-issued, with
+    // a DIFFERENT key, and is a legitimate path member. The same
+    // Entrust bundle carries one of each. So the test is reachability,
+    // which admits the rollover link whose counterpart is present and
+    // refuses the dead end.
+    //
+    // The link graph is built once rather than re-derived per queued
+    // cert, so this adds O(pool²) signature checks where the walk below
+    // already spends O(queued × pool).
+    let signed_by_anchor: Vec<bool> = certs
+        .iter()
+        .map(|c| {
+            let iss = c.certificate().tbs_certificate().issuer();
+            anchors.iter().any(|a| {
+                pkix_path::names_match(&a.subject, iss)
+                    && signed_by(*c, &a.subject_public_key_info, verifier)
+            })
+        })
+        .collect();
+    // links[i] = pool indices whose key verifies certs[i]'s signature.
+    let links: Vec<Vec<usize>> = certs
+        .iter()
+        .map(|c| {
+            let iss = c.certificate().tbs_certificate().issuer();
+            certs
+                .iter()
+                .enumerate()
+                .filter(|(j, cand)| {
+                    let cc = cand.certificate();
+                    cc != c.certificate()
+                        && pkix_path::names_match(cc.tbs_certificate().subject(), iss)
+                        && pkix_path::cert_is_ca(cc).unwrap_or(false)
+                        && signed_by(*c, cc.tbs_certificate().subject_public_key_info(), verifier)
+                        && {
+                            let _ = j;
+                            true
+                        }
+                })
+                .map(|(j, _)| j)
+                .collect()
+        })
+        .collect();
+    let mut reaches_anchor = signed_by_anchor.clone();
+    // Fixed point over the link graph. Terminates because each round
+    // either marks a new index or stops, and there are finitely many.
+    loop {
+        let mut changed = false;
+        for i in 0..certs.len() {
+            if reaches_anchor[i] {
+                continue;
+            }
+            if links[i].iter().any(|&j| reaches_anchor[j]) {
+                reaches_anchor[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
     let mut visited = vec![false; certs.len()];
     let mut queue: Vec<&C> = vec![leaf];
     let mut orphans = Vec::new();
@@ -2460,7 +2539,13 @@ fn orphans_on_paths<'p, V: SignatureVerifier, C: PathCertificate>(
             {
                 continue;
             }
-            has_pool_issuer = true;
+            // Only an issuer that gets us home counts. See the
+            // reachability note above: a self-issued certificate of
+            // the real issuer satisfies every test on the way here
+            // and still ends the path.
+            if reaches_anchor[idx] {
+                has_pool_issuer = true;
+            }
             if !visited[idx] {
                 visited[idx] = true;
                 queue.push(cand);
