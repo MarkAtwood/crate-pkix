@@ -2793,6 +2793,24 @@ where
     //
     //     Complexity: O(A × N) where A = number of anchors, N = chain length.
     //     For the common case of O(1) matching anchors this is effectively O(N).
+    //
+    //     A caller validating many candidate chains against a large anchor
+    //     store pays that A per candidate, and the obvious optimisation --
+    //     identify the matching anchor once, outside the loop, and hand it
+    //     in -- IS NOT AVAILABLE. Two reasons, and the second is a
+    //     correctness one:
+    //
+    //       - candidates differ in their deepest certificate, so they do
+    //         not share an issuer DN to match against;
+    //       - more than one anchor may match a single DN, which is the
+    //         rollover case this loop exists to handle. Pre-selecting one
+    //         index would pick a key and fail when the other anchor holds
+    //         the one that signed.
+    //
+    //     What the A actually costs is a DN comparison under RFC 4518
+    //     string prep, not a signature verification; only an anchor whose
+    //     name matches reaches the expensive work. So the loop is wide and
+    //     shallow by design. See PKIX-wnnn.9.
     let last_cert = chain.last().ok_or(Error::NoTrustedPath)?.certificate();
     let is_self_issued = names_match(
         last_cert.tbs_certificate().issuer(),
