@@ -1,0 +1,7 @@
+{
+  "id": "1796084681935794137-1",
+  "issue_id": "PKIX-ady7",
+  "author": "Mark Atwood",
+  "text": "All eleven children closed, and the deliverables verified present rather\nthan inferred from the children:\n\n  - pkix-difftest/baseline-pkits.md, baseline-limbo.md,\n    baseline-ct-tier3.md and their -analysis.md companions\n  - third_party/pkits-expectations/ with aosp, bouncycastle, go and\n    heimdal extracted, plus table.json -- the six-implementation PKITS\n    table ady7.3.5 called for\n\nNothing at the epic level remains. Closing.",
+  "created_at": "2026-12-01T00:24:41.935794137Z"
+}

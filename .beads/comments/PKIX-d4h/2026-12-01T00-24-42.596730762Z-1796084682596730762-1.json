@@ -1,0 +1,7 @@
+{
+  "id": "1796084682596730762-1",
+  "issue_id": "PKIX-d4h",
+  "author": "Mark Atwood",
+  "text": "All eight children closed, and spot-checked in the code rather than\ntaken on trust, because a closed child is not evidence the edit landed:\n\n  - non_exhaustive present on SignedCertificateTimestamp (sct.rs:58),\n    CtLog (log_list.rs:103), SignedTreeHead (verify.rs:942) and\n    MerkleAuditPath (verify.rs:990) -- d4h.1, .2, .3\n  - SctList is a newtype over a PRIVATE Vec (sct.rs:188) -- d4h.6\n  - both the x509_entry and precert_entry branches exist, as\n    verify_sct_for_cert and verify_sct_for_precert -- d4h.5\n  - verify_embedded_scts_with_report returns EmbeddedSctReport, so\n    failures are no longer coalesced into count=0 -- d4h.8\n\nA first check grepped only pkix-ct/src/lib.rs and found one\nnon_exhaustive, which looked like three unfinished children. The types\nlive in sct.rs, log_list.rs and verify.rs; the grep was mis-scoped, not\nthe work. Worth recording because the same mistake would read as a\nregression next time.\n\nNothing at the epic level remains. Closing.",
+  "created_at": "2026-12-01T00:24:42.596730762Z"
+}
