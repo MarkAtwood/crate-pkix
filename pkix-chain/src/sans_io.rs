@@ -99,6 +99,23 @@ pub struct ChainBuildState<C = Certificate> {
     /// The most recent AIA failure, surfaced if reassembly ultimately fails.
     /// A fetch that failed is more informative to report than "no path
     /// found", which is what the path builder would otherwise say.
+    /// The most recent fetch failure, which is the one a caller will see.
+    ///
+    /// Last wins, and earlier failures are discarded rather than
+    /// collected. With five URIs where the first fails to resolve and the
+    /// fifth answers 404, the caller is told about the 404 and never
+    /// learns that a name did not resolve.
+    ///
+    /// "Last" means the last failing entry of the last batch absorbed,
+    /// which follows the order the certificates listed their URIs. From
+    /// outside this crate that order is arbitrary, so the surviving error
+    /// is not the most severe or the most diagnostic one -- only the
+    /// latest.
+    ///
+    /// It stays a single `Option` because [`Error::Aia`] carries exactly
+    /// one [`AiaError`]. Reporting every failure means changing that
+    /// public shape, which is a breaking change and a deliberate
+    /// decision rather than a detail to settle here.
     last_aia_error: Option<AiaError>,
     iteration: usize,
 }
@@ -196,7 +213,18 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
             if excluded_uri.is_none() {
                 excluded_uri = aia_extract::ca_issuers_unsupported_uris(cert).next();
             }
-            for uri in aia_extract::ca_issuers_http_uris(cert).take(self.config.max_uris_per_cert) {
+            // `max_uris_per_cert` caps URIs FOLLOWED, which is what its
+            // rustdoc promises, so it is counted here rather than imposed
+            // as `.take()` on the iterator. Under `.take()` a URI skipped
+            // for being a duplicate still consumed a slot: a certificate
+            // listing `http://a`, `HTTP://A` and `http://b` with a cap of
+            // two followed only `http://a`, because the second spelling
+            // used the second slot and `http://b` was never examined.
+            let mut followed = 0usize;
+            for uri in aia_extract::ca_issuers_http_uris(cert) {
+                if followed == self.config.max_uris_per_cert {
+                    break;
+                }
                 // Keyed on the RFC 3986 §6.2.2.1 form, not the raw string:
                 // `is_http_scheme` accepts `HTTP://` as readily as
                 // `http://`, so two spellings of one URI used to arrive
@@ -214,6 +242,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
                 // The fetcher gets what the certificate published, never
                 // the folded key.
                 new_uris.push(uri);
+                followed += 1;
             }
         }
 

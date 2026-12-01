@@ -568,9 +568,19 @@ pub enum Error {
     /// `Error::Aia(AiaError::FetchingDisabled)` on the first incomplete
     /// chain.
     ///
-    /// Carries the underlying [`pkix_aia::AiaError`] from the last
-    /// fetch attempt; earlier failures are dropped because only the
-    /// final blocker determines the outcome.
+    /// Carries the underlying [`pkix_aia::AiaError`] from the most
+    /// recent failing fetch. Earlier failures are discarded, and the
+    /// surviving one has no special standing: it is whichever attempt
+    /// happened to be processed last, not the most severe or the most
+    /// diagnostic. A build whose first round failed to resolve a name
+    /// and whose second round got a 404 reports the 404.
+    ///
+    /// The attempt order is implementation-defined. Today it is
+    /// round-major, then by orphaned certificate within a round, then by
+    /// `caIssuers` encoding order within a certificate — but nothing here
+    /// is a contract, and a caller that needs to know which URI failed
+    /// should read it off the [`pkix_aia::AiaError`] rather than infer it
+    /// from position.
     ///
     /// The order is the **certificate's**, not the caller's: the URIs
     /// come from each certificate's `authorityInfoAccess` extension, in
@@ -1699,10 +1709,28 @@ where
 /// - [`Error::Revocation`] — a cert in the chain other than `chain[0]`
 ///   was revoked, or `chain[0]` was revoked without the
 ///   `id-pkix-ocsp-nocheck` extension being present.
-/// - [`Error::OcspDelegation`] — the responder cert was not delegated
-///   by the supplied `issuer`. Two failure modes: (a) the responder
-///   cert's issuer DN does not match `issuer.subject`, or (b) the
-///   responder cert's signature does not verify under `issuer`'s SPKI.
+/// - [`Error::OcspDelegation`] — three failure modes, not two. (a) the
+///   responder cert's issuer DN does not match `issuer.subject`, (b) the
+///   responder cert's signature does not verify under `issuer`'s SPKI,
+///   or (c) `chain` is empty, reported as
+///   [`OcspDelegationKind::EmptyChain`].
+///
+///   (c) is why this function differs from every other wrapper here. The
+///   others call [`verify_chain`] first, which rejects an empty chain
+///   with [`Error::PathBuild`], and only then index `chain[0]`; their
+///   `debug_assert!(!chain.is_empty())` records that reliance rather
+///   than performing a check. This one cannot do that. It has to read
+///   `chain[0]` *before* delegating, because whether `chain[0]` carries
+///   `id-pkix-ocsp-nocheck` decides how the `NoCheckShim` is built, and
+///   that shim is an argument to [`verify_chain`]. So the guard happens
+///   here or it is an index panic.
+///
+///   The consequence for a caller is that one empty chain produces two
+///   different errors depending on which wrapper received it:
+///   `Error::PathBuild` from the other seven, `Error::OcspDelegation`
+///   with [`OcspDelegationKind::EmptyChain`] from this one. That is
+///   stated rather than smoothed over, because changing it would mean
+///   either a breaking error change or an index panic.
 ///   The cryptographic binding (b) is required by RFC 6960 §4.2.2.2 —
 ///   DN equality alone admits a DN-twin attack in cross-signed
 ///   topologies.

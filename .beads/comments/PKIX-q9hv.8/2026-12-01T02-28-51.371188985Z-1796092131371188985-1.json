@@ -1,0 +1,7 @@
+{
+  "id": "1796092131371188985-1",
+  "issue_id": "PKIX-q9hv.8",
+  "author": "Mark Atwood",
+  "text": "Fixed, and half of it had already been fixed by someone earlier.\n\nThe bead named two wrong claims at the Error::Aia rustdoc. The first --\n\"the chain builder iterates URIs in caller-supplied order\" -- is already\ngone, replaced by an accurate note that the order is the certificate's\nand that a caller supplies no URI list at all, with a line recording\nthat the old wording \"would have had a caller looking for a knob that\ndoes not exist\".\n\nThe second survived: \"earlier failures are dropped BECAUSE only the\nfinal blocker determines the outcome.\" That is the false causal claim\nthis bead is really about. The last error has no special standing; it is\nwhichever attempt was processed last. The doc now says so, gives the\nconcrete case (a first round that cannot resolve a name and a second\nthat gets a 404 reports the 404), and states the attempt order as\nimplementation-defined rather than contractual -- round-major, then by\norphaned certificate, then by caIssuers encoding order -- with the\nadvice to read the failing URI off the AiaError instead of inferring it\nfrom position.\n\nPaired with q9hv.24, which documents the same choice on the private\nlast_aia_error field and stays open for the behaviour itself: reporting\nevery failure means changing what Error::Aia carries, which is a\nbreaking change.",
+  "created_at": "2026-12-01T02:28:51.371188985Z"
+}

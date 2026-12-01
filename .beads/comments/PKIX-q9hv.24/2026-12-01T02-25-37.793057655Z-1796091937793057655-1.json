@@ -1,0 +1,7 @@
+{
+  "id": "1796091937793057655-1",
+  "issue_id": "PKIX-q9hv.24",
+  "author": "Mark Atwood",
+  "text": "Half done. The silence is fixed; the dropping is not, deliberately.\n\nThe field had no rustdoc at all, so \"silently\" was accurate. It now\ndocuments what a caller loses: with five URIs where the first fails to\nresolve and the fifth answers 404, the caller is told about the 404 and\nnever learns a name did not resolve. It also says what \"last\" means --\nthe last failing entry of the last batch, following the order the\ncertificates listed their URIs, which from outside this crate is\narbitrary. So the surviving error is not the most severe or the most\ndiagnostic, only the latest.\n\nWhat is NOT changed is the behaviour, and the reason is a public shape:\nError::Aia carries exactly one AiaError. Collecting every failure means\nchanging that variant, which is a breaking change for every caller\nmatching on it, and that is a decision to take deliberately rather than\na side effect of closing a P3.\n\nRetitling to the part that is still open. The question for whoever takes\nit is not \"should earlier errors be kept\" -- clearly yes -- but what\nError::Aia should become: a Vec, a first-plus-count, or a separate\nricher type the wrappers can opt into.",
+  "created_at": "2026-12-01T02:25:37.793057655Z"
+}

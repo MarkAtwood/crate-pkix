@@ -34,6 +34,10 @@ const LEAF_NO_AIA_DER: &[u8] = include_bytes!("fixtures/leaf-via-intermediate-no
 /// scheme and host case. See fixtures/aia-case-variant-uris/gen.py.
 const LEAF_CASE_VARIANT_AIA_DER: &[u8] =
     include_bytes!("fixtures/aia-case-variant-uris/leaf-case-variant-aia.der");
+/// A leaf listing `First.p7c` twice (differing in scheme and host case)
+/// and then a distinct `Second.p7c`. See the same gen.py.
+const LEAF_DUP_AND_DISTINCT_AIA_DER: &[u8] =
+    include_bytes!("fixtures/aia-case-variant-uris/leaf-dup-and-distinct-aia.der");
 
 fn load(der: &[u8]) -> Certificate {
     use x509_cert::der::Decode as _;
@@ -344,6 +348,53 @@ fn one_uri_in_two_cases_is_fetched_once() {
     assert_eq!(
         requested[0], "http://ca.example/Issuer.p7c",
         "the fetcher must receive the published URI, not a normalised one"
+    );
+}
+
+/// A duplicate spelling does not consume one of `max_uris_per_cert`.
+///
+/// The cap documents itself as the number of URIs *followed*. It used to
+/// be imposed as `.take(n)` on the URI iterator, which counts URIs
+/// *examined*, so a spelling skipped as a duplicate still spent a slot.
+/// This fixture lists
+///
+///   http://ca.example/First.p7c
+///   HTTP://CA.EXAMPLE/First.p7c
+///   http://ca.example/Second.p7c
+///
+/// and the default cap is 2. Under `.take(2)` only `First.p7c` was ever
+/// followed: the second spelling took the remaining slot and was then
+/// discarded as a duplicate, and `Second.p7c` was never looked at. Both
+/// distinct resources must be followed instead.
+#[test]
+fn a_duplicate_spelling_does_not_spend_a_per_cert_slot() {
+    let anchors = [TrustAnchor::from_cert(load(TRUST_ANCHOR_DER))
+        .expect("fixture CA is a usable trust anchor")];
+    let policy = policy();
+    let config = AiaConfig::default();
+    assert_eq!(
+        config.max_uris_per_cert, 2,
+        "this test is written for a cap of 2"
+    );
+    let b = builder(&anchors, &policy, &config);
+
+    let chain = [load(LEAF_DUP_AND_DISTINCT_AIA_DER)];
+    let mut requested: Vec<String> = Vec::new();
+
+    let _ = b.build_with(&chain, |uris| {
+        for uri in uris {
+            requested.push((*uri).to_owned());
+        }
+        uris.iter().map(|_| Ok(Vec::new())).collect()
+    });
+
+    assert_eq!(
+        requested,
+        vec![
+            "http://ca.example/First.p7c".to_owned(),
+            "http://ca.example/Second.p7c".to_owned(),
+        ],
+        "the cap counts URIs followed, so a duplicate must not cost a slot"
     );
 }
 
