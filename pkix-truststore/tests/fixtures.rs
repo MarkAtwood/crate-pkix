@@ -535,14 +535,39 @@ fn truncated_pem_block_errors() {
     }
 }
 
+/// An intact frame around an unusable body is one rejected entry, not a
+/// failed bundle.
+///
+/// This asserted `Err` until the loader learned to tell doubt about a
+/// certificate from doubt about the delimitation. The frame here opened
+/// and closed and contains exactly one unusable thing, so there is
+/// nothing in question except that one entry.
+///
+/// Dropping an anchor is fail-closed -- it makes legitimate certificates
+/// fail to validate and can never make a forged one validate -- so
+/// recovering the rest of a bundle costs correctness nothing. A caller
+/// who needs the old all-or-nothing behaviour checks
+/// `LoadedAnchors::is_clean`.
 #[test]
-fn garbage_after_begin_boundary_errors() {
-    // BEGIN/END frame present but the base64 body is non-PEM-valid.
+fn garbage_after_begin_boundary_is_one_rejected_entry() {
     let bad = b"-----BEGIN CERTIFICATE-----\n!!!not base64!!!\n-----END CERTIFICATE-----\n";
-    let err = from_pem(bad);
+    let loaded =
+        from_pem(bad).expect("an intact frame around garbage is a rejection, not a failure");
     assert!(
-        matches!(err, Err(Error::Pem(_)) | Err(Error::Der(_))),
-        "expected Pem or Der error, got {err:?}",
+        loaded.anchors.is_empty(),
+        "nothing in that input is an anchor, got {}",
+        loaded.anchors.len()
+    );
+    assert_eq!(
+        loaded.rejected.len(),
+        1,
+        "the one unusable block must be reported, got {:?}",
+        loaded.rejected
+    );
+    assert_eq!(loaded.rejected[0].index, 0, "and at its own block index");
+    assert!(
+        !loaded.is_clean(),
+        "a bundle carrying a rejection is not clean, which is how a strict caller still refuses it"
     );
 }
 

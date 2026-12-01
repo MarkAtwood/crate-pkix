@@ -11,6 +11,32 @@
 //! said about profile refusals: a bundle is a collection, so one unusable
 //! certificate in it is not a reason to withhold the rest.
 //!
+//! # Where recovery stops
+//!
+//! It stops at doubt about the DELIMITATION, and that is tested for
+//! rather than inferred from a block failing to decode. Two shapes are
+//! refused and the whole bundle fails:
+//!
+//! - a block containing an embedded `BEGIN`, meaning its own `END` was
+//!   damaged and the boundary search swallowed at least one following
+//!   certificate;
+//! - a block with no `END` at all, meaning the file stops mid-block and
+//!   entries past the cut were gone before the loader saw them.
+//!
+//! Everything else is recovered, including bodies that are not DER and
+//! base64 the PEM reader refuses. An earlier revision made all of those
+//! fatal too, reasoning that corrupt base64 might leave later blocks
+//! misaligned; the delimitation is done by searching for boundary
+//! strings before any body is decoded, so a corrupt body cannot
+//! misalign its neighbours, and the shape that can is now named
+//! directly.
+//!
+//! The asymmetry is deliberate. Losing an anchor is fail-closed: it
+//! makes legitimate certificates fail to validate and can never make a
+//! forged one validate. So recovering what can be delimited
+//! unambiguously is cheap, while the swallowed-certificate case is worth
+//! refusing over precisely because its loss would be invisible.
+//!
 //! # The undecodable block
 //!
 //! Built here rather than taken from the corpus, so the test is
@@ -95,23 +121,89 @@ fn a_bundle_of_only_undecodable_blocks_yields_no_anchors_and_two_rejections() {
     );
 }
 
-/// A PEM-level failure is still fatal, which is the distinction the change
-/// rests on.
+/// Corrupt base64 inside an intact frame is one rejection, not a failed
+/// bundle.
 ///
-/// Corrupt base64 means the file may be truncated mid-block and later
-/// blocks may be misaligned, so the doubt is about the delimitation rather
-/// than about one certificate. Would catch a loosening that swept PEM
-/// failures into `rejected` too, which would let a truncated bundle load as
-/// though it were merely imperfect.
+/// This asserted `Err(Error::Pem(_))` for a long time, and its own
+/// comment explained why: corrupt base64 might mean the file is
+/// truncated and later blocks are misaligned, so the doubt was taken to
+/// be about the delimitation rather than about one certificate. It
+/// warned that a loosening here "would let a truncated bundle load as
+/// though it were merely imperfect".
+///
+/// That warning was right, and it is the reason the loosening tests for
+/// the two dangerous shapes directly instead of inferring them from a
+/// decode failure. A truncated bundle has no closing `END`, and
+/// `an_unterminated_block_fails_the_whole_bundle` below still pins that.
+/// A bundle whose `END` was damaged contains an embedded `BEGIN`, and
+/// `a_damaged_end_boundary_is_fatal_because_it_swallows_a_certificate`
+/// pins that. Neither can reach `rejected`.
+///
+/// What is left — a frame that opened, closed, and holds one unusable
+/// body — says nothing about any other block, so it is reported as the
+/// one entry it is.
 #[test]
-fn a_malformed_pem_block_still_fails_the_whole_bundle() {
+fn corrupt_base64_in_an_intact_frame_is_one_rejected_entry() {
     let good = CERT1_PEM.trim_end();
     let corrupt = "-----BEGIN CERTIFICATE-----\nnot!valid!base64!\n-----END CERTIFICATE-----";
 
-    let result = from_pem(format!("{good}\n{corrupt}\n").as_bytes());
+    let loaded = from_pem(format!("{good}\n{corrupt}\n").as_bytes())
+        .expect("an intact frame around corrupt base64 must not fail the bundle");
+    assert_eq!(
+        loaded.anchors.len(),
+        1,
+        "the good certificate must still load"
+    );
+    assert_eq!(
+        loaded.rejected.len(),
+        1,
+        "and the corrupt block must be reported, got {:?}",
+        loaded.rejected
+    );
+    assert_eq!(
+        loaded.rejected[0].index, 1,
+        "at its own position in the bundle"
+    );
     assert!(
-        matches!(result, Err(Error::Pem(_))),
-        "corrupt base64 must remain a PEM error, got {result:?}"
+        !loaded.is_clean(),
+        "a caller needing the old all-or-nothing behaviour refuses on is_clean"
+    );
+}
+
+/// A damaged `END` merges two blocks, and that stays fatal.
+///
+/// This is what makes recovering the test above safe. With the first
+/// entry's `END` mangled, the boundary search runs from the first
+/// `BEGIN` to the SECOND block's `END` and swallows a perfectly good
+/// certificate. Recording one rejection here would lose an anchor
+/// nobody knows was there, and a caller counting `rejected` would see
+/// one problem where there were two.
+///
+/// Losing an anchor is otherwise fail-closed and therefore tolerable —
+/// it makes legitimate certificates fail, never forged ones pass. This
+/// case is the exception worth refusing over, because the loss is
+/// invisible.
+#[test]
+fn a_damaged_end_boundary_is_fatal_because_it_swallows_a_certificate() {
+    let good = CERT1_PEM.trim_end();
+    let damaged = good.replacen("-----END CERTIFICATE-----", "-----END CERTIFICATEX----", 1);
+    let bundle = format!("{damaged}\n{good}\n");
+
+    assert_eq!(
+        bundle.matches("-----BEGIN CERTIFICATE-----").count(),
+        2,
+        "two BEGIN markers"
+    );
+    assert_eq!(
+        bundle.matches("-----END CERTIFICATE-----").count(),
+        1,
+        "but one END, which is what merges the blocks"
+    );
+
+    let result = from_pem(bundle.as_bytes());
+    assert!(
+        matches!(result, Err(Error::Pem(_)) | Err(Error::Der(_))),
+        "a merged block must fail the bundle rather than hide a certificate, got {result:?}"
     );
 }
 

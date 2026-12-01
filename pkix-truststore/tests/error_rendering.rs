@@ -28,9 +28,15 @@ fn every_variant() -> Vec<(&'static str, Error)> {
         io::ErrorKind::NotFound,
         "no such file or directory",
     )));
+    // A `BEGIN` with no `END`, not merely an undecodable body between
+    // intact boundaries. The latter stopped producing this variant when
+    // the loader learned to tell doubt about one certificate from doubt
+    // about the delimitation: an intact frame around garbage is now one
+    // entry in `LoadedAnchors::rejected`. `Error::Pem` is still reached
+    // by both of the cases that remain fatal, an unterminated block and
+    // a block containing an embedded `BEGIN`; this uses the first.
     let pem_err =
-        from_pem(b"-----BEGIN CERTIFICATE-----\nnot base64!\n-----END CERTIFICATE-----\n")
-            .expect_err("undecodable PEM");
+        from_pem(b"-----BEGIN CERTIFICATE-----\nnot base64!\n").expect_err("undecodable PEM");
     let der_err = from_der(&[0x30, 0x01, 0xff]).expect_err("undecodable DER");
     let none = from_pem(b"no markers here").expect_err("no certificates");
     // A certificate whose critical `NameConstraints` cannot be parsed

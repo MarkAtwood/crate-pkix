@@ -704,9 +704,13 @@ pub struct RejectedAnchor {
 ///
 /// # One unusable block
 ///
-/// A block whose PEM decodes but whose DER body is not a `Certificate`
-/// is recorded as a [`RejectedAnchor`] carrying its block index and
-/// [`pkix_path::Error::Der`], and the rest of the bundle loads. This used
+/// A block that cannot be turned into a `Certificate` is recorded as a
+/// [`RejectedAnchor`] carrying its block index and
+/// [`pkix_path::Error::Der`], and the rest of the bundle loads. That
+/// covers a well-formed DER body which is not a certificate, a body
+/// which is not DER at all, and base64 the PEM reader refuses -- every
+/// case where the `BEGIN`/`END` frame opened, closed, and contained one
+/// unusable thing. This used
 /// to fail the whole call, because `Certificate::load_pem_chain` stops at
 /// the first block it cannot decode — so three malformed certificates in
 /// the FIDO Alliance's 267-root metadata bundle yielded no anchors at
@@ -715,29 +719,35 @@ pub struct RejectedAnchor {
 /// step earlier: a bundle is a collection, and one unreadable
 /// certificate in it is not a reason to withhold the rest.
 ///
-/// A PEM-level failure is still fatal, and the distinction is the point.
-/// Corrupt base64, a missing `END`, or unexpected bytes after the last
-/// one mean the file may be truncated mid-block and every block after it
-/// may be misaligned — the doubt is about the delimitation itself. A
-/// well-formed block whose body is not a certificate casts no such
-/// doubt: the envelope delimited it correctly and exactly one
-/// certificate is unusable.
+/// Doubt about the DELIMITATION is still fatal, and that distinction is
+/// the point. It is detected directly rather than guessed at from a
+/// decode failure, because the two cases leave evidence:
 ///
-/// The line falls at DER well-formedness, not at certificate-ness, which
-/// is worth stating because "whose DER body is not a `Certificate`" does
-/// not obviously imply it. Both of these blocks carry intact boundaries
-/// and valid base64:
+/// - **An embedded `BEGIN`.** The `END` that should have closed this
+///   block was damaged, so the boundary search ran on to the next
+///   block's `END` and swallowed everything between. Recording one
+///   rejection would silently discard however many usable certificates
+///   are inside it — the caller would see one problem where there were
+///   several, and could not tell that a certificate had gone missing.
+/// - **No `END` at all.** The file stops mid-block, so entries past the
+///   cut were gone before the loader saw them. One rejection would
+///   describe a truncated file as a single bad entry.
 ///
-/// - a body that decodes to `SEQUENCE { INTEGER 1 }` is a well-formed DER
-///   document that is not a certificate, so it is recorded in
-///   [`rejected`](LoadedAnchors::rejected) and the bundle loads;
-/// - a body that decodes to arbitrary bytes, DER or not, fails inside
-///   `der::Document::from_pem` -- which validates the document's own
-///   encoding, not just the base64 -- and is therefore fatal.
+/// Unexpected bytes after the last `END` are fatal for the same reason.
 ///
-/// So "corrupt base64" above is really "anything `Document::from_pem`
-/// refuses", and that includes base64 that decodes cleanly to something
-/// which is not a DER document.
+/// Anything else is a fact about one certificate and is reported as one.
+/// Earlier revisions made every PEM-level failure fatal, on the grounds
+/// that truncation leaves "every block after it misaligned". The
+/// delimitation here is done by searching for the boundary strings
+/// before any body is decoded, so a corrupt body cannot misalign its
+/// neighbours; what can is a damaged boundary, which is what the first
+/// bullet now tests for by name.
+///
+/// This matters because losing an anchor is fail-closed. A dropped
+/// anchor makes legitimate certificates fail to validate; it can never
+/// make a forged one validate. So recovering as much of a damaged
+/// bundle as can be delimited unambiguously costs correctness nothing,
+/// while refusing the file costs the caller every anchor in it.
 ///
 /// Callers that require a clean bundle check [`LoadedAnchors::is_clean`],
 /// which does not distinguish the two kinds of rejection — the `source`
@@ -844,6 +854,7 @@ fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
         // what is wrong with it: synthesising an error here would mean
         // choosing which `der::ErrorKind::Pem` to claim, and the reader
         // knows.
+        let mut unterminated = false;
         let block = match find(rest, END_BOUNDARY) {
             Some(end) => {
                 let (block, tail) = rest.split_at(end + END_BOUNDARY.len());
@@ -853,6 +864,7 @@ fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
             None => {
                 let block = rest;
                 rest = &[];
+                unterminated = true;
                 block
             }
         };
@@ -868,7 +880,44 @@ fn load_blocks(bytes: &[u8]) -> Result<LoadedAnchors> {
         // the common path does not allocate; non-UTF-8 becomes
         // replacement characters that the reader then rejects as PEM.
         let text = String::from_utf8_lossy(block);
-        let (_, doc) = der::Document::from_pem(&text).map_err(map_pem_chain_error)?;
+        let doc = match der::Document::from_pem(&text) {
+            Ok((_, doc)) => doc,
+            // A block this reader refuses is only safe to record on its
+            // own when the block really is one block. Two things say it
+            // may not be, and both are TESTED for rather than inferred
+            // from the decode failure:
+            //
+            //  - an embedded `BEGIN`. The `END` that should have closed
+            //    this block was damaged, so the search above ran on to
+            //    the NEXT block's `END` and swallowed everything
+            //    between. Recording one rejection here would silently
+            //    discard however many usable certificates are inside,
+            //    and a caller counting `rejected` would see one problem
+            //    where there were two or ten.
+            //
+            //  - no `END` at all. The file stops mid-block, so entries
+            //    past the cut were gone before this loop could see them.
+            //    One rejection would describe a truncated file as a
+            //    single bad entry.
+            //
+            // Anything else leaves the delimitation unambiguous: the
+            // frame opened, closed, and contained one unusable thing.
+            // That is a fact about one certificate, so it is reported as
+            // one, which is the distinction the "One unusable block"
+            // section on `from_pem` draws.
+            Err(e) => {
+                let swallowed_a_begin = find(&block[BEGIN_BOUNDARY.len()..], BEGIN_BOUNDARY);
+                if unterminated || swallowed_a_begin.is_some() {
+                    return Err(map_pem_chain_error(e));
+                }
+                rejected.push(RejectedAnchor {
+                    index,
+                    source: pkix_path::Error::Der(DerError::new(e)),
+                });
+                index += 1;
+                continue;
+            }
+        };
 
         match Certificate::from_der(doc.as_bytes()) {
             // `AsPublished`: a certificate that deviates from the
