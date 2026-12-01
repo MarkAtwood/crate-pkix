@@ -46,6 +46,20 @@ serde = { workspace = true, optional = true, features = ["derive", "std"] }
 # section of the crate documentation for what that does and does not
 # establish.
 
+[dev-dependencies]
+# tests/discovery.rs compares this crate's partial-tolerant loading against
+# the all-or-nothing `pkix_truststore::from_pem_file`, which sits behind
+# pkix-truststore's `fs` feature. The library itself only NAMES that
+# function, in prose and an intra-doc link, so `fs` belongs here rather
+# than in [dependencies] where it would be forced on every consumer.
+#
+# Left off, `cargo test -p pkix-truststore-system --all-features` did not
+# compile, and so ran none of this crate's tests. The workspace gate never
+# saw it: `cargo test --workspace --all-features` has another member turn
+# `fs` on and feature unification covers the gap. See PKIX-sqek.16 for the
+# same bug in pkix-chain, found the same way.
+pkix-truststore = { workspace = true, features = ["fs"] }
+
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 # Safe wrapper over Security.framework; keeps this crate free of `unsafe`.
 security-framework = "3.7"

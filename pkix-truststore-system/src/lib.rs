@@ -38,7 +38,16 @@
 //!
 //! # Why this is not just `from_pem_file`
 //!
-//! [`pkix_truststore::from_pem_file`] is one call, and a consumer who
+//! <!-- `pkix_truststore::from_pem_file` is named in code formatting
+//! rather than linked throughout this file. It sits behind
+//! pkix-truststore's `fs` feature, which nothing here enables: the
+//! library only discusses that function, and forcing `fs` on every
+//! consumer to make a doc link resolve would be the wrong trade. An
+//! intra-doc link would be broken in the published docs, since
+//! docs.rs's `all-features` covers this crate's own features and none
+//! of them propagate `pkix-truststore/fs`. -->
+//!
+//! `pkix_truststore::from_pem_file` is one call, and a consumer who
 //! knows their deployment can use it directly. Two things make a system
 //! adapter worth having anyway.
 //!
@@ -459,7 +468,7 @@ pub fn from_system_with_report() -> Result<(Vec<TrustAnchor>, LoadReport)> {
 /// Load trust anchors from one PEM bundle, skipping entries that cannot
 /// be converted.
 ///
-/// The lenient counterpart to [`pkix_truststore::from_pem_file`], for a
+/// The lenient counterpart to `pkix_truststore::from_pem_file`, for a
 /// bundle the caller did not curate. Useful when a deployment knows its
 /// store's location and wants the skip-and-report behaviour anyway.
 ///
