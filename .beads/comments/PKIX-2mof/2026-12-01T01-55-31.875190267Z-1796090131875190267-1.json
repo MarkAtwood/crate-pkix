@@ -1,0 +1,7 @@
+{
+  "id": "1796090131875190267-1",
+  "issue_id": "PKIX-2mof",
+  "author": "Mark Atwood",
+  "text": "(continuing the correction above, which the shell truncated mid-sentence)\n\n...and it would also break the dotted ID's relationship to its own name.\n\nSo the state is: the epic's own work shipped, 16 of 17 children are\nclosed, and it stays OPEN against one child blocked on a third party.\n\nIf 2mof.16 should be reparented on its own merits, that is a separate\ndecision to take deliberately, not a side effect of wanting a closed\nepic.\n\nThe truncation above was my own quoting error in a shell command, not a\nbd fault. Noting it so the half-sentence is not read as bd mangling\ninput.",
+  "created_at": "2026-12-01T01:55:31.875190267Z"
+}

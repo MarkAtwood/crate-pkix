@@ -1,0 +1,7 @@
+{
+  "id": "1796090111299083970-1",
+  "issue_id": "PKIX-2mof",
+  "author": "Mark Atwood",
+  "text": "CORRECTION to the comment above, and to commit 2f8e8e5c.\n\nThat comment ends \"Closing.\" and the commit message says \"PKIX-2mof\ncloses with this\". Neither happened. bd refused:\n\n  cannot close PKIX-2mof: 1 open child issue(s)\n\nIt counts 2mof.16 as open because blocked is a stored status, not a\nclosed one, and it is right to. The commit message is pushed and stands\nas written; this comment is the correction, since the history is the\nchangelog and is not rewritten.\n\nLeaving the epic OPEN rather than working around the refusal. Two ways\nround it were available and both were declined:\n\n  --force would override a true signal. The epic does have unfinished\n  work beneath it.\n\n  bd update 2mof.16 --parent \"\" would detach the child and let the epic\n  close. Defensible on the merits -- 2mof.16 is a corpus-expansion task\n  that was misfiled under an anchor-validation epic -- but doing it in\n  order to close the parent is making the board look finished rather\n  than finishing anything, and it would also break the dotted IDs",
+  "created_at": "2026-12-01T01:55:11.29908397Z"
+}
