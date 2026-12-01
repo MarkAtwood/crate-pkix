@@ -899,3 +899,66 @@ fn review_aia_default_depth_is_bounded_and_small() {
          if the change is intended, say why here"
     );
 }
+
+/// `is_aia_recoverable` is an allowlist, and that is the property worth
+/// defending: a `pkix_path::Error` variant it does not name is **not**
+/// AIA-recoverable, so a future variant defaults to fatal rather than
+/// to "try fetching". The existing tests all drive the positive
+/// direction — a listed variant triggers a fetch — and would keep
+/// passing if the predicate were rewritten as a denylist, which would
+/// silently invert the default for everything unlisted.
+///
+/// This drives the negative direction. The chain is fine and the
+/// intermediate is sitting in the fetcher; only the clock is wrong, so
+/// validation fails on validity, which the allowlist omits
+/// deliberately. No fetch may be attempted: fetching more certificates
+/// cannot make an expired one valid, and the rustdoc's own list of
+/// exclusions names `ValidityPeriod` first. See PKIX-sqek.17.
+#[test]
+fn review_aia_a_fatal_error_is_reported_directly_not_through_the_slow_path() {
+    let anchors =
+        [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
+    // After the fixtures' notAfter of 2126-10-27.
+    let policy = ValidationPolicy::new(4_950_892_800);
+    let f = MapFetcher::new(HashMap::from([(
+        "http://aia.test/int.der".to_owned(),
+        bytes("tests/fixtures/review", "int.der"),
+    )]));
+    // The COMPLETE chain, so a missing intermediate is not the first
+    // failure. Handing the leaf alone makes path building fail first,
+    // which IS recoverable, and the fetch that follows is correct --
+    // that version of this test fails for the right reason and proves
+    // nothing about the allowlist.
+    let r = Verifier::new(&anchors, &DefaultVerifier, &NoRevocation, &policy, &f)
+        .verify_one(&[load("leaf.der"), load("int.der")]);
+    assert!(r.is_err(), "an expired chain must not validate; got {r:?}");
+    assert!(
+        f.fetched().is_empty(),
+        "a validity failure is not AIA-recoverable, so nothing should have \
+         been fetched; got {:?}",
+        f.fetched()
+    );
+    // The observable the allowlist actually protects is the error SHAPE.
+    // verify_one's fast path exists so "cert-correctness failures
+    // (expired leaf, wrong KU, name-constraint violation) surface
+    // directly without ever attempting AIA fetching that cannot help".
+    // Fall through to the slow path and the diagnosis arrives wrapped in
+    // whatever build_with_aia then reports, one level below where a
+    // caller looks. So pin the direct form.
+    //
+    // This is the exact case is_aia_recoverable's rustdoc argues about:
+    // "Admitting it would wrap every 'your root is expired' answer in
+    // `PathBuild(NoValidPath { last_error })`, one level below where a
+    // caller looks, and an expired root in a trust store is already the
+    // thing nobody notices."
+    assert!(
+        matches!(
+            r,
+            Err(pkix_chain::Error::Path(
+                pkix_path::Error::TrustAnchorRejected { .. }
+            ))
+        ),
+        "the expired anchor must be reported directly, not wrapped by the \
+         AIA slow path; got {r:?}"
+    );
+}
