@@ -439,6 +439,25 @@ impl MailboxName<'_> {
     /// Return the local-part of the mailbox (the portion before `@`).
     ///
     /// Case is preserved exactly as supplied to [`MailboxName::parse`].
+    ///
+    /// # Not normalized, and RFC 6532 asks for NFC
+    ///
+    /// The bytes come back as supplied. RFC 6532 §3 says "normalization
+    /// form NFC SHOULD be used" (and that NFKC SHOULD NOT be), which
+    /// this crate does not do: it is `#![no_std]` and NFC needs Unicode
+    /// decomposition tables, which is a dependency with a refresh story
+    /// rather than a detail.
+    ///
+    /// Two consequences for a caller:
+    ///
+    /// - Two mailboxes that differ only by normalization form do not
+    ///   match each other. That direction is safe — the result is
+    ///   refusal, never a false match.
+    /// - A local-part may contain invisible characters that are legal
+    ///   `atext` under RFC 6532 §3.2 (U+200B, U+200E, U+FEFF and the
+    ///   rest of category Cf). A consumer rendering this string to a
+    ///   person should normalize or annotate it; §4's security
+    ///   considerations point at normalization for exactly that.
     pub fn local_part(&self) -> &str {
         self.local.as_ref()
     }
@@ -524,6 +543,32 @@ impl<'a> MailboxName<'a> {
         if local_raw.contains('@') {
             return Err(IdentityError::MalformedInput);
         }
+        // Invisible non-ASCII characters are ACCEPTED here, and that is
+        // RFC 6532 rather than an oversight. §3.2 extends the grammar
+        // with `atext =/ UTF8-non-ascii`, and §3.1 defines that as
+        // `UTF8-2 / UTF8-3 / UTF8-4` — any well-formed non-ASCII UTF-8,
+        // with no exclusion of category Cf. So U+200B zero-width space,
+        // U+200E LRM, U+2060 word joiner and U+FEFF are legal atext in
+        // an SMTPUTF8 local-part, and refusing them would make this
+        // crate stricter than the specification it implements.
+        //
+        // ASCII control characters are a different matter and ARE
+        // refused, by `validate_ascii_local_part` below: a pure-ASCII
+        // local-part is held to RFC 5322 atext, which admits none of
+        // them. The permissive set is therefore exactly the non-ASCII
+        // path.
+        //
+        // Why that is safe here: matching is byte comparison, so
+        // `alice\u{200b}@example.com` never matches a SAN carrying
+        // `alice@example.com`. The failure direction is refusal, not
+        // acceptance — a confusable cannot be made to match something
+        // it is not.
+        //
+        // What it does NOT make safe: showing a parsed mailbox to a
+        // person. A consumer that renders one in a UI or a log carries
+        // the confusable through, and RFC 6532 §4 points at
+        // normalization for exactly this. See the normalization note on
+        // `local_part`.
         for c in local_raw.chars() {
             if c.is_whitespace() || c == '\0' || c == '<' || c == '>' || c == ',' || c == '"' {
                 return Err(IdentityError::MalformedInput);

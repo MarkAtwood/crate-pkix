@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-5avs",
+  "title": "pkix-identity does not NFC-normalize mailbox local-parts, which RFC 6532 §3 says SHOULD be done",
+  "description": "Found while closing PKIX-68mt.12.\n\nRFC 6532 §3: \"normalization form NFC [UNF] SHOULD be used\" for\ninternationalized mail, and \"The NFKC normalization form SHOULD NOT be\nused\". pkix-identity does neither -- MailboxName::parse stores the\nlocal-part as supplied, Cow::Borrowed(local_raw), and local_part()\nreturns those bytes.\n\nCONSEQUENCES, both now documented at local_part():\n\n  - Two mailboxes differing only in normalization form do not match.\n    Safe direction: the result is refusal, never a false match.\n  - A local-part may carry invisible characters that RFC 6532 §3.2\n    makes legal atext -- U+200B, U+200E, U+FEFF, the rest of category\n    Cf. A consumer rendering one to a person carries the confusable\n    through. §4's security considerations point at normalization for\n    exactly this.\n\nWHY IT WAS NOT JUST DONE. pkix-identity is #![no_std], and NFC needs\nUnicode decomposition tables. That is a data dependency with a refresh\nstory, not a detail -- the same objection that killed the vendored ISO\n3166 list in PKIX-ectp. Options, in rough order of cost:\n\n  1. Normalize behind an off-by-default feature, so no_std consumers are\n     untouched and a caller who needs §3 conformance opts in.\n  2. Expose the un-normalized form plus a documented note, which is\n     what happens today.\n  3. Take the dependency unconditionally and lose no_std.\n\n(1) looks right and is a real design decision rather than a tidy, which\nis why this is a bead and not a commit. Note that `idna` is already a\ndependency for the domain side, so the tables may already be in the\ntree for some consumers -- worth checking whether its normalization is\nreachable before adding another crate.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-01T06:17:02.024004212Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-01T06:17:02.024004212Z"
+}

@@ -7,7 +7,7 @@ Name extension containing a curated set of identities. The tests do not
 validate any chain — `pkix-identity` is a pure-function library over a
 single `Certificate` — so self-signed certs are sufficient.
 
-Validity 2000-01-01 to 2050-01-01; key material is P-256 ECDSA so the
+Validity 2000-01-01 to 2050-01-01; key material is Ed25519 so the
 fixtures can be regenerated quickly. The signature is not exercised by
 the consumer tests.
 
@@ -23,11 +23,12 @@ Run from this directory:
 """
 
 import datetime
+import hashlib
 from pathlib import Path
 from cryptography import x509
 from cryptography.x509.oid import NameOID, ObjectIdentifier
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ed25519
 import ipaddress
 
 # RFC 8398 §3 id-on-SmtpUTF8Mailbox
@@ -56,7 +57,24 @@ def build_leaf(sans, *, common_name="leaf", omit_san=False, dn_email=None):
     DNS-ID *and* no CN presents no identity, and must be distinguishable
     from one whose CN simply fails to match.
     """
-    key = ec.generate_private_key(ec.SECP256R1())
+    # Keyed on what the fixture IS, so re-running this script rewrites
+    # nothing. It used to call ec.generate_private_key per fixture and
+    # x509.random_serial_number below, which meant every run produced 22
+    # new files and any real change arrived buried in 22 spurious ones.
+    #
+    # Ed25519 rather than a derived P-256 scalar because RFC 8032 §5.1.6
+    # derives the per-signature nonce by hashing the key and message,
+    # with no randomness anywhere -- a fixed ECDSA key still signs
+    # differently on every run. Nothing here verifies a signature:
+    # pkix-identity matches names, and `find_san` does not check one, so
+    # the algorithm is free to be chosen for reproducibility.
+    #
+    # Derived from the arguments rather than a counter so the output does
+    # not depend on the order of the `fixtures` dict below.
+    label = f"{sans!r}|{common_name!r}|{omit_san!r}|{dn_email!r}"
+    seed = hashlib.sha256(b"pkix-identity fixture v1 " + label.encode()).digest()
+    key = ed25519.Ed25519PrivateKey.from_private_bytes(seed)
+    serial = int.from_bytes(seed[:8], "big") | 1
     if common_name is None:
         attrs = [x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Test Org")]
     else:
@@ -71,7 +89,7 @@ def build_leaf(sans, *, common_name="leaf", omit_san=False, dn_email=None):
         .subject_name(subject)
         .issuer_name(subject)
         .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
+        .serial_number(serial)
         .not_valid_before(NOT_BEFORE)
         .not_valid_after(NOT_AFTER)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
@@ -81,7 +99,8 @@ def build_leaf(sans, *, common_name="leaf", omit_san=False, dn_email=None):
             x509.SubjectAlternativeName(sans),
             critical=False,
         )
-    return builder.sign(key, hashes.SHA256())
+    # Ed25519 takes no hash argument; RFC 8032 fixes SHA-512 internally.
+    return builder.sign(key, None)
 
 
 fixtures = {
@@ -90,10 +109,24 @@ fixtures = {
     # NOTE: san-duplicate-ext.der is NOT generated here. pyca/cryptography
     # refuses to emit two instances of one extension, which is correct of
     # it and unhelpful for a fixture whose whole point is a certificate no
-    # conforming builder would produce. It is derived from
+    # conforming builder would produce. It was derived from
     # san-exact-dns.der by appending a copy of the SubjectAltName
     # extension and recomputing the four enclosing DER lengths; openssl
-    # reports two SAN extensions on the result. Its signature is therefore
+    # reports two SAN extensions on the result.
+    #
+    # THAT DERIVATION NO LONGER REPRODUCES, and the file is now
+    # independent of its parent. It was cut from the san-exact-dns.der
+    # of the era when this script generated a fresh P-256 key per run;
+    # the switch to content-derived Ed25519 keys changed every generated
+    # fixture's bytes, so re-running the surgery on today's
+    # san-exact-dns.der produces a different certificate. The committed
+    # file is the one the tests use and is left alone.
+    #
+    # Nothing depends on the two sharing a subject or a key: its
+    # signature was already invalid by construction, `find_san` does not
+    # verify one, and the certificate is rejected before any identity
+    # comparison. Checked after the key change -- it still carries two
+    # SAN extensions and the suite still passes. Its signature is therefore
     # invalid, which does not matter — find_san does not verify
     # signatures, and the certificate is rejected before any identity
     # comparison happens.
