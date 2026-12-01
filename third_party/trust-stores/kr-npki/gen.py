@@ -22,11 +22,30 @@ certificates only.
 
 The directory is named `kr-npki` because the store spans the two
 national hierarchies the ROK runs -- not two countries. GPKI is the
-government one. NPKI -- the accredited
-(공인) PKI whose root is KISA's, run by the Korea Internet & Security
-Agency -- is the civilian one, and two KISA roots arrive here inside
-GPKI's own trust list, which is the only reachable publication point
-this script found for them (see WHAT IS NOT HERE).
+government one. NPKI -- the accredited (공인) PKI whose root is KISA's,
+run by the Korea Internet & Security Agency -- is the civilian one, and
+two KISA roots arrive here inside GPKI's own trust list.
+
+NPKI is industry usage rather than the statutory name. Korean sources
+say 공인인증서, and the legal instrument that ended it speaks of the
+"certified digital signature system"; one academic treatment argues that
+is the only precise term. NPKI is kept here because it is what the
+certificates and the tooling are called in English, with this note so
+the imprecision is deliberate.
+
+THAT REGIME IS OVER. The amended Electronic Signature Act, Act No.
+17354, passed Korea's National Assembly in May 2020 and took effect on
+10 December 2020, ending the accredited certificate's superior legal
+standing -- the stated reason being that its privileged status had
+stopped institutions from adopting anything else. So the accredited
+hierarchy this store collects is a historical artefact, which is why
+every accredited-CA certificate in it is expired and the newest expires
+in 2020. That is the shape of the thing, not a gap in the collection.
+
+The successor regime, 전자서명인증사업자 (electronic signature
+certification providers), is NOT in this store. Whether it is worth
+adding is tracked separately; it is a different corpus and should not
+inherit this one's assumptions.
 
 WHY THIS CORPUS IS WORTH VENDORING
 
@@ -169,8 +188,35 @@ ACCESS QUIRKS A FUTURE READER WILL HIT
 
 WHAT IS NOT HERE, AND WHY
 
-KISA's own portal at https://rootca.kisa.or.kr/ (전자서명 통합지원포털)
-is reachable and is the authoritative publisher for NPKI. It is a Vue
+KISA's own portal at https://rootca.kisa.or.kr/ is reachable, and this
+file used to call it "the authoritative publisher for NPKI". It is not,
+and its own title says so: 전자서명 통합지원포털, "Electronic Signature
+Integrated Support Portal". That is the SUCCESSOR regime's name --
+전자서명, electronic signature -- and not the accredited one, 공인인증.
+Whatever it serves, it was never going to be the hierarchy this store
+collects, which the Electronic Signature Act abolished in 2020.
+
+So the 500s recorded below are a real outage and beside the point. The
+earlier diagnosis on this file was right about the symptom and wrong
+about what the symptom was blocking.
+
+Measured 2026-11-30, with the controls that make it readable:
+
+  /api/trust-list/trust-list/latest        500
+  /api/trust-list/cert/paged               500
+  /api/trust-list/trust-list/{id}/download 500
+  /api/esp/list                            401
+  /api/definitely-not-a-real-endpoint      401   <- control
+  /notapi/zzz                              404   <- control
+
+A blanket security filter covers `/api/**`, so a 401 says nothing about
+whether a route exists; two invented paths return it too. What IS
+informative is that the trust-list endpoints answer 500 rather than 401:
+they are exempt from that filter, so they are meant to be public, and
+they fail inside. Public data behind a broken backend, everything else
+behind authentication.
+
+It is a Vue
 single-page application; its certificate data comes from a JSON API
 under `/api/trust-list/...`, with endpoints including
 `/api/trust-list/trust-list/latest`, `/api/trust-list/rootca` and
