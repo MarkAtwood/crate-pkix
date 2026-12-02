@@ -1,0 +1,7 @@
+{
+  "id": "1796231552551348627-1",
+  "issue_id": "PKIX-wnnn.12",
+  "author": "Mark Atwood",
+  "text": "Reopened premise, recorded on PKIX-q74z.24 rather than here: this bead asserted 'the answer is not take a dep' citing q74z.24, and that bead decided the question for one crate, one format, ~70 lines. I built pkix-time on the inherited premise without re-testing it at six crates and ~600 lines. The survey on q74z.24 has the measured alternatives (time 0.3.55 fits our 1.88 MSRV, which I had wrongly assumed it would not; datealgo is zero-dep but converts only and would replace none of the parsing). No decision taken; pkix-time stands and the swap stays cheap until it publishes.",
+  "created_at": "2026-12-02T17:12:32.551348627Z"
+}
