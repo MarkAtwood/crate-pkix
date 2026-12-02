@@ -14,14 +14,30 @@
 # Mirrors .github/workflows/quality-gates.yml. When that file changes,
 # change this one.
 #
-# Usage: scripts/gates.sh [-q]
-#   -q  print only the summary and any failures
+# Usage: scripts/gates.sh [-q] [--release-ready]
+#   -q               print only the summary and any failures
+#   --release-ready  also run scripts/release-ready.py, which checks the
+#                    two things the eight gates structurally cannot see:
+#                    that each crate builds on its own manifest rather
+#                    than on workspace feature unification, and that no
+#                    crate has changed its source at a version already
+#                    published. Off by default because both only have
+#                    anything to say when a manifest or a version moves,
+#                    and the first half rebuilds every crate separately.
+#                    Run it before a release. PKIX-08yz, PKIX-7xdt.
 
 set -u
 cd "$(dirname "$0")/.."
 
 QUIET=0
-[ "${1:-}" = "-q" ] && QUIET=1
+RELEASE_READY=0
+for arg in "$@"; do
+    case "$arg" in
+        -q) QUIET=1 ;;
+        --release-ready) RELEASE_READY=1 ;;
+        *) echo "gates: unknown option $arg" >&2; exit 2 ;;
+    esac
+done
 
 FAILED=()
 PASSED=0
@@ -50,6 +66,15 @@ run_gate "typos"            typos
 run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check
 run_gate "disagreements"    python3 -I pkix-difftest/scripts/check-disagreements.py --all
+
+# Release-readiness, behind a flag rather than always on. Both checks it
+# runs only have anything to say when a manifest or a version changes,
+# and the per-package half rebuilds every crate separately -- minutes,
+# against a gate loop that runs dozens of times a day. PKIX-08yz and
+# PKIX-7xdt record what each catches and why the eight above cannot.
+if [ "$RELEASE_READY" -eq 1 ]; then
+    run_gate "release-ready"    python3 -I scripts/release-ready.py
+fi
 
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then
