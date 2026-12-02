@@ -73,6 +73,15 @@ members = [
 # PKIX-7xdt has the gate. It is behind `gates.sh --release-ready` because
 # both of its checks only speak when a manifest or a version moves.
 
+# pkix-truststore 0.4.1. Patch: the public API and the serde wire form
+# are both unchanged. io_error_kind_serde now drives serialization and
+# deserialization from one const table instead of writing
+# format!("{kind:?}") out and matching a hand-written list of the same 20
+# names back in. The old pair agreed only because std's Debug on
+# ErrorKind happens to emit the variant name, which nothing guarantees;
+# a round-trip test over every entry now makes them agree by
+# construction. PKIX-tit4.28 has the reasoning Mark ruled on.
+
 # Dec-2026 registry-divergence wave. Fifteen crates, all found by
 # `scripts/release-ready.py` check 2 rather than by anyone noticing: it
 # downloads each crate at the version crates.io already serves and
@@ -274,7 +283,7 @@ pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.2" }
 pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.3.0" }
 pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
 pkix-chain            = { path = "pkix-chain",            version = "0.11.0" }
-pkix-truststore       = { path = "pkix-truststore",       version = "0.4.0" }
+pkix-truststore       = { path = "pkix-truststore",       version = "0.4.1" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.0" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.0" }

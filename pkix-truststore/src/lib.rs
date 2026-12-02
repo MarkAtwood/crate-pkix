@@ -292,21 +292,19 @@ pub struct IoFailure {
     /// Kind of I/O error.
     ///
     /// `io::ErrorKind` is `Copy + Eq + Hash` but does not implement
-    /// `serde::Serialize` / `Deserialize` (it is `#[non_exhaustive]`
-    /// upstream and the standard library deliberately does not pick
-    /// a wire form). We serialize it via its `Debug` output
-    /// (`"NotFound"`, `"PermissionDenied"`, …) and parse the same
-    /// set on the way back. Two known costs of this approach:
+    /// `serde::Serialize` / `Deserialize`: it is `#[non_exhaustive]`
+    /// upstream and the standard library deliberately does not pick a
+    /// wire form. This crate picks one — the variant name as a string,
+    /// from a const table that drives serialization and
+    /// deserialization alike, so the two directions cannot disagree.
     ///
-    /// 1. The `Debug` derive on `io::ErrorKind` is not a contractually
-    ///    stable identifier. The current output happens to be the
-    ///    variant name and has been since the type was added, but the
-    ///    standard library makes no such guarantee. A future Rust
-    ///    release could in principle change the format.
-    /// 2. New `ErrorKind` variants (added non-breakingly by the
-    ///    standard library) round-trip through an older consumer as
-    ///    [`io::ErrorKind::Other`]. The message string is preserved;
-    ///    only the typed `kind` is lossy across version skew.
+    /// One cost remains, and it is version skew rather than anything
+    /// about `Debug`. The standard library adds `ErrorKind` variants
+    /// non-breakingly, so a producer on a newer Rust can name a kind
+    /// this consumer's table does not hold, and that kind arrives as
+    /// [`io::ErrorKind::Other`]. The `message` string is preserved in
+    /// every case; only the typed `kind` is lossy, and only across
+    /// skew.
     ///
     /// Use this field for human display and best-effort programmatic
     /// branching, not as a security-critical input.
@@ -343,62 +341,134 @@ impl core::fmt::Display for IoFailure {
 
 impl std::error::Error for IoFailure {}
 
-// NOTE: This module is duplicated in pkix-aia.
-// Keep them in sync until a shared crate is extracted.
 #[cfg(feature = "serde")]
 mod io_error_kind_serde {
-    //! `io::ErrorKind` does not implement `Serialize`/`Deserialize`
-    //! (it is `#[non_exhaustive]` upstream and the standard library
-    //! does not pick a wire form). We serialize via its `Debug`
-    //! output (`"NotFound"`, `"PermissionDenied"`, …) and parse the
-    //! same set on the way back. See [`crate::IoFailure::kind`] for
-    //! the two known costs of this approach (Debug-derive is not a
-    //! contractually stable identifier; unknown variants degrade to
-    //! `ErrorKind::Other` on the consumer side).
+    //! Wire form for [`io::ErrorKind`], which the standard library
+    //! deliberately leaves without one: the type is `#[non_exhaustive]`
+    //! upstream and no `Serialize`/`Deserialize` is offered.
+    //!
+    //! # One table, both directions
+    //!
+    //! [`KINDS`] is the single source of truth. `serialize` looks a kind
+    //! up in it and `deserialize` looks a name up in it, so the two
+    //! halves agree by construction and
+    //! `every_table_entry_round_trips` proves it over every entry.
+    //!
+    //! That is the point of the table. The previous implementation wrote
+    //! `format!("{kind:?}")` on the way out and matched a hand-written
+    //! list of 20 names on the way back, which agreed only because
+    //! `Debug` on `ErrorKind` happens to emit the variant name. Nothing
+    //! guarantees that: had it ever changed, this crate would have
+    //! emitted strings its own `deserialize` did not recognise and
+    //! degraded every kind to `Other` within a single version of itself.
+    //! The asymmetry was worse than the version skew the rustdoc warned
+    //! about, because it needed no version skew to bite.
 
     use serde::{Deserialize as _, Deserializer, Serializer};
     use std::io;
 
+    /// Every [`io::ErrorKind`] this crate names on the wire.
+    ///
+    /// Adding a stdlib variant here is a deliberate maintenance step on
+    /// a stdlib bump, and the cost of not taking it is bounded: an
+    /// absent kind travels as its `Debug` name (see `serialize`) and
+    /// arrives as [`io::ErrorKind::Other`], with `IoFailure::message`
+    /// intact either way.
+    const KINDS: [(io::ErrorKind, &str); 20] = [
+        (io::ErrorKind::NotFound, "NotFound"),
+        (io::ErrorKind::PermissionDenied, "PermissionDenied"),
+        (io::ErrorKind::ConnectionRefused, "ConnectionRefused"),
+        (io::ErrorKind::ConnectionReset, "ConnectionReset"),
+        (io::ErrorKind::ConnectionAborted, "ConnectionAborted"),
+        (io::ErrorKind::NotConnected, "NotConnected"),
+        (io::ErrorKind::AddrInUse, "AddrInUse"),
+        (io::ErrorKind::AddrNotAvailable, "AddrNotAvailable"),
+        (io::ErrorKind::BrokenPipe, "BrokenPipe"),
+        (io::ErrorKind::AlreadyExists, "AlreadyExists"),
+        (io::ErrorKind::WouldBlock, "WouldBlock"),
+        (io::ErrorKind::InvalidInput, "InvalidInput"),
+        (io::ErrorKind::InvalidData, "InvalidData"),
+        (io::ErrorKind::FileTooLarge, "FileTooLarge"),
+        (io::ErrorKind::TimedOut, "TimedOut"),
+        (io::ErrorKind::WriteZero, "WriteZero"),
+        (io::ErrorKind::Interrupted, "Interrupted"),
+        (io::ErrorKind::Unsupported, "Unsupported"),
+        (io::ErrorKind::UnexpectedEof, "UnexpectedEof"),
+        (io::ErrorKind::OutOfMemory, "OutOfMemory"),
+    ];
+
     pub fn serialize<S: Serializer>(kind: &io::ErrorKind, s: S) -> Result<S::Ok, S::Error> {
-        // `Debug` on `ErrorKind` produces the variant name verbatim
-        // ("NotFound", "PermissionDenied", …) on every stdlib version
-        // shipped to date; the format is not contractually stable but
-        // is the only textual representation that round-trips through
-        // the deserialize match below.
-        s.serialize_str(&format!("{kind:?}"))
+        match KINDS.iter().find(|(k, _)| k == kind) {
+            Some((_, name)) => s.serialize_str(name),
+            // A kind this crate does not name: a stdlib variant added
+            // since `KINDS` was last reviewed. Its `Debug` name goes out
+            // so that a consumer whose table does have the entry can
+            // still recover the typed form. This is the one place
+            // `Debug` is still load-bearing, and it cannot regress
+            // anything: this crate's own `deserialize` does not
+            // recognise the string whatever `Debug` emits.
+            None => s.serialize_str(&format!("{kind:?}")),
+        }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<io::ErrorKind, D::Error> {
         let s = String::deserialize(d)?;
-        // Map a finite list of known variants. Anything else lands
-        // in `ErrorKind::Other` — this is lossy: a producer on a
-        // newer Rust that emitted (say) "FilesystemQuotaExceeded"
-        // will reach a consumer on an older Rust as `Other`. The
-        // accompanying `message` field is preserved, so the
-        // diagnostic is not lost, only its typed form.
-        Ok(match s.as_str() {
-            "NotFound" => io::ErrorKind::NotFound,
-            "PermissionDenied" => io::ErrorKind::PermissionDenied,
-            "ConnectionRefused" => io::ErrorKind::ConnectionRefused,
-            "ConnectionReset" => io::ErrorKind::ConnectionReset,
-            "ConnectionAborted" => io::ErrorKind::ConnectionAborted,
-            "NotConnected" => io::ErrorKind::NotConnected,
-            "AddrInUse" => io::ErrorKind::AddrInUse,
-            "AddrNotAvailable" => io::ErrorKind::AddrNotAvailable,
-            "BrokenPipe" => io::ErrorKind::BrokenPipe,
-            "AlreadyExists" => io::ErrorKind::AlreadyExists,
-            "WouldBlock" => io::ErrorKind::WouldBlock,
-            "InvalidInput" => io::ErrorKind::InvalidInput,
-            "InvalidData" => io::ErrorKind::InvalidData,
-            "FileTooLarge" => io::ErrorKind::FileTooLarge,
-            "TimedOut" => io::ErrorKind::TimedOut,
-            "WriteZero" => io::ErrorKind::WriteZero,
-            "Interrupted" => io::ErrorKind::Interrupted,
-            "Unsupported" => io::ErrorKind::Unsupported,
-            "UnexpectedEof" => io::ErrorKind::UnexpectedEof,
-            "OutOfMemory" => io::ErrorKind::OutOfMemory,
-            _ => io::ErrorKind::Other,
-        })
+        Ok(KINDS
+            .iter()
+            .find(|(_, name)| *name == s.as_str())
+            .map_or(io::ErrorKind::Other, |(k, _)| *k))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::KINDS;
+        use std::io;
+
+        /// The test that makes the two halves agree by construction
+        /// rather than by comment: every entry survives
+        /// `serialize` -> `deserialize` as itself.
+        #[test]
+        fn every_table_entry_round_trips() {
+            for (kind, name) in KINDS {
+                let failure = crate::IoFailure {
+                    kind,
+                    message: String::from("m"),
+                };
+                let json = serde_json::to_string(&failure).expect("serialize");
+                assert!(
+                    json.contains(&format!("\"{name}\"")),
+                    "{kind:?} did not serialize as {name}: {json}"
+                );
+                let back: crate::IoFailure = serde_json::from_str(&json).expect("deserialize");
+                assert_eq!(back.kind, kind, "{name} did not round-trip");
+                assert_eq!(back.message, "m");
+            }
+        }
+
+        /// A duplicate name would make one entry unreachable through
+        /// `deserialize`, and a duplicate kind would make one
+        /// unreachable through `serialize`. Neither is visible by
+        /// reading the table.
+        #[test]
+        fn the_table_has_no_duplicate_kinds_or_names() {
+            for (i, (kind, name)) in KINDS.iter().enumerate() {
+                for (other_kind, other_name) in &KINDS[i + 1..] {
+                    assert_ne!(kind, other_kind, "{name} and {other_name} are the same kind");
+                    assert_ne!(name, other_name, "{name} appears twice");
+                }
+            }
+        }
+
+        /// An unknown name is `Other`, and the accompanying message
+        /// survives -- the documented cost of version skew, pinned so
+        /// that a change to it is deliberate.
+        #[test]
+        fn an_unnamed_kind_arrives_as_other_with_its_message() {
+            let json = r#"{"kind":"FilesystemQuotaExceeded","message":"disk quota exceeded"}"#;
+            let back: crate::IoFailure = serde_json::from_str(json).expect("deserialize");
+            assert_eq!(back.kind, io::ErrorKind::Other);
+            assert_eq!(back.message, "disk quota exceeded");
+        }
     }
 }
 
