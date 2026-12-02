@@ -58,6 +58,24 @@ members = [
 # and pkix-rustls 0.2.0 take minor bumps: each either exposes a pkix-path
 # type whose constructor changed or re-exports one.
 #
+# Dec-2026 pkix-ct wave. pkix-ct 0.5.0 and pkix-ct-google 0.2.0. The
+# review of pkix-ct's public API (PKIX-ppbr, 40 findings) added
+# CtLogList::{remove, clear, contains_log_id, try_extend, set_window} and
+# IntoIterator for both forms, PartialEq + Eq on CtLogList,
+# SctVerifier::{logs_mut, set_logs, into_parts}, signature_algorithm_oid,
+# and a re-export of pkix_path::SignatureVerifier. Those are additive.
+#
+# The minor bump is for two things that are not. SctVerifier::new lost its
+# `const` qualifier, which was semver-visible even though no caller could
+# use it -- there is no const route to a CtLogList, so `const V: SctVerifier
+# = SctVerifier::new(CtLogList::new(), ..)` never compiled (E0015). And
+# from_google_log_list_json now reads each operator's `tiled_logs` as well
+# as `logs`, so it returns logs it previously dropped: 63 of 89 on the live
+# list (PKIX-vv3x). A caller counting the result sees a different number.
+#
+# pkix-ct-google follows because it depends on pkix-ct through this table,
+# which is the same rule the Nov-2026 wave below applied.
+
 # Nov-2026 maintenance wave (x509-cert 0.3 / der 0.8 / RustCrypto 0.14,
 # MSRV 1.87): every crate that exposes x509-cert, der,
 # spki or signature types, or depends on one that does, takes a breaking
@@ -195,8 +213,8 @@ pkix-path-builder     = { path = "pkix-path-builder",     version = "0.5.3" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.4.0" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
 pkix-lint             = { path = "pkix-lint",             version = "0.13.0" }
-pkix-ct               = { path = "pkix-ct",               version = "0.4.2" }
-pkix-ct-google        = { path = "pkix-ct-google",        version = "0.1.0" }
+pkix-ct               = { path = "pkix-ct",               version = "0.5.0" }
+pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.0" }
 pkix-ac               = { path = "pkix-ac",               version = "0.3.1" }
 pkix-identity         = { path = "pkix-identity",         version = "0.3.3" }
