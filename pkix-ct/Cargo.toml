@@ -57,10 +57,12 @@ log-list-json = ["log-list", "serde", "dep:serde_json", "dep:base64"]
 # --no-default-features --features log-list-json --doc` passes today.
 # See PKIX-ppbr.37.
 pkix-path = { workspace = true, optional = true }
-# RFC 3339 parsing. The Z-only requirement and the epoch bound are this
-# crate's and stay in log_list.rs; `time` does the grammar and the
-# calendar. PKIX-wnnn.12, PKIX-q74z.24.
-time = { workspace = true, features = ["parsing"] }
+# RFC 3339 parsing. `macros` for a compile-time format description: the
+# Google log list schema fixes one spelling, and enforcing the whole
+# shape declaratively is what `well_known::Rfc3339` plus a trailing-byte
+# check could not do. The epoch bound stays in log_list.rs because the
+# return type is unsigned. PKIX-wnnn.12, PKIX-q74z.24.
+time = { workspace = true, features = ["parsing", "macros"] }
 der        = { workspace = true }
 # Same story as pkix-path: only `verify` uses it. `sct.rs` names
 # x509_cert in a doc comment, which is not a use.
