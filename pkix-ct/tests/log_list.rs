@@ -20,9 +20,16 @@
 //!
 //! Independent oracles for the asserted values:
 //!
-//! * Total log count — Chrome's log list itself is the public record;
-//!   verified by `python3 -c 'import json; ...'` at fixture-snapshot
-//!   time (see fixture refresh procedure).
+//! * Total log count — Chrome's log list itself is the public record,
+//!   counted over BOTH `logs` and `tiled_logs`. The derivation is on
+//!   [`SNAPSHOT_LOG_COUNT`], and getting it wrong is what let
+//!   PKIX-vv3x through: the earlier one-liner summed `logs` alone,
+//!   which is the parser's own blind spot, so this entry claimed an
+//!   independence it did not have. An oracle computed by the method
+//!   under test is not an oracle. The count is now cross-checked
+//!   against the raw JSON by
+//!   `snapshot_carries_both_log_shapes_and_the_parser_reads_all_of_them`
+//!   rather than resting on a value recorded at snapshot time.
 //! * Individual log_ids — Chrome and Google publish the SHA-256 of each
 //!   log's `SubjectPublicKeyInfo`; these 32-byte values are stable for
 //!   the life of the log. The hex values asserted below come from
