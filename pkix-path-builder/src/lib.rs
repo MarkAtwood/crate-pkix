@@ -699,20 +699,34 @@ impl Frame {
 ///
 /// Build-then-validate retry loop:
 ///
-/// ```ignore
-/// let mut candidates = pkix_path_builder::build_path_candidates(
-///     &target, &pool, &anchors,
-/// );
-/// loop {
-///     match candidates.next() {
-///         None => break Err(NoVerifiableChain),
-///         Some(Err(e)) => break Err(e.into()),
-///         Some(Ok(chain)) => match pkix_path::validate_path(
-///             &chain, &anchors, &policy, &verifier,
-///         ) {
-///             Ok(vp) => break Ok(vp),
-///             Err(_) => continue,  // try next candidate
-///         },
+/// ```
+/// use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy, ValidatedPath};
+/// use pkix_path_builder::{CertPool, Error, build_path_candidates};
+/// use x509_cert::Certificate;
+///
+/// fn first_that_validates(
+///     target: &Certificate,
+///     pool: &CertPool,
+///     anchors: &[TrustAnchor],
+///     policy: &ValidationPolicy,
+/// ) -> pkix_path_builder::Result<ValidatedPath> {
+///     let mut candidates = build_path_candidates(target, pool, anchors);
+///     loop {
+///         match candidates.next() {
+///             // The iterator is exhausted: no topological candidate
+///             // validated, which is not the same as none existing.
+///             None => break Err(Error::NoPathFound),
+///             Some(Err(e)) => break Err(e),
+///             Some(Ok(chain)) => {
+///                 match pkix_path::validate_path(&chain, anchors, policy, &DefaultVerifier) {
+///                     Ok(validated) => break Ok(validated),
+///                     // Try the next candidate. Discarding the error is
+///                     // what makes this loop worth writing by hand only
+///                     // when you want to keep it.
+///                     Err(_) => continue,
+///                 }
+///             }
+///         }
 ///     }
 /// }
 /// ```
@@ -1302,6 +1316,40 @@ pub fn build_path_with_config<C: PathCertificate + Clone>(
 /// - Promoting [`build_path`] itself to iterate. The single-shot helper is
 ///   retained verbatim for backward compatibility; callers opt in to the
 ///   iterating semantics by using this function.
+///
+/// # Examples
+///
+/// The whole point of this entry point is that one call replaces the
+/// build-then-validate retry loop, and that the `ValidatedPath` it
+/// returns is the one the builder already produced -- so a caller never
+/// re-runs `validate_path` over a chain that has just passed it.
+///
+/// ```
+/// use pkix_path::{DefaultVerifier, TrustAnchor, ValidationPolicy, ValidatedPath};
+/// use pkix_path_builder::{CertPool, build_first_valid_path};
+/// use x509_cert::Certificate;
+///
+/// fn validated_chain(
+///     target: &Certificate,
+///     pool: &CertPool,
+///     anchors: &[TrustAnchor],
+///     policy: &ValidationPolicy,
+/// ) -> pkix_path_builder::Result<(Vec<Certificate>, ValidatedPath)> {
+///     // `chain` is leaf-first and ends at the certificate the anchor
+///     // signed; `validated` is the verdict for that same chain.
+///     let (chain, validated) =
+///         build_first_valid_path(target, pool, anchors, policy, &DefaultVerifier)?;
+///     Ok((chain, validated))
+/// }
+/// ```
+///
+/// This compiles rather than being `ignore`-marked, so the signature
+/// above cannot drift from the function: it took a generic parameter and
+/// changed its return type to a tuple after this documentation was first
+/// written, and an ignored block would have gone on showing the old
+/// shape. `DefaultVerifier` keeps it to one line -- a real deployment
+/// passes its own [`pkix_path::SignatureVerifier`], which is what the `V`
+/// parameter is for.
 ///
 /// # Relationship to other path-builder entry points
 ///
