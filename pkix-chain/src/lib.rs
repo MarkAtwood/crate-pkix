@@ -1171,6 +1171,28 @@ where
         // supply a complete chain and lets cert-correctness failures
         // (expired leaf, wrong KU, name-constraint violation) surface
         // directly without ever attempting AIA fetching that cannot help.
+        //
+        // DO NOT collapse this into "always go through
+        // build_first_valid_path". The two tiers look redundant -- the
+        // builder would find the caller's own ordering soon enough -- and
+        // the shape is deliberate on two counts.
+        //
+        // The pool is not free. `ChainBuildState::new` starts from
+        // `supplied_chain.iter().cloned().collect()`, so routing every
+        // call through the builder clones every certificate the caller
+        // passed, on every verification, to re-derive an ordering the
+        // caller had already given. For a server validating each inbound
+        // connection that is the steady state, not the exception: a
+        // complete ordered chain is what this crate documents as best
+        // practice and what TLS peers actually send.
+        //
+        // And the error would get worse, not just slower. An expired
+        // leaf, a wrong key usage or a name-constraint violation is not
+        // a missing intermediate, and `is_aia_recoverable` is what keeps
+        // those out of the slow path. Send them through the builder and
+        // the caller gets `PathBuild(NoPathFound)` -- "no chain could be
+        // assembled" -- in place of the defect that actually stopped
+        // validation, after a search that could not have helped.
         match pkix_path::validate_path(chain, self.anchors, self.policy, self.sig_verifier) {
             Ok(validated) => {
                 self.run_revocation_checks(chain, &validated)?;
@@ -2389,6 +2411,31 @@ impl<'a> LeafIdent<'a> {
 /// Constructed with `leaf_id = None` to disable the bypass entirely,
 /// which keeps the shim's behavior byte-equivalent to the inner
 /// checker on chains that do not carry `id-pkix-ocsp-nocheck`.
+///
+/// # Why a shim and not a parameter on the trait
+///
+/// The obvious alternative is a bypass set on
+/// [`RevocationChecker::check_revocation`] itself, and it is the wrong
+/// trade. Only [`verify_ocsp_responder`] can know the bypass applies:
+/// it is the one caller that has read `id-pkix-ocsp-nocheck` off the
+/// responder certificate and decided the extension is to be honoured.
+/// Putting the parameter on the trait moves that knowledge nowhere
+/// useful and charges every implementer for it -- a caller wiring up a
+/// plain CRL checker would have to accept, thread and ignore an
+/// argument that is empty on every call it will ever receive, and the
+/// ones who do not ignore it correctly have a new way to skip a
+/// revocation check.
+///
+/// Keeping it here also keeps the blast radius one certificate wide.
+/// The bypass is addressed by [`LeafIdent`] -- issuer DN plus serial,
+/// which RFC 5280 §4.1.2.2 requires to be unique per issuer -- so it
+/// can match exactly the responder the extension was read from and
+/// nothing else. A trait-level set is a list of things not to check,
+/// which is a different and larger thing to get wrong.
+///
+/// This is a wrapper-layer concern (AGENTS.md non-negotiable #5:
+/// framework, not policy). Per RFC 6960 §4.2.2.2.1 the shim is also
+/// opt-in at the call that builds it, never a default.
 #[derive(Debug, Clone)]
 struct NoCheckShim<'a, R: RevocationChecker> {
     inner: &'a R,
