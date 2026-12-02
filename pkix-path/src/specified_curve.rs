@@ -451,6 +451,11 @@ pub fn named_curve_from_specified(params: AnyRef<'_>) -> Option<ObjectIdentifier
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Explicit, not from std's prelude: this crate is `no_std` unless
+    // the `std` feature is on, and these tests build under default
+    // features where it is not.
+    use alloc::vec;
+    use alloc::vec::Vec;
 
     /// Build a minimal `SpecifiedECDomain` from parts, so a test can
     /// alter one parameter and leave the rest conformant.

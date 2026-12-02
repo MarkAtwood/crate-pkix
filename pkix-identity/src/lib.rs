@@ -841,7 +841,7 @@ pub enum SanMatch<'a> {
 
 /// A certificate's Subject Alternative Name, decoded once.
 ///
-/// Every `verify_*` function calls [`find_san`] and so re-decodes the
+/// Every `verify_*` function calls `find_san` and so re-decodes the
 /// extension: a verifier checking one certificate against N candidate
 /// identities paid N decodes, and a truststore adapter asking "what
 /// identities does this anchored certificate claim?" had no way to

@@ -60,7 +60,12 @@ run_gate() {
 
 run_gate "cargo fmt"        cargo fmt --all -- --check
 run_gate "cargo clippy"     env RUSTFLAGS=-Dwarnings cargo clippy --workspace --all-targets --all-features
-run_gate "cargo doc"        env RUSTFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps
+# RUSTDOCFLAGS as well as RUSTFLAGS: rustdoc's own lints
+# (broken_intra_doc_links, private_intra_doc_links,
+# redundant_explicit_links) answer to RUSTDOCFLAGS only, so for as long
+# as this gate set only RUSTFLAGS it denied nothing rustdoc had to say.
+# CI sets both, and had five such errors to show for it.
+run_gate "cargo doc"        env RUSTFLAGS=-Dwarnings RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps
 run_gate "cargo test"       cargo test --workspace --all-features
 # Default features: what a consumer who writes `pkix-foo = "0.x"` gets.
 # `--all-features` above cannot see this, and that blindness let three
@@ -71,7 +76,7 @@ run_gate "cargo test"       cargo test --workspace --all-features
 # new one hid behind the last: fourteen consecutive red runs reporting
 # one error. `--no-run` because the point is that every target compiles;
 # the behaviour is covered by the all-features run.
-run_gate "default features" env RUSTFLAGS=-Dwarnings cargo test --workspace --no-run
+run_gate "default features" bash scripts/default-features.sh
 run_gate "typos"            typos
 run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check

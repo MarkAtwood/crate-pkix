@@ -1410,7 +1410,7 @@ const SM2_DEFAULT_DISTID: &str = "1234567812345678";
 /// which was accurate and unhelpful.
 ///
 /// The signer's distinguishing identifier is
-/// [`SM2_DEFAULT_DISTID`]; see there for why SM2 needs one at all and
+/// `SM2_DEFAULT_DISTID`; see there for why SM2 needs one at all and
 /// why a certificate's is not configurable.
 ///
 /// # Not a legacy primitive

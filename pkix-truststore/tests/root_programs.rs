@@ -57,6 +57,11 @@ use sha2::Digest as _;
 
 const CCADB_PEM_PATH: &str = "tests/fixtures/ccadb-included-roots.pem";
 const CCADB_TSV_PATH: &str = "tests/fixtures/ccadb-included-roots.tsv";
+// Gated like its only reader, the `fs` test at
+// `the_federal_common_policy_anchor_is_accepted_...`. Without this the
+// constant is dead code under default features, which `-D warnings`
+// makes an error.
+#[cfg(feature = "fs")]
 const FPKI_DER_PATH: &str = "tests/fixtures/fpki-common-policy-g2.der";
 
 /// `id-ce-basicConstraints`, RFC 5280 §4.2.1.9.

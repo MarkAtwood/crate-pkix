@@ -1,3 +1,4 @@
+#![cfg(feature = "std")]
 //! The search's own bookkeeping: duplicate suppression, candidate
 //! ranking, the depth bound, and what `NoValidPath` carries.
 //!
