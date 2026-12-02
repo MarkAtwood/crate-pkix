@@ -1002,65 +1002,29 @@ fn subject_seed(report_seed: &[u8], cert_index: usize) -> Vec<u8> {
 
 /// Format a Unix-epoch second count as `YYYY-MM-DDTHH:MM:SSZ`.
 ///
-/// Uses Howard Hinnant's "civil_from_days" algorithm — the same approach
-/// used in `pkix-difftest/src/corpus/limbo.rs` and
-/// `pkix-path-builder/tests/bettertls.rs`. Inlined here to avoid a chrono
-/// / time dependency.
-///
-/// # Overflow
-///
-/// For `unix > i64::MAX` (~9.2 × 10^18 seconds — well beyond the heat
-/// death of the universe), saturates to `i64::MAX` and formats the
-/// resulting far-future date normally. The year field exceeds the
-/// usual 4-digit RFC 3339 width and is emitted as additional digits;
-/// the date itself is still ASCII and well-formed.
-///
-/// Saturation rather than panic closes a DOS surface (PKIX-7f92.6):
-/// `EvaluationReport::evaluated_at_unix` is `u64` and flows from
-/// caller-controlled JSON; an attacker that crafts a Finding payload
-/// with `evaluated_at_unix > i64::MAX` would otherwise panic the
-/// emitter mid-OSCAL-write.
-///
 /// # Not panics
 ///
-/// This function never panics on any `u64` input.
+/// This function never panics on any `u64` input, which matters because
+/// `EvaluationReport::evaluated_at_unix` flows from caller-controlled
+/// JSON (PKIX-7f92.6): an attacker crafting a Finding payload with a
+/// huge timestamp would otherwise panic the emitter mid-OSCAL-write.
+///
+/// `pkix_time::format_rfc3339_utc` is total over `u64` by construction
+/// rather than by a saturating cast. It divides in `u64` first, so the
+/// day count is at most about 2.1e14 and every later step stays well
+/// inside `i64`. The `i64::try_from(unix).unwrap_or(i64::MAX)` that used
+/// to guard the arithmetic here went with the arithmetic.
+///
+/// A year past 9999 exceeds the usual RFC 3339 four-digit width and is
+/// emitted with the digits it has; the date is still ASCII and still
+/// well-formed.
+///
+/// The algorithm used to be inlined here to avoid a `chrono` / `time`
+/// dependency, and five other crates in this workspace inlined it for
+/// the same reason. `pkix-time` is that argument with one copy instead
+/// of six -- `no_std`, no dependencies of its own. PKIX-wnnn.12.
 fn unix_to_rfc3339(unix: u64) -> String {
-    // Saturating cast: any u64 above i64::MAX clamps to i64::MAX.
-    // The downstream civil_from_days arithmetic is i64 throughout
-    // and stays in range for the entire u64 domain after clamping.
-    let unix_i64 = i64::try_from(unix).unwrap_or(i64::MAX);
-    let days_since_epoch = unix_i64.div_euclid(86_400);
-    let secs_of_day = unix_i64.rem_euclid(86_400);
-    let hour = secs_of_day / 3600;
-    let minute = (secs_of_day % 3600) / 60;
-    let second = secs_of_day % 60;
-
-    // civil_from_days, Howard Hinnant's published algorithm. The
-    // inverse, days_from_civil, is what the RFC 3339 parsers in
-    // pkix-ct/src/log_list.rs and pkix-difftest/src/corpus/limbo.rs
-    // run; pkix-tlsrpt::rfc3339_utc runs this direction. Those copies
-    // are independent: PKIX-wnnn.12 tracks whether they should share a
-    // home, and names every site, so this comment does not try to be
-    // the index.
-    let z = days_since_epoch + 719_468;
-    // `unix` is a `u64`, so `days_since_epoch` is never negative and `z`
-    // is never below 719_468. The `z - 146_096` branch is Hinnant's
-    // handling for dates in year 0 or earlier, which no caller can reach
-    // here; it is kept so the algorithm matches the published form
-    // rather than a trimmed version of it. Two mutants of that
-    // subtraction survive a sweep and always will: both change a value
-    // that is never computed.
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097; // [0, 146096]
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
-    let mp = (5 * doy + 2) / 153; // [0, 11]
-    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
-    let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
-    let year = if m <= 2 { y + 1 } else { y };
-
-    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+    pkix_time::format_rfc3339_utc(unix)
 }
 
 // ---------------------------------------------------------------------------
@@ -1292,39 +1256,56 @@ mod tests {
         assert_eq!(unix_to_rfc3339(951_782_400), "2000-02-29T00:00:00Z");
     }
 
-    /// Regression test for PKIX-7f92.6: large u64 inputs must not
-    /// panic. Pre-fix, any value > i64::MAX panicked the emitter
-    /// mid-write. Now the function saturates to i64::MAX and emits a
-    /// well-formed (multi-digit-year) RFC 3339 date.
+    /// Regression test for PKIX-7f92.6: a large `u64` must not panic
+    /// the emitter mid-write, because `evaluated_at_unix` comes from
+    /// caller-controlled JSON.
     ///
-    /// Oracle: i64::MAX seconds = 9_223_372_036_854_775_807. Apply
-    /// the same civil_from_days algorithm externally (or accept
-    /// whatever the saturated value yields) — the requirement here
-    /// is "no panic, ASCII-clean output, deterministic." We assert
-    /// the output is non-empty and ASCII rather than computing the
-    /// exact far-future date.
+    /// # The saturation is gone, and that is the point
+    ///
+    /// This used to clamp with `i64::try_from(unix).unwrap_or(i64::MAX)`
+    /// and then assert only "non-empty, ASCII, ends with Z", declining
+    /// to compute the date because every overflowing input collapsed to
+    /// the same one. `pkix_time::format_rfc3339_utc` divides in `u64`
+    /// first, so the day count is at most about 2.1e14 and nothing
+    /// overflows -- which means each input now has its own correct
+    /// answer rather than a shared clamped one, and the answer can be
+    /// asserted.
+    ///
+    /// Oracle: Hinnant's `civil_from_days` evaluated in Python, whose
+    /// integers do not overflow, so it is an independent computation
+    /// rather than a transcript of this one:
+    ///
+    /// ```text
+    /// secs = 2**64 - 1
+    /// days, sod = divmod(secs, 86400)
+    /// z = days + 719468; era = z // 146097; doe = z - era*146097
+    /// yoe = (doe - doe//1460 + doe//36524 - doe//146096)//365
+    /// y = yoe + era*400; doy = doe - (365*yoe + yoe//4 - yoe//100)
+    /// mp = (5*doy + 2)//153; d = doy - (153*mp+2)//5 + 1
+    /// m = mp + 3 if mp < 10 else mp - 9
+    /// -> 584554051223-11-09T07:00:15Z
+    /// ```
     #[test]
-    fn test_rfc3339_u64_overflow_saturates_no_panic() {
-        for unix in [
-            i64::MAX as u64,     // exactly at the boundary
-            i64::MAX as u64 + 1, // first u64 above the i64 range
-            u64::MAX,            // worst-case input
-        ] {
-            let s = unix_to_rfc3339(unix);
-            assert!(!s.is_empty(), "saturated output must be non-empty");
-            assert!(s.is_ascii(), "saturated output must be ASCII-only");
-            assert!(s.ends_with('Z'), "saturated output must end with Z");
-            // All three inputs saturate to i64::MAX, so all produce
-            // the same output string — locks determinism across the
-            // saturated branch.
-        }
-        // Determinism of the saturated branch: the i64::MAX and
-        // u64::MAX inputs both saturate, both produce the same string.
+    fn test_rfc3339_whole_u64_domain_is_exact_and_does_not_panic() {
+        // i64::MAX seconds: where the old clamp landed, and now just an
+        // ordinary input.
         assert_eq!(
             unix_to_rfc3339(i64::MAX as u64),
-            unix_to_rfc3339(u64::MAX),
-            "saturation must be deterministic across all overflowing u64 inputs"
+            "292277026596-12-04T15:30:07Z"
         );
+        // u64::MAX: the worst case, and no longer the same answer.
+        assert_eq!(unix_to_rfc3339(u64::MAX), "584554051223-11-09T07:00:15Z");
+        assert_ne!(
+            unix_to_rfc3339(i64::MAX as u64),
+            unix_to_rfc3339(u64::MAX),
+            "these collapsed to one string while the cast saturated"
+        );
+
+        for unix in [i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX] {
+            let s = unix_to_rfc3339(unix);
+            assert!(s.is_ascii(), "{unix}: {s}");
+            assert!(s.ends_with('Z'), "{unix}: {s}");
+        }
     }
 
     // -------------------------------------------------------------------

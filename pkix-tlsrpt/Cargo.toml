@@ -38,6 +38,7 @@ pkix-mta-sts-http = { workspace = true, optional = true }
 pkix-chain        = { workspace = true, optional = true, features = ["dane"] }
 pkix-dane         = { workspace = true, optional = true }
 pkix-path         = { workspace = true, optional = true }
+pkix-time = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

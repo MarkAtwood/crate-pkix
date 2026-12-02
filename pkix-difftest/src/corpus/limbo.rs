@@ -476,7 +476,14 @@ impl LimboCorpus {
             }
 
             let validation_time_unix = match tc.validation_time {
-                Some(ref s) => parse_rfc3339_to_unix(s).map_err(|e| {
+                // `parse_rfc3339_secs` rather than a parser here: x509-limbo
+                // writes `validation_time` with a `±HH:MM` offset as often
+                // as with `Z`, so this is the permissive of pkix-time's two
+                // entry points. The copy this replaced checked `day <= 31`
+                // without consulting the month, so `2024-02-31` became
+                // March 2nd and validated as an ordinary instant.
+                // PKIX-wnnn.12.
+                Some(ref s) => pkix_time::parse_rfc3339_secs(s).map_err(|e| {
                     io::Error::new(
                         io::ErrorKind::InvalidData,
                         format!(
@@ -765,181 +772,47 @@ fn build_item(tc: &FilteredTestcase) -> io::Result<CorpusItem> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// RFC 3339 parser
-// ---------------------------------------------------------------------------
-
-/// Parse an RFC 3339 timestamp into Unix seconds.
-///
-/// Accepts the two shapes the limbo corpus actually uses today:
-///
-/// * `YYYY-MM-DDTHH:MM:SS+HH:MM` (the dominant form — all 33 unique
-///   `validation_time` values currently end in `+00:00`).
-/// * `YYYY-MM-DDTHH:MM:SSZ` (the canonical UTC suffix; accepted because
-///   the schema explicitly permits `format: date-time`).
-/// * Optional fractional seconds (`.fff` up to 6 digits) between the
-///   `SS` and the offset, accepted but truncated to second precision
-///   because [`Chain::validation_time_unix`] is `u64` seconds.
-///
-/// We do NOT pull in `chrono` / `time` — the format is tightly constrained
-/// by a known producer (pyca's renderer), the parser is ~30 LOC, and the
-/// harness already vendors an equivalent one in `pkix-ct/src/log_list.rs`
-/// (see memory `pkix-baac-2-ct-log-list-google-json`).
-fn parse_rfc3339_to_unix(s: &str) -> Result<u64, &'static str> {
-    let bytes = s.as_bytes();
-    // Minimum: 20 chars for `YYYY-MM-DDTHH:MM:SSZ`.
-    if bytes.len() < 20 || bytes[10] != b'T' {
-        return Err("too short or missing 'T'");
-    }
-    let year = i32::try_from(parse_digits(&bytes[0..4])?).map_err(|_| "year overflow")?;
-    let month: u32 = parse_digits(&bytes[5..7])?;
-    let day: u32 = parse_digits(&bytes[8..10])?;
-    let hour: u32 = parse_digits(&bytes[11..13])?;
-    let min: u32 = parse_digits(&bytes[14..16])?;
-    let sec: u32 = parse_digits(&bytes[17..19])?;
-
-    // Skip optional fractional seconds — we keep second precision only.
-    let mut cursor = 19usize;
-    if cursor < bytes.len() && bytes[cursor] == b'.' {
-        cursor += 1;
-        let mut count = 0;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
-            cursor += 1;
-            count += 1;
-        }
-        if count == 0 || count > 6 {
-            return Err("bad fractional-seconds length");
-        }
-    }
-
-    // Parse the timezone offset. Either `Z` or `±HH:MM`.
-    let (off_sign, off_hour, off_min): (i64, i64, i64) = match bytes.get(cursor) {
-        Some(b'Z') => {
-            if cursor + 1 != bytes.len() {
-                return Err("trailing bytes after 'Z'");
-            }
-            (1, 0, 0)
-        }
-        Some(b'+' | b'-') => {
-            let sign: i64 = if bytes[cursor] == b'+' { 1 } else { -1 };
-            // Need: HH:MM exactly (5 more bytes).
-            if cursor + 6 != bytes.len() || bytes[cursor + 3] != b':' {
-                return Err("bad offset shape");
-            }
-            let oh = i64::from(parse_digits(&bytes[cursor + 1..cursor + 3])?);
-            let om = i64::from(parse_digits(&bytes[cursor + 4..cursor + 6])?);
-            (sign, oh, om)
-        }
-        _ => return Err("missing timezone designator"),
-    };
-
-    if month == 0 || month > 12 || day == 0 || day > 31 {
-        return Err("bad month/day");
-    }
-    if hour > 23 || min > 59 || sec > 60 {
-        // 60 tolerated for leap-second pedantry, though limbo never uses it.
-        return Err("bad time-of-day");
-    }
-    if off_hour > 23 || off_min > 59 {
-        return Err("bad offset value");
-    }
-
-    let days = days_from_civil(year, month, day)?;
-    let local_secs = days * 86400 + i64::from(hour) * 3600 + i64::from(min) * 60 + i64::from(sec);
-    let offset_secs = off_sign * (off_hour * 3600 + off_min * 60);
-    let utc_secs = local_secs - offset_secs;
-    u64::try_from(utc_secs).map_err(|_| "date before Unix epoch")
-}
-
-fn parse_digits(bytes: &[u8]) -> Result<u32, &'static str> {
-    let mut out: u32 = 0;
-    for &b in bytes {
-        if !b.is_ascii_digit() {
-            return Err("non-digit");
-        }
-        out = out
-            .checked_mul(10)
-            .and_then(|v| v.checked_add(u32::from(b - b'0')))
-            .ok_or("overflow")?;
-    }
-    Ok(out)
-}
-
-/// Howard Hinnant's "days from civil" algorithm: maps a proleptic
-/// Gregorian (year, month, day) to days since 1970-01-01. Public domain.
-/// <https://howardhinnant.github.io/date_algorithms.html#days_from_civil>
-fn days_from_civil(year: i32, month: u32, day: u32) -> Result<i64, &'static str> {
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return Err("bad month/day");
-    }
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    // `y - era * 400` is in [0, 399] by construction (era is floor-div by 400),
-    // so the cast to u32 is sound. `try_from` here is just clippy hygiene; a
-    // failure means the algebra above is wrong, not bad input.
-    let yoe = u32::try_from(y - era * 400).map_err(|_| "yoe out of range")?;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Ok(i64::from(era) * 146_097 + i64::from(doe) - 719_468)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-
+    /// The timestamps x509-limbo actually writes, through the path this
+    /// module now takes.
+    ///
+    /// `validation_time` appears in limbo.json as both `±HH:MM` and `Z`,
+    /// which is why this corpus needs `pkix_time::parse_rfc3339_secs`
+    /// rather than the `Z`-only parser `pkix-ct` uses. The exhaustive
+    /// cases live with the implementation in
+    /// `pkix-time/tests/rfc3339.rs`; these pin that this module reaches
+    /// it and that the forms in this corpus survive the trip.
     #[test]
-    fn rfc3339_parses_plus_zero_offset() {
-        // 2024-01-01T00:00:00+00:00 → 1704067200
-        assert_eq!(
-            parse_rfc3339_to_unix("2024-01-01T00:00:00+00:00").unwrap(),
-            1_704_067_200
-        );
+    fn the_corpus_timestamp_forms_parse_to_the_right_instants() {
+        for (s, expected) in [
+            // Sampled from limbo.json's own `validation_time` values.
+            ("1970-01-01T00:00:03+00:00", 3),
+            ("2016-09-01T00:00:00+00:00", 1_472_688_000),
+            ("2024-01-01T00:00:00+00:00", 1_704_067_200),
+            ("2024-01-01T00:00:00Z", 1_704_067_200),
+            // 14:00+02:00 is 12:00Z.
+            ("2024-06-15T14:00:00+02:00", 1_718_452_800),
+            // Fractional seconds truncate: second precision is the
+            // contract, and `with_validation_time` takes whole seconds.
+            ("2024-01-01T00:00:00.500+00:00", 1_704_067_200),
+        ] {
+            assert_eq!(pkix_time::parse_rfc3339_secs(s), Ok(expected), "{s:?}");
+        }
     }
 
+    /// The copy this module used to carry checked `day <= 31` without
+    /// consulting the month, so `2024-02-31` became March 2nd and
+    /// validated as an ordinary instant. A testcase carrying such a date
+    /// now fails the load instead of silently moving its validation time.
     #[test]
-    fn rfc3339_parses_z_suffix() {
-        assert_eq!(
-            parse_rfc3339_to_unix("2024-01-01T00:00:00Z").unwrap(),
-            1_704_067_200
-        );
-    }
-
-    #[test]
-    fn rfc3339_parses_non_zero_offset() {
-        // 2024-06-15T14:00:00+02:00 == 2024-06-15T12:00:00Z == 1718452800
-        assert_eq!(
-            parse_rfc3339_to_unix("2024-06-15T14:00:00+02:00").unwrap(),
-            1_718_452_800
-        );
-    }
-
-    #[test]
-    fn rfc3339_parses_with_fractional_seconds() {
-        // Fractional part is dropped (second precision).
-        assert_eq!(
-            parse_rfc3339_to_unix("2024-01-01T00:00:00.500+00:00").unwrap(),
-            1_704_067_200
-        );
-    }
-
-    #[test]
-    fn rfc3339_parses_corpus_examples() {
-        // Sampled from limbo.json's actual `validation_time` values.
-        assert_eq!(
-            parse_rfc3339_to_unix("1970-01-01T00:00:03+00:00").unwrap(),
-            3
-        );
-        assert_eq!(
-            parse_rfc3339_to_unix("2016-09-01T00:00:00+00:00").unwrap(),
-            1_472_688_000
-        );
-    }
-
-    #[test]
-    fn rfc3339_rejects_garbage() {
-        assert!(parse_rfc3339_to_unix("not-a-date").is_err());
-        assert!(parse_rfc3339_to_unix("2024-01-01T00:00:00").is_err()); // no tz
-        assert!(parse_rfc3339_to_unix("2024-13-01T00:00:00Z").is_err()); // bad month
-        assert!(parse_rfc3339_to_unix("2024-01-01 00:00:00Z").is_err()); // space, no T
+    fn an_impossible_date_in_a_testcase_is_refused_rather_than_shifted() {
+        assert!(pkix_time::parse_rfc3339_secs("2024-02-31T00:00:00Z").is_err());
+        assert!(pkix_time::parse_rfc3339_secs("2023-02-29T00:00:00Z").is_err());
+        assert!(pkix_time::parse_rfc3339_secs("not-a-date").is_err());
+        assert!(pkix_time::parse_rfc3339_secs("2024-13-01T00:00:00Z").is_err());
+        // No time-zone designator, and a space where the `T` belongs.
+        assert!(pkix_time::parse_rfc3339_secs("2024-01-01T00:00:00").is_err());
+        assert!(pkix_time::parse_rfc3339_secs("2024-01-01 00:00:00Z").is_err());
     }
 }

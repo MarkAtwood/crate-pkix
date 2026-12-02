@@ -1874,6 +1874,7 @@ dependencies = [
  "der",
  "pem-rfc7468",
  "pkix-path",
+ "pkix-time",
  "serde",
  "serde_json",
  "sha2",
@@ -1934,6 +1935,7 @@ dependencies = [
  "pkix-profiles",
  "pkix-profiles-cabf",
  "pkix-revocation",
+ "pkix-time",
  "pkix-zlint-bridge",
  "rustls-pki-types",
  "rustls-webpki",
@@ -1945,7 +1947,10 @@ dependencies = [
 
 [[package]]
 name = "pkix-dnssec-anchor"
-version = "0.1.2"
+version = "0.1.3"
+dependencies = [
+ "pkix-time",
+]
 
 [[package]]
 name = "pkix-identity"
@@ -1964,6 +1969,7 @@ dependencies = [
  "der",
  "idna",
  "pkix-path",
+ "pkix-time",
  "serde",
  "serde_json",
  "sha2",
@@ -2160,6 +2166,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkix-time"
+version = "0.1.0"
+
+[[package]]
 name = "pkix-tlsrpt"
 version = "0.3.0"
 dependencies = [
@@ -2169,6 +2179,7 @@ dependencies = [
  "pkix-mta-sts-http",
  "pkix-path",
  "pkix-revocation",
+ "pkix-time",
  "serde",
  "serde_json",
 ]

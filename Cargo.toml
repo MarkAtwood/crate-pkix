@@ -41,6 +41,7 @@ members = [
     "pkix-pkilint-bridge",
     "pkix-policy-pkilint",
     "pkix-rustls",
+    "pkix-time",
 ]
 
 [workspace.package]
@@ -83,6 +84,31 @@ members = [
 # ErrorKind happens to emit the variant name, which nothing guarantees;
 # a round-trip test over every entry now makes them agree by
 # construction. PKIX-tit4.28 has the reasoning Mark ruled on.
+
+# pkix-time 0.1.0, new. One implementation of RFC 3339 and the proleptic
+# Gregorian calendar for the whole workspace: no_std, no dependencies,
+# `alloc` only for the formatter. Six crates had grown their own copy of
+# Hinnant's algorithms -- three parsers, three formatters -- each
+# hand-rolled to avoid a date dependency, which was the right call every
+# time and still meant a fix reached one copy and no others.
+#
+# It was not hypothetical. pkix-ct's parser had been taught that
+# 2024-02-31 is not a date; the copies in pkix-difftest and
+# pkix-dnssec-anchor still checked `day <= 31` without consulting the
+# month, so February 31st became March 2nd and came back as an ordinary
+# instant. pkix-ct's was the strictest of the six and is the one that
+# moved, with its tests. PKIX-wnnn.12 has the inventory.
+#
+# pkix-time publishes BEFORE pkix-ct, pkix-dnssec-anchor, pkix-lint and
+# pkix-tlsrpt, which now depend on it. pkix-difftest uses it too and is
+# not published.
+#
+# pkix-dnssec-anchor 0.1.3 is the only bump this forces: the other three
+# are already ahead of the registry. Patch -- no API change, and its
+# single dependency is this workspace crate with none of its own, so the
+# anchors still ship as inert data. The behaviour change is that an
+# impossible date in an IANA timestamp now fails closed instead of
+# moving a trust anchor's validity window by two days.
 
 # Dec-2026 registry-divergence wave. Fifteen crates, all found by
 # `scripts/release-ready.py` check 2 rather than by anyone noticing: it
@@ -297,10 +323,11 @@ pkix-aia                = { path = "pkix-aia",                version = "0.2.4" 
 pkix-aia-http           = { path = "pkix-aia-http",           version = "0.3.4" }
 pkix-dane               = { path = "pkix-dane",               version = "0.4.0" }
 pkix-dane-resolver      = { path = "pkix-dane-resolver",      version = "0.4.0" }
-pkix-dnssec-anchor      = { path = "pkix-dnssec-anchor",      version = "0.1.2" }
+pkix-dnssec-anchor      = { path = "pkix-dnssec-anchor",      version = "0.1.3" }
 pkix-pkilint-bridge     = { path = "pkix-pkilint-bridge",     version = "0.1.0" }
 pkix-policy-pkilint     = { path = "pkix-policy-pkilint",     version = "0.1.0" }
 pkix-rustls             = { path = "pkix-rustls",             version = "0.3.0" }
+pkix-time               = { path = "pkix-time",               version = "0.1.0" }
 
 # RustCrypto core.
 #

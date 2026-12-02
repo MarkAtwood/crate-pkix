@@ -1,7 +1,7 @@
 [package]
 name        = "pkix-dnssec-anchor"
 description = "IANA DNS root zone trust anchors as inert data — no validation, no network, no filesystem, no dependencies"
-version               = "0.1.2"
+version               = "0.1.3"
 edition.workspace     = true
 rust-version.workspace = true
 license.workspace     = true
@@ -25,6 +25,10 @@ include = [
 ]
 
 [dependencies]
+# The only dependency, and it is a workspace crate with no dependencies of
+# its own: one implementation of the Gregorian calendar rather than a
+# seventh copy. The crate still ships the anchors as inert data.
+pkix-time = { workspace = true }
 # None, deliberately. This crate is data plus two small date helpers. A
 # dependency here would be a dependency on the trust path of every DNSSEC
 # consumer in the workspace, bought for nothing.

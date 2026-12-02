@@ -366,14 +366,23 @@ fn parse_iso8601_secs(text: &str) -> Option<i64> {
     let minute = parse_num(&text[14..16])?;
     let second = parse_num(&text[17..19])?;
 
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
     if hour > 23 || minute > 59 || second > 60 {
         return None;
     }
 
-    Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
+    // The month and day are checked by `pkix_time::days_from_civil`,
+    // which is the only place that knows how long a month is. The check
+    // that used to be here was `(1..=12)` and `(1..=31)`, and the second
+    // half of that is not a calendar: the day count is computed
+    // arithmetically, so `2024-02-31` came back as March 2nd and a trust
+    // anchor's validity window moved two days without anything saying
+    // so. PKIX-wnnn.12.
+    let year = i32::try_from(year).ok()?;
+    let month = u32::try_from(month).ok()?;
+    let day = u32::try_from(day).ok()?;
+    let days = pkix_time::days_from_civil(year, month, day).ok()?;
+
+    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
 /// Parses a fixed-width run of ASCII digits.
@@ -386,23 +395,6 @@ fn parse_num(text: &str) -> Option<i64> {
         value = value * 10 + i64::from(byte - b'0');
     }
     Some(value)
-}
-
-/// Days from the Unix epoch to `y-m-d` in the proleptic Gregorian calendar.
-///
-/// Howard Hinnant's `days_from_civil`, which is branch-free over the leap-year
-/// rules and exact for any year this will ever see. Hand-rolled because this
-/// crate has no dependencies by design, and pulling in a date library to
-/// compare two timestamps would undercut the point of shipping the anchors as
-/// inert data.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }
 
 // ---------------------------------------------------------------------------

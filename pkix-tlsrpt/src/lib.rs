@@ -112,46 +112,17 @@ pub const JSON_MEDIA_TYPE: &str = "application/tlsrpt+json";
 /// "formatted according to Internet Date/Time Format, Section 5.6 of
 /// RFC 3339. The report should be for a full UTC day, 00:00-24:00."
 ///
-/// Written here rather than taken from a date library because this crate
-/// needs exactly one format and owes nothing to leap seconds or time zones:
-/// §4.4 wants UTC, and a dependency for `strftime` would be the largest thing
-/// in the crate.
+/// Delegates to `pkix_time::format_rfc3339_utc`. The reasoning that used
+/// to be here -- that this crate needs exactly one format and owes
+/// nothing to leap seconds or time zones, and that a `strftime`
+/// dependency would be the largest thing in it -- was right, and five
+/// other crates in this workspace reached it independently. `pkix-time`
+/// is that same argument with one copy instead of six: `no_std`, no
+/// dependencies, and the calendar arithmetic in a single place where a
+/// fix reaches everyone. PKIX-wnnn.12.
 #[must_use]
 pub fn rfc3339_utc(unix_secs: u64) -> String {
-    let (y, mo, d, h, mi, s) = civil_from_unix(unix_secs);
-    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
-}
-
-/// Unix seconds to civil UTC date and time.
-///
-/// Howard Hinnant's `civil_from_days` algorithm, shifting the era to start in
-/// March so the leap day lands at the end of a year and the month-length
-/// pattern becomes a simple formula. Correct for the proleptic Gregorian
-/// calendar, which covers every timestamp a report can carry.
-fn civil_from_unix(unix_secs: u64) -> (i64, u32, u32, u32, u32, u32) {
-    let days = (unix_secs / 86_400) as i64;
-    let secs_of_day = (unix_secs % 86_400) as u32;
-
-    // Shift to an era beginning 0000-03-01.
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64; // [0, 146096]
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
-    let mp = (5 * doy + 2) / 153; // [0, 11], March = 0
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
-    let y = if m <= 2 { y + 1 } else { y };
-
-    (
-        y,
-        m,
-        d,
-        secs_of_day / 3600,
-        (secs_of_day % 3600) / 60,
-        secs_of_day % 60,
-    )
+    pkix_time::format_rfc3339_utc(unix_secs)
 }
 
 /// Join a TXT record's character-strings without inserting anything (§3).

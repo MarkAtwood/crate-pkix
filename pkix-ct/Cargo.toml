@@ -57,6 +57,10 @@ log-list-json = ["log-list", "serde", "dep:serde_json", "dep:base64"]
 # --no-default-features --features log-list-json --doc` passes today.
 # See PKIX-ppbr.37.
 pkix-path = { workspace = true, optional = true }
+# One implementation of RFC 3339 and the Gregorian calendar for the
+# workspace; this crate's parser was the strictest of the six copies and
+# is the one that moved there. PKIX-wnnn.12.
+pkix-time = { workspace = true }
 der        = { workspace = true }
 # Same story as pkix-path: only `verify` uses it. `sct.rs` names
 # x509_cert in a doc comment, which is not a use.

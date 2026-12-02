@@ -741,127 +741,26 @@ mod google_schema {
         }
     }
 
-    /// Convert an RFC 3339 / ISO 8601 timestamp to milliseconds since
-    /// the Unix epoch.
+    /// Convert an RFC 3339 timestamp to milliseconds since the Unix
+    /// epoch.
     ///
     /// The Google log_list.json schema documents the timestamp as RFC
-    /// 3339 (e.g. `"2024-03-04T19:00:00Z"`). The schema enforces it.
-    /// We accept ms-precision `.fff` if present (some test fixtures
-    /// have non-zero fractional seconds).
+    /// 3339 (e.g. `"2024-03-04T19:00:00Z"`) and enforces it.
+    ///
+    /// `pkix_time::parse_rfc3339_utc_ms` is the strict, `Z`-only
+    /// parser, which is what a signed and schema-constrained document
+    /// wants: an offset form arriving here would mean something upstream
+    /// is wrong, and refusing it says so. The three reasons it is strict
+    /// -- separators checked in place, time fields range-checked, and
+    /// month lengths consulted -- were all learned here and now live
+    /// there with the tests that pin them. PKIX-wnnn.12.
+    ///
+    /// The three `TimeError` variants collapse to `ParseError`: this
+    /// crate's `Error` does not distinguish why a field in a log list
+    /// was unreadable, and a caller cannot act differently on the
+    /// answer.
     fn parse_rfc3339_to_unix_ms(s: &str) -> Result<u64> {
-        // Expected shape: "YYYY-MM-DDTHH:MM:SSZ" or "YYYY-MM-DDTHH:MM:SS.fffZ".
-        // No bespoke chrono dep — this is a tightly-constrained format from
-        // a known producer, parsed inline.
-        let bytes = s.as_bytes();
-        if bytes.len() < 20 || bytes[10] != b'T' || !s.ends_with('Z') {
-            return Err(Error::ParseError);
-        }
-        // The separators, not just the digits. Without this,
-        // "2024:03:04T19:00:00Z" parsed happily: every digit pair sits
-        // where it should, so nothing downstream notices that the date
-        // separators are wrong.
-        if bytes[4] != b'-' || bytes[7] != b'-' || bytes[13] != b':' || bytes[16] != b':' {
-            return Err(Error::ParseError);
-        }
-        let year: i32 = parse_digits(&bytes[0..4])? as i32;
-        let month: u32 = parse_digits(&bytes[5..7])?;
-        let day: u32 = parse_digits(&bytes[8..10])?;
-        let hour: u32 = parse_digits(&bytes[11..13])?;
-        let min: u32 = parse_digits(&bytes[14..16])?;
-        let sec: u32 = parse_digits(&bytes[17..19])?;
-
-        // `parse_digits` checks that they are digits, not that they are
-        // times. "2024-03-04T99:99:99Z" used to parse: the bogus fields
-        // added 99*3600 + 99*60 + 99 seconds, about four days, and came
-        // back as a perfectly ordinary timestamp four days after the
-        // date it encoded. Silently wrong is worse here than refused,
-        // because the value lands in a log's usable window and decides
-        // whether an SCT is inside it.
-        //
-        // `sec == 60` is allowed: RFC 3339 §5.6 permits it for a leap
-        // second. It rolls into the following minute, which is what
-        // treating UTC as 86400 seconds a day costs and is the same
-        // choice every other parser here makes.
-        if hour > 23 || min > 59 || sec > 60 {
-            return Err(Error::ParseError);
-        }
-
-        // Optional fractional seconds — find them between offset 19 and the trailing 'Z'.
-        let frac_ms: u32 = if bytes[19] == b'.' {
-            let frac_str = &s[20..s.len() - 1]; // strip trailing Z
-            if frac_str.is_empty() || frac_str.len() > 6 {
-                return Err(Error::ParseError);
-            }
-            let mut padded = [b'0'; 3];
-            for (i, b) in frac_str.bytes().take(3).enumerate() {
-                padded[i] = b;
-            }
-            parse_digits(&padded)?
-        } else if bytes[19] != b'Z' {
-            return Err(Error::ParseError);
-        } else {
-            0
-        };
-
-        let days = days_from_civil(year, month, day)?;
-        let secs = days * 86400 + (hour as i64) * 3600 + (min as i64) * 60 + sec as i64;
-        if secs < 0 {
-            return Err(Error::ParseError);
-        }
-        Ok(secs as u64 * 1000 + frac_ms as u64)
-    }
-
-    fn parse_digits(bytes: &[u8]) -> Result<u32> {
-        let mut out: u32 = 0;
-        for &b in bytes {
-            if !b.is_ascii_digit() {
-                return Err(Error::ParseError);
-            }
-            out = out
-                .checked_mul(10)
-                .and_then(|v| v.checked_add((b - b'0') as u32))
-                .ok_or(Error::ParseError)?;
-        }
-        Ok(out)
-    }
-
-    /// Howard Hinnant's "days from civil" — translates a (year, month,
-    /// day) civil date in the proleptic Gregorian calendar to days since
-    /// 1970-01-01. Reference: <https://howardhinnant.github.io/date_algorithms.html#days_from_civil>.
-    /// CC0 / public domain.
-    fn days_from_civil(year: i32, month: u32, day: u32) -> Result<i64> {
-        if !(1..=12).contains(&month) {
-            return Err(Error::ParseError);
-        }
-        // Days in *this* month, not 31 for all of them. The looser check
-        // accepted 2024-02-31 and turned it into 2024-03-02, since the
-        // day count is computed arithmetically and never consulted a
-        // calendar.
-        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-        let days_in_month = match month {
-            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-            4 | 6 | 9 | 11 => 30,
-            2 if leap => 29,
-            2 => 28,
-            // Unreachable: month is 1..=12 by the check above.
-            _ => return Err(Error::ParseError),
-        };
-        if !(1..=days_in_month).contains(&day) {
-            return Err(Error::ParseError);
-        }
-        let y = if month <= 2 { year - 1 } else { year };
-        // The `y - 399` branch is for negative `y`, which means year 0
-        // or earlier -- and `parse_rfc3339_to_unix_ms` refuses anything
-        // before 1970 on the `secs < 0` check below, so no caller
-        // reaches it with a year that survives. Two mutants of that
-        // subtraction survive a sweep for that reason: both change a
-        // result that is discarded.
-        let era = if y >= 0 { y } else { y - 399 } / 400;
-        let yoe = (y - era * 400) as u32; // [0, 399]
-        let m = month;
-        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1; // [0, 365]
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; // [0, 146096]
-        Ok((era as i64) * 146097 + doe as i64 - 719468)
+        pkix_time::parse_rfc3339_utc_ms(s).map_err(|_| Error::ParseError)
     }
 
     #[cfg(test)]
@@ -879,238 +778,45 @@ mod google_schema {
         ///
         /// Oracle: RFC 3339 §5.6 `date-time`, which fixes every one of
         /// these positions. Python refuses all of them too.
-        #[test]
-        fn rfc3339_requires_each_separator_in_its_place() {
-            for s in [
-                "2024_01-02T03:04:05Z", // '-' at index 4
-                "2024-01_02T03:04:05Z", // '-' at index 7
-                "2024-01-02X03:04:05Z", // 'T' at index 10
-                "2024-01-02T03_04:05Z", // ':' at index 13
-                "2024-01-02T03:04_05Z", // ':' at index 16
-                "2024-01-02T03:04:05z", // no trailing 'Z'
-                "2024-01-02T03:04:0Z",  // too short
-            ] {
-                assert!(
-                    parse_rfc3339_to_unix_ms(s).is_err(),
-                    "{s:?} is not an RFC 3339 date-time"
-                );
-            }
-            // And the well-formed version of the same instant is.
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("2024-01-02T03:04:05Z").expect("well-formed"),
-                1_704_164_645_000,
-                "oracle: date -d '2024-01-02T03:04:05Z' +%s = 1704164645"
-            );
-        }
-
-        /// Fractional seconds: one to six digits, and the trailing `Z`
-        /// is not one of them.
+        /// This crate reads a timestamp from a signed log list whose
+        /// schema mandates `Z`, so the strictness it needs is
+        /// `pkix_time::parse_rfc3339_utc_ms`'s strictness. These cases
+        /// pin the wiring and the one requirement that is this crate's
+        /// rather than that crate's: an offset form is refused.
         ///
-        /// `frac_str` is taken as `&s[20..s.len() - 1]` to strip the
-        /// `Z`; with `s.len() / 1` it keeps it and the digit parse
-        /// fails, so any fractional timestamp stops parsing. The length
-        /// bounds are their own pair: empty is not a fraction, and RFC
-        /// 3339 allows arbitrarily many digits but this parser accepts
-        /// at most six, so six must work and seven must not.
+        /// The exhaustive cases -- every separator position, every leap
+        /// rule branch, the month lengths, fractional padding, the epoch
+        /// bound -- live in `pkix-time/tests/rfc3339.rs` with the
+        /// implementation. Keeping a second copy here is how the two
+        /// drift: that is what PKIX-wnnn.12 was about.
         #[test]
-        fn rfc3339_reads_fractional_seconds() {
+        fn rfc3339_is_parsed_strictly_and_only_in_the_z_form() {
             assert_eq!(
-                parse_rfc3339_to_unix_ms("2024-01-02T03:04:05.123Z").expect("three digits"),
-                1_704_164_645_123,
-                "milliseconds are taken as written"
+                parse_rfc3339_to_unix_ms("2024-03-04T19:00:00Z").expect("well-formed"),
+                1_709_578_800_000,
             );
             assert_eq!(
-                parse_rfc3339_to_unix_ms("2024-01-02T03:04:05.1Z").expect("one digit"),
-                1_704_164_645_100,
-                "one digit is a tenth of a second, so it pads to 100 ms"
+                parse_rfc3339_to_unix_ms("2024-03-04T19:00:00.500Z").expect("ms precision"),
+                1_709_578_800_500,
             );
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("2024-01-02T03:04:05.123456Z").expect("six digits"),
-                1_704_164_645_123,
-                "six digits is the widest accepted; the sub-millisecond part is dropped"
-            );
-            for s in [
-                "2024-01-02T03:04:05.Z",        // no digits
-                "2024-01-02T03:04:05.1234567Z", // seven
-            ] {
-                assert!(
-                    parse_rfc3339_to_unix_ms(s).is_err(),
-                    "{s:?} is not a fraction this parser accepts"
-                );
-            }
-        }
 
-        /// The epoch itself is a valid timestamp, and anything before it
-        /// is not.
-        ///
-        /// The guard is `secs < 0`, and the window these values feed is
-        /// a `u64` of milliseconds, so there is nothing before 1970 to
-        /// represent. Read as `<=` the epoch is refused; read as `==`
-        /// only the epoch is, and a pre-1970 date flows through as a
-        /// nonsense `u64`.
-        #[test]
-        fn rfc3339_admits_the_epoch_and_nothing_before_it() {
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("1970-01-01T00:00:00Z").expect("the epoch"),
-                0,
-                "the epoch is second zero, not an error"
-            );
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("1970-01-01T00:00:01Z").expect("one second later"),
-                1_000
-            );
-            assert!(
-                parse_rfc3339_to_unix_ms("1969-12-31T23:59:59Z").is_err(),
-                "one second before the epoch has no u64 representation"
-            );
-        }
+            // The schema says `Z`. An offset is valid RFC 3339 and still
+            // refused: reaching this parser means it came from the
+            // Google log list, and a log list that is not in the form
+            // its schema fixes is a signal, not an inconvenience.
+            assert!(parse_rfc3339_to_unix_ms("2024-03-04T19:00:00+00:00").is_err());
+            assert!(parse_rfc3339_to_unix_ms("2024-03-04T20:00:00+01:00").is_err());
 
-        /// The Gregorian leap rule, at both of its exceptions.
-        ///
-        /// `leap` is `(year % 4 == 0 && year % 100 != 0) || year % 400
-        /// == 0`, and the two `%` operators that survived are the two
-        /// exceptions: 1900 is divisible by 4 and by 100, so it is not a
-        /// leap year, and 2000 is divisible by 400, so it is. A year
-        /// merely divisible by four exercises neither.
-        ///
-        /// Getting this wrong admits 29 February in a year that has no
-        /// such day, and the date then feeds a log's usable window.
-        #[test]
-        fn rfc3339_applies_the_gregorian_leap_exceptions() {
-            assert!(
-                parse_rfc3339_to_unix_ms("2024-02-29T00:00:00Z").is_ok(),
-                "2024 is divisible by 4 and not by 100"
-            );
-            // 2100, not 1900. 1900 is the textbook example and it is
-            // useless here: it is before the epoch, so `secs < 0`
-            // refuses it whatever the leap rule decides, and an
-            // assertion that it is an error passes with the rule
-            // inverted. A sweep caught exactly that -- the first
-            // version of this test used 1900 and left both `% 100`
-            // mutants alive while reading as though it covered them.
-            assert!(
-                parse_rfc3339_to_unix_ms("2100-02-29T00:00:00Z").is_err(),
-                "2100 is divisible by 100 and not by 400, so it is not a leap year"
-            );
-            assert!(
-                parse_rfc3339_to_unix_ms("2100-02-28T00:00:00Z").is_ok(),
-                "and the 28th of that February is an ordinary day"
-            );
-            assert!(
-                parse_rfc3339_to_unix_ms("2000-02-29T00:00:00Z").is_ok(),
-                "2000 is divisible by 400, so it is"
-            );
-            assert!(
-                parse_rfc3339_to_unix_ms("2023-02-29T00:00:00Z").is_err(),
-                "2023 is not divisible by 4 at all"
-            );
-            // A known answer for the leap day itself, so the branch is
-            // pinned to a value and not only to Ok-ness.
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("2000-02-29T00:00:00Z").expect("a leap day"),
-                951_782_400_000,
-                "oracle: date -d '2000-02-29T00:00:00Z' +%s = 951782400"
-            );
-        }
+            // Three failures that used to be silent, one per class, so
+            // a regression in the delegation shows up here too.
+            assert!(parse_rfc3339_to_unix_ms("2024:03:04T19:00:00Z").is_err());
+            assert!(parse_rfc3339_to_unix_ms("2024-03-04T99:99:99Z").is_err());
+            assert!(parse_rfc3339_to_unix_ms("2024-02-31T19:00:00Z").is_err());
 
-        /// Digits in the right places are not a timestamp.
-        ///
-        /// Oracle: RFC 3339 §5.6 — `time-hour` is 00-23, `time-minute`
-        /// 00-59, `time-second` 00-60 with 60 reserved for a leap
-        /// second. Cross-checked against Python, which refuses every
-        /// one of these:
-        /// `datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ")`.
-        ///
-        /// The first case is the one that was reported. It used to
-        /// parse: 99 hours, 99 minutes and 99 seconds added about four
-        /// days, and the function returned an ordinary-looking
-        /// timestamp four days after the date in the string. The value
-        /// feeds a log's usable window, which decides whether an SCT
-        /// falls inside it, so being quietly four days out is worse
-        /// than being refused.
-        #[test]
-        fn rfc3339_refuses_out_of_range_fields() {
-            for s in [
-                "2024-03-04T99:99:99Z", // the reported input
-                "2024-03-04T24:00:00Z", // hour 24 is tomorrow's 00
-                "2024-03-04T19:60:00Z", // minute 60
-                "2024-03-04T19:00:61Z", // second 61: 60 is a leap second, 61 is not
-                "2024-13-04T19:00:00Z", // month 13
-                "2024-00-04T19:00:00Z", // month 0
-                "2024-03-00T19:00:00Z", // day 0
-                "2024-02-31T19:00:00Z", // February has no 31st
-                "2023-02-29T19:00:00Z", // nor a 29th in a common year
-                "2024-04-31T19:00:00Z", // April has 30 days
-                "2024:03:04T19:00:00Z", // ':' where '-' belongs
-                "2024-03-04T19-00-00Z", // '-' where ':' belongs
-            ] {
-                assert!(
-                    parse_rfc3339_to_unix_ms(s).is_err(),
-                    "{s} must be refused, not reinterpreted"
-                );
-            }
-        }
-
-        /// And the forms RFC 3339 does allow must still parse, so the
-        /// checks above cannot have been made by refusing everything.
-        ///
-        /// Oracle for the leap second: RFC 3339 §5.6 permits
-        /// `time-second` 60. It rolls into the following minute here,
-        /// which is what treating every UTC day as 86400 seconds costs.
-        #[test]
-        fn rfc3339_still_accepts_what_the_grammar_allows() {
-            // Boundaries of each field.
-            assert!(parse_rfc3339_to_unix_ms("2024-03-04T00:00:00Z").is_ok());
-            assert!(parse_rfc3339_to_unix_ms("2024-03-04T23:59:59Z").is_ok());
-            // 2024 is a leap year, 2023 is not.
-            assert!(parse_rfc3339_to_unix_ms("2024-02-29T19:00:00Z").is_ok());
-            assert!(parse_rfc3339_to_unix_ms("2023-02-28T19:00:00Z").is_ok());
-            // Month lengths that are not 31.
-            assert!(parse_rfc3339_to_unix_ms("2024-04-30T19:00:00Z").is_ok());
-            assert!(parse_rfc3339_to_unix_ms("2024-12-31T19:00:00Z").is_ok());
-
-            // A leap second is accepted and lands on the next minute.
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("2016-12-31T23:59:60Z").unwrap(),
-                parse_rfc3339_to_unix_ms("2017-01-01T00:00:00Z").unwrap(),
-                "second 60 rolls over; the point is that it is not refused"
-            );
-        }
-
-        #[test]
-        fn rfc3339_parses_with_fractional_seconds() {
-            // 2024-03-04 19:00:00 UTC = 1709578800 sec = 1709578800000 ms
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("2024-03-04T19:00:00Z").unwrap(),
-                1_709_578_800_000
-            );
-            assert_eq!(
-                parse_rfc3339_to_unix_ms("2024-03-04T19:00:00.500Z").unwrap(),
-                1_709_578_800_500
-            );
-            // Independent oracle: python3 -c "import datetime; print(int(datetime.datetime(2024,3,4,19,0,0,tzinfo=datetime.timezone.utc).timestamp()*1000))"
-        }
-
-        #[test]
-        fn rfc3339_rejects_garbage() {
+            // And the plain ones.
             assert!(parse_rfc3339_to_unix_ms("not-a-date").is_err());
-            assert!(parse_rfc3339_to_unix_ms("2024-13-01T00:00:00Z").is_err());
-            assert!(parse_rfc3339_to_unix_ms("2024-03-04T19:00:00").is_err()); // no Z
+            assert!(parse_rfc3339_to_unix_ms("2024-03-04T19:00:00").is_err());
         }
-
-        #[test]
-        fn days_from_civil_landmarks() {
-            // 1970-01-01 → 0
-            assert_eq!(days_from_civil(1970, 1, 1).unwrap(), 0);
-            // 2000-01-01 → 10957 (verified independently: 30 years + 7 leap days)
-            assert_eq!(days_from_civil(2000, 1, 1).unwrap(), 10957);
-            // 2024-03-04 → 19786 (oracle: python datetime)
-            assert_eq!(days_from_civil(2024, 3, 4).unwrap(), 19786);
-        }
-
-        /// Helper: build a minimal Google log_list.json with one log per
-        /// state. Each "key" is a distinct byte string whose SHA-256 we
-        /// pre-compute and encode as the `log_id`.
         fn synthetic_log_list_json() -> alloc::string::String {
             use sha2::{Digest, Sha256};
 
