@@ -1,0 +1,7 @@
+{
+  "id": "1796198302454319213-1",
+  "issue_id": "PKIX-ji6w",
+  "author": "Mark Atwood",
+  "text": "RELEASE-TIME STEP, added 2026-12-01. Before publishing anything in the\ncoordinated release, run:\n\n    bash scripts/gates.sh -q --release-ready\n\nThat adds a ninth gate (scripts/release-ready.py) checking the two\nthings the eight structurally cannot:\n\n  1. Every publishable crate builds on its OWN manifest --\n     `cargo test -p \u003ccrate\u003e --all-features --no-run` -- rather than on\n     workspace feature unification. Two crates failed this on\n     2026-12-01, and pkix-truststore-system ran eleven tests fewer than\n     it appeared to while reporting no failures.\n  2. No crate has changed its source at a version already on crates.io.\n     pkix-ct had done exactly that across ten commits with every gate\n     green.\n\nWHY IT IS HERE AND NOT IN CI. Mark's decision (PKIX-08yz) was behind a\nflag rather than on every gate run: both checks only have anything to\nsay when a manifest or a version moves, and the per-package half\nrebuilds every crate separately. There is no release workflow in\n.github/workflows to hang it on, so the trigger is this bead -- the\nrelease is the event that needs the check, so the instruction lives with\nthe release rather than in a script nobody remembers to run.\n\nThe divergence half needs one small crates.io request per crate.\n`--offline` skips that half and says so rather than passing silently.",
+  "created_at": "2026-12-02T07:58:22.454319213Z"
+}

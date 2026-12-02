@@ -1,29 +1,25 @@
 {
-  "compaction_level": 0,
-  "content_hash": "b7c4cf8fc469779bafe9a1bae5e12bf578270595b1e6d06a1d4391fb7a6be1a1",
+  "id": "PKIX-q9hv.11",
+  "title": "NoCheckShim for OCSP responder id-pkix-ocsp-nocheck — preserve",
+  "description": "pkix-chain/src/lib.rs:1338-1404: The NoCheckShim approach is the right pattern. RFC 6960 §4.2.2.2.1 nocheck bypass is a per-cert, per-call concern that the RevocationChecker trait shouldn't know about (otherwise every implementer would have to carry the responsibility). Wrapping the caller's checker in a shim that short-circuits for one identified cert is clean. The LeafIdent(issuer DN, serial) identifier follows RFC 5280 §4.1.2.2's uniqueness contract directly. A future contributor might suggest adding a 'bypass set' parameter to RevocationChecker::check_revocation — defend the shim: the bypass is a wrapper-layer concern (only verify_ocsp_responder knows when it applies), pushing it into the trait would make every other RevocationChecker carry useless ceremony.",
+  "status": "closed",
+  "priority": 3,
+  "issue_type": "decision",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-05-14T14:39:00Z",
   "created_by": "Mark Atwood",
-  "description": "pkix-chain/src/lib.rs:1338-1404: The NoCheckShim approach is the right pattern. RFC 6960 \u00a74.2.2.2.1 nocheck bypass is a per-cert, per-call concern that the RevocationChecker trait shouldn't know about (otherwise every implementer would have to carry the responsibility). Wrapping the caller's checker in a shim that short-circuits for one identified cert is clean. The LeafIdent(issuer DN, serial) identifier follows RFC 5280 \u00a74.1.2.2's uniqueness contract directly. A future contributor might suggest adding a 'bypass set' parameter to RevocationChecker::check_revocation \u2014 defend the shim: the bypass is a wrapper-layer concern (only verify_ocsp_responder knows when it applies), pushing it into the trait would make every other RevocationChecker carry useless ceremony.",
-  "ephemeral": 0,
-  "id": "PKIX-q9hv.11",
-  "is_template": 0,
-  "issue_type": "decision",
+  "updated_at": "2026-12-02T16:28:49.710313366Z",
+  "closed_at": "2026-12-02T16:28:49.710313366Z",
+  "close_reason": "Preserved, with the defence written at the site (see the commit above). The bead asked that a future 'bypass set parameter on RevocationChecker::check_revocation' be argued down; NoCheckShim's rustdoc now gives the reason: only verify_ocsp_responder knows the bypass applies, so the parameter charges every implementer for knowledge it cannot use, and an implementer threading it wrong gains a way to skip a revocation check. Also records why LeafIdent (issuer DN + serial, unique per RFC 5280 4.1.2.2) keeps the bypass one certificate wide where a trait-level set would be a list of things not to check.",
   "metadata": {},
-  "no_history": 0,
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 3,
-  "status": "open",
-  "timeout_ns": 0,
-  "title": "NoCheckShim for OCSP responder id-pkix-ocsp-nocheck \u2014 preserve",
-  "updated_at": "2026-05-14T14:39:00Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-q9hv",
+      "type": "parent-child",
       "created_at": "2026-05-14T07:39:00Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-q9hv",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     }
   ]
 }
