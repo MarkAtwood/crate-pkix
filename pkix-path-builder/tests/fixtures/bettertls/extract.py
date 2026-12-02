@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # Selected testcases keyed by failure-mode bucket. See README.md.
@@ -60,10 +61,21 @@ def main() -> int:
             "".join(tc["trusted_certs"])
         )
 
+        # Both forms are written: the RFC 3339 string so a human reading
+        # the fixture can see the date, and Unix seconds so the Rust test
+        # does not have to parse it. The conversion happens here, once,
+        # offline, with the standard library -- which is the whole point.
+        # tests/bettertls.rs used to carry a hand-rolled RFC 3339 parser
+        # for this one field, a copy of the one in
+        # pkix-difftest/src/corpus/limbo.rs, and a date-math bug in it
+        # would have shifted every fixture's validation time silently.
         meta = {
             "id": full_id,
             "bucket": bucket,
             "validation_time": tc["validation_time"],
+            "validation_time_unix": int(
+                datetime.fromisoformat(tc["validation_time"]).timestamp()
+            ),
             "expected_result": tc["expected_result"],
             "description": tc["description"],
             "intermediates_count": len(tc["untrusted_intermediates"]),

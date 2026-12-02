@@ -1035,8 +1035,13 @@ fn unix_to_rfc3339(unix: u64) -> String {
     let minute = (secs_of_day % 3600) / 60;
     let second = secs_of_day % 60;
 
-    // civil_from_days: invert the same algorithm used in the reverse
-    // direction by limbo.rs / bettertls.rs.
+    // civil_from_days, Howard Hinnant's published algorithm. The
+    // inverse, days_from_civil, is what the RFC 3339 parsers in
+    // pkix-ct/src/log_list.rs and pkix-difftest/src/corpus/limbo.rs
+    // run; pkix-tlsrpt::rfc3339_utc runs this direction. Those copies
+    // are independent: PKIX-wnnn.12 tracks whether they should share a
+    // home, and names every site, so this comment does not try to be
+    // the index.
     let z = days_since_epoch + 719_468;
     // `unix` is a `u64`, so `days_since_epoch` is never negative and `z`
     // is never below 719_468. The `z - 146_096` branch is Hinnant's
