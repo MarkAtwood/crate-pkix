@@ -63,10 +63,10 @@ itself.
 
 | corpus | in corpus | attempted | webpki abstained | verdict agreement | pkix-path stricter | pkix-path looser |
 |---|---:|---:|---:|---:|---:|---:|
-| x509-limbo | 235 | 187 | 0 | **161** (86.10%) | 17 | 9 |
+| x509-limbo | 235 | 186 | 1 | **159** (85.48%) | 17 | 10 |
 | BetterTLS | 9,572 | 9,572 | 0 | **9,566** (99.94%) | 6 | 0 |
 | NIST PKITS | 249 | 213 | 35 | **129** (60.56%) | 39 | 45 |
-| **all three** | **10,056** | **9,972** | **35** | **9,856** (98.84%) | **62** | **54** |
+| **all three** | **10,056** | **9,971** | **36** | **9,854** (98.83%) | **62** | **55** |
 
 BetterTLS is counted separately because it is vendored *inside*
 x509-limbo: 9,572 of limbo's 9,807 testcases are `bettertls::*`. A
@@ -99,7 +99,7 @@ Grouped by the design decision behind it. `owner` says whose decision
 it was — which is the column to read, because most of these are two
 libraries being deliberately different rather than one being wrong.
 
-**x509-limbo** — 26 of 187: 9 harness, 8 webpki, deliberately, 8 pkix-path, deliberately, 1 both, differently.
+**x509-limbo** — 27 of 186: 9 pkix-path, deliberately, 9 harness, 8 webpki, deliberately, 1 both, differently.
 
 | n | cause | owner | what it is |
 |---:|---|---|---|
@@ -109,6 +109,7 @@ libraries being deliberately different rather than one being wrong.
 | 3 | a key below webpki's floor | webpki, deliberately | webpki's algorithm statics carry key-size and curve floors, so a weak key is a signature failure rather than a policy one |
 | 1 | an empty EKU | webpki, deliberately | an empty EKU SEQUENCE; pkix-path leaves it to the lint layer |
 | 1 | name constraints | both, differently | name constraints, which both implement and read differently |
+| 1 | an EC key with explicit domain parameters | pkix-path, deliberately | RFC 5480 section 2.1.1 offers two spellings for an EC key's parameters: a namedCurve OID, and specifiedCurve, an X9.62 SpecifiedECDomain carrying the field, coefficients, generator and order inline. pkix-path reads the second and recovers the curve from it; webpki matches its algorithm statics against the exact AlgorithmIdentifier bytes, so a key spelled the long way is an unknown public-key algorithm to it. Same curve, same key, different encoding -- and leaving the encoding to the lint layer is the framework-not-policy rule, as with cabf.br.tls.bc.subscriber_ca_flag above |
 
 **BetterTLS** — 6 of 9,572: 4 both, differently, 2 pkix-path, deliberately.
 

@@ -185,6 +185,18 @@ WEBPKI_FAILS: list[Cause] = [
           "webpki read a revocation pkix-path did not"),
     Cause(r"TrailingData", "DER strictness", "webpki, deliberately",
           "DER strictness"),
+    Cause(r"UnsupportedSignatureAlgorithmForPublicKeyContext",
+          "an EC key with explicit domain parameters", "pkix-path, deliberately",
+          "RFC 5480 section 2.1.1 offers two spellings for an EC key's "
+          "parameters: a namedCurve OID, and specifiedCurve, an X9.62 "
+          "SpecifiedECDomain carrying the field, coefficients, generator and "
+          "order inline. pkix-path reads the second and recovers the curve "
+          "from it; webpki matches its algorithm statics against the exact "
+          "AlgorithmIdentifier bytes, so a key spelled the long way is an "
+          "unknown public-key algorithm to it. Same curve, same key, "
+          "different encoding -- and leaving the encoding to the lint layer "
+          "is the framework-not-policy rule, as with "
+          "cabf.br.tls.bc.subscriber_ca_flag above"),
 ]
 
 
