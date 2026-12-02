@@ -102,12 +102,18 @@ After deliberate pkix-path-builder behavioural changes, regenerate
 `baseline-pkix-path.json`:
 
 ```sh
-BETTERTLS_BASELINE_DISCOVER=1 cargo test \
-  -p pkix-path-builder --test bettertls -- --nocapture \
-  | awk '/^\{$/,/^\}$/' > tests/fixtures/bettertls/baseline-pkix-path.json
+BETTERTLS_BASELINE_DISCOVER=1 cargo test -p pkix-path-builder --test bettertls
 ```
 
-Then `cargo test -p pkix-path-builder --test bettertls` must pass. Do
-**not** regenerate without reviewing the diff — a regression in
-pkix-path-builder will look like an "intentional" rebaseline if the diff
-is not scrutinized.
+The test rewrites the file itself. Then `cargo test -p pkix-path-builder
+--test bettertls` must pass. Do **not** regenerate without reviewing the
+diff — a regression in pkix-path-builder will look like an "intentional"
+rebaseline if the diff is not scrutinized.
+
+This used to pipe the test's stdout through
+`awk '/^\{$/,/^\}$/'`. The range filter takes the first line that is
+exactly `{` through the first later line that is exactly `}`, so a panic
+message under `RUST_BACKTRACE`, another test's output, or a future cargo
+banner could land in the baseline — and `load_baseline` scans for
+`"tcN":` lines and silently ignores anything else, so a truncated
+baseline reads as a smaller one rather than as an error.

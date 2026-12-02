@@ -46,16 +46,21 @@
 //!
 //! # Discovering / refreshing the baseline
 //!
-//! Set the `BETTERTLS_BASELINE_DISCOVER` environment variable to print the
-//! observed status for every fixture in `baseline-pkix-path.json` format
-//! to stdout, without asserting:
+//! Set the `BETTERTLS_BASELINE_DISCOVER` environment variable and the
+//! test rewrites `baseline-pkix-path.json` itself from what it observed,
+//! without asserting:
 //!
 //! ```text
-//! BETTERTLS_BASELINE_DISCOVER=1 cargo test -p pkix-path-builder --test bettertls -- --nocapture
+//! BETTERTLS_BASELINE_DISCOVER=1 cargo test -p pkix-path-builder --test bettertls
 //! ```
 //!
-//! Pipe that output into `tests/fixtures/bettertls/baseline-pkix-path.json`
-//! when intentionally rebaselining (e.g., after a heuristic fix lands).
+//! Then review the diff before committing it: a regression looks exactly
+//! like an intentional rebaseline once the file is overwritten.
+//!
+//! No pipeline, no `--nocapture`. The test owns the file because a shell
+//! filter over stdout cannot tell the baseline apart from a panic
+//! message or a harness banner -- see the discover block for what that
+//! cost.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -173,6 +178,10 @@ fn json_quote_emits_json_escapes_not_rust_debug_escapes() {
 fn fixtures_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bettertls")
 }
+
+/// The snapshot, named once so `load_baseline` and the discover-mode
+/// writer cannot be pointed at different files.
+const BASELINE_FILE: &str = "baseline-pkix-path.json";
 
 fn load_testcase(case_dir: &Path) -> Testcase {
     let json = std::fs::read_to_string(case_dir.join("testcase.json"))
@@ -309,7 +318,7 @@ fn sha1_verification_compiled_in() -> bool {
 }
 
 fn load_baseline(root: &Path) -> BTreeMap<String, String> {
-    let path = root.join("baseline-pkix-path.json");
+    let path = root.join(BASELINE_FILE);
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let mut out = BTreeMap::new();
@@ -397,17 +406,37 @@ fn bettertls_pathbuilding_characterization() {
     }
 
     if discover {
-        println!("{{");
+        // The test writes the file itself rather than dumping JSON to
+        // stdout for a shell pipeline to carve up. The old instructions
+        // came in two forms and both were wrong in the same way: the
+        // README piped through `awk '/^\{$/,/^\}$/'`, which slurps any
+        // later line that is exactly `{` -- a panic message under
+        // RUST_BACKTRACE, another test's output, a future harness
+        // banner -- and the assertion message below said plain `>`,
+        // which writes cargo's own preamble into the JSON. Neither
+        // failure is visible at rebaseline time; both produce a file
+        // that `load_baseline` reads as fewer entries than it should,
+        // because it scans for `"tcN":` lines and silently ignores
+        // everything else. PKIX-wnnn.15.
+        let mut json = String::from("{\n");
         let last = results.len().saturating_sub(1);
         for (i, (tc, obs)) in results.iter().enumerate() {
             let short = tc.id.rsplit("::").next().unwrap_or(&tc.id);
             let comma = if i == last { "" } else { "," };
-            println!("  \"{short}\": {}{comma}", obs.to_json());
+            json.push_str(&format!("  \"{short}\": {}{comma}\n", obs.to_json()));
         }
-        println!("}}");
-        // Discover mode short-circuits assertion. The caller redirects
-        // stdout into baseline-pkix-path.json when intentionally
-        // rebaselining; the test always passes in this mode.
+        json.push_str("}\n");
+
+        let path = root.join(BASELINE_FILE);
+        std::fs::write(&path, &json).unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+        // Visible with --nocapture if wanted; cargo captures stdout for
+        // a passing test, and the file is written either way. That is
+        // the difference from the old scheme, where stdout *was* the
+        // artefact and so --nocapture was mandatory.
+        println!("wrote {} fixtures to {}", results.len(), path.display());
+
+        // Discover mode short-circuits the assertion: the file it just
+        // wrote is by construction what the comparison would read.
         return;
     }
 
@@ -488,9 +517,8 @@ fn bettertls_pathbuilding_characterization() {
         mismatches.is_empty(),
         "pkix-path-builder behaviour differs from baseline for {} fixture(s):\n{}\n\n\
          If this change is intentional (e.g., a PKIX-lwr9.2/.3/.4 heuristic landed), \
-         regenerate the baseline:\n  \
-         BETTERTLS_BASELINE_DISCOVER=1 cargo test -p pkix-path-builder \
-         --test bettertls -- --nocapture > tests/fixtures/bettertls/baseline-pkix-path.json",
+         regenerate the baseline, then review the diff before committing it:\n  \
+         BETTERTLS_BASELINE_DISCOVER=1 cargo test -p pkix-path-builder --test bettertls",
         mismatches.len(),
         mismatches.join("\n")
     );
