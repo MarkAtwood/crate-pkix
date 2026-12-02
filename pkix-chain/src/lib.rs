@@ -2874,16 +2874,24 @@ mod tests {
     /// `Error::Identity` Display delegates to the inner `IdentityError`'s
     /// Display, prefixed with `"identity binding: "`. This test pins the
     /// behaviour so the prefix doesn't drift silently across refactors.
+    ///
+    /// The inner half is asserted against `IdentityError`'s own Display
+    /// rather than against the words it currently produces.
+    /// `pkix_identity::IdentityError` documents its Display text as not
+    /// part of its API contract, so a literal here would make this crate
+    /// a consumer of exactly the thing that crate refuses to promise --
+    /// and would fail on a rewording that broke nothing.
     #[test]
     fn error_identity_display_includes_prefix_and_inner() {
-        let err = Error::Identity(IdentityError::NoMatchingSan);
+        let inner = IdentityError::NoMatchingSan;
+        let err = Error::Identity(inner.clone());
         let rendered = format!("{err}");
         assert!(
             rendered.starts_with("identity binding: "),
             "expected `identity binding: ` prefix, got: {rendered:?}"
         );
         assert!(
-            rendered.contains("no Subject Alternative Name entry matched the identity"),
+            rendered.contains(&inner.to_string()),
             "expected inner IdentityError Display text, got: {rendered:?}"
         );
     }

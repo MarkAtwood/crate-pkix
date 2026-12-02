@@ -726,6 +726,30 @@ fn validate_ascii_local_part(s: &str) -> Result<(), IdentityError> {
 ///
 /// This enum is `#[non_exhaustive]` so new variants can be added
 /// without an API break.
+///
+/// # What is stable, and what is not
+///
+/// **The variant is the identity of the error.** Match on it, and with
+/// the `serde` feature persist it: serde uses the variant name, so
+/// `MissingSan` is what crosses the wire and what a stored verdict
+/// means. A new variant is still a value an older consumer cannot
+/// deserialize -- `#[non_exhaustive]` buys source compatibility, not
+/// wire compatibility -- so code reading verdicts it did not write
+/// should handle the unknown case.
+///
+/// **The [`Display`](core::fmt::Display) text is not part of the API
+/// contract.** It is written for a person reading a log and may be
+/// reworded, re-punctuated or have detail added in any release,
+/// including a patch. Do not match on it, parse it, assert on it in a
+/// test, or mirror it in user-facing copy that has to agree with this
+/// crate. Nothing warns you when it changes, which is exactly why it
+/// cannot be a promise: it would be a contract with no way to tell it
+/// had been broken.
+///
+/// If a message is what you need to show, render it from the variant
+/// in your own code. Then it is yours to keep stable, and it can say
+/// the thing your users need rather than the thing a library can
+/// safely say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
@@ -760,6 +784,10 @@ pub enum IdentityError {
     DuplicateSan,
 }
 
+/// Human-readable text for a log or a message to a person.
+///
+/// Not stable across releases: see [`IdentityError`] on what is and is
+/// not part of the contract.
 impl core::fmt::Display for IdentityError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
