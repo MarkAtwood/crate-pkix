@@ -1,7 +1,7 @@
 [package]
 name        = "pkix-net-guard"
 description = "Destination policy for HTTP fetches: refuse non-public addresses at resolution time, closing the DNS-rebinding window"
-version     = "0.1.0"
+version     = "0.1.1"
 edition.workspace      = true
 rust-version.workspace = true
 license.workspace      = true

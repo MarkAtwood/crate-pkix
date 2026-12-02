@@ -58,6 +58,56 @@ members = [
 # and pkix-rustls 0.2.0 take minor bumps: each either exposes a pkix-path
 # type whose constructor changed or re-exports one.
 #
+# Dec-2026 documentation wave, found by scripts/release-ready.py rather
+# than by anyone noticing. pkix-identity 0.4.0 and pkix-aia 0.2.4, both of
+# which had changed their source while sitting at the version crates.io
+# already served -- the same defect as pkix-ct below, and three instances
+# is what nothing-checking looks like rather than one slip.
+#
+# pkix-identity takes a minor bump: `pub enum SanMatch`, re-exports of
+# x509_cert::Certificate and der::Decode, and a `!`-marked test commit
+# establishing the RFC 6532 local-part rule. pkix-aia takes a patch: the
+# diff since its version commit changes 93 lines and not one of them is a
+# pub item, an impl or an attribute -- documentation only.
+#
+# PKIX-7xdt has the gate. It is behind `gates.sh --release-ready` because
+# both of its checks only speak when a manifest or a version moves.
+
+# Dec-2026 registry-divergence wave. Fifteen crates, all found by
+# `scripts/release-ready.py` check 2 rather than by anyone noticing: it
+# downloads each crate at the version crates.io already serves and
+# compares SHA-256 per src/ file. Twelve crates had edited source sitting
+# at a published version; three more follow by cascade.
+#
+# Patch, because the diff against the published source touches no pub
+# item, impl or attribute: pkix-aia-http 0.3.4, pkix-mta-sts 0.1.1,
+# pkix-mta-sts-http 0.1.2, pkix-mta-sts-resolver 0.1.2, pkix-net-guard
+# 0.1.1, pkix-zlint-bridge 0.2.3. These six are mostly one rustfmt pass
+# (the style edition now sorts `Type` before `fn` in a use list), the
+# std::net -> core::net move, and `if let` chains replacing nested ifs.
+#
+# Minor, because public API moved: pkix-ac 0.4.0 (new `pub mod seam`;
+# re-exports of x509_cert::Certificate, der::Decode and
+# der::asn1::ObjectIdentifier per non-negotiable #9). pkix-dane-resolver
+# 0.4.0 (new `pub mod cache` and CachingTlsaResolver; the hickory resolver
+# now carries the RRset TTL). pkix-path-builder 0.6.0 BREAKING (CertPool
+# and PathCandidates take a `C = Certificate` parameter, the four build_*
+# functions are generic over it, and build_first_valid_path* return
+# `(Vec<C>, ValidatedPath)` so the AIA slow path no longer validates the
+# same chain twice). pkix-policy-zlint 0.3.0 (new ZlintCatalogue, which
+# owns the fetched catalogue instead of leaking a process-wide cache).
+# pkix-revocation 0.6.0 BREAKING (Error::CrlSignerNotFound became a struct
+# variant carrying SignerLookup, because which discovery route failed
+# decides what the operator has to fix; new CrlSignerKeyUsageMissing,
+# CrlNumberMissing, CrlNumberCritical, CrlDuplicateSerial and
+# NoRevocationCoverage { RevocationSourceKind }).
+#
+# Cascade, by the same rule the Nov-2026 wave applied -- a 0.x minor is a
+# version-requirement break for anything depending through this table:
+# pkix-chain 0.11.0 (pkix-ac, pkix-dane-resolver, pkix-path-builder,
+# pkix-revocation), pkix-revocation-http 0.5.0 and pkix-rustls 0.3.0
+# (pkix-revocation, pkix-path-builder), pkix-tlsrpt 0.3.0 (pkix-chain).
+
 # Dec-2026 pkix-ct wave. pkix-ct 0.5.0 and pkix-ct-google 0.2.0. The
 # review of pkix-ct's public API (PKIX-ppbr, 40 findings) added
 # CtLogList::{remove, clear, contains_log_id, try_extend, set_window} and
@@ -208,38 +258,38 @@ strip         = true
 [workspace.dependencies]
 # Internal crates
 pkix-path             = { path = "pkix-path",             version = "0.6.0" }
-pkix-revocation       = { path = "pkix-revocation",       version = "0.5.3" }
-pkix-path-builder     = { path = "pkix-path-builder",     version = "0.5.3" }
-pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.4.0" }
+pkix-revocation       = { path = "pkix-revocation",       version = "0.6.0" }
+pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.0" }
+pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.0" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
 pkix-lint             = { path = "pkix-lint",             version = "0.13.0" }
 pkix-ct               = { path = "pkix-ct",               version = "0.5.0" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.0" }
-pkix-ac               = { path = "pkix-ac",               version = "0.3.1" }
-pkix-identity         = { path = "pkix-identity",         version = "0.3.3" }
-pkix-mta-sts          = { path = "pkix-mta-sts",          version = "0.1.0" }
-pkix-mta-sts-http     = { path = "pkix-mta-sts-http",     version = "0.1.1" }
-pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.1" }
-pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.2.0" }
-pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.0" }
-pkix-chain            = { path = "pkix-chain",            version = "0.10.0" }
+pkix-ac               = { path = "pkix-ac",               version = "0.4.0" }
+pkix-identity         = { path = "pkix-identity",         version = "0.4.0" }
+pkix-mta-sts          = { path = "pkix-mta-sts",          version = "0.1.1" }
+pkix-mta-sts-http     = { path = "pkix-mta-sts-http",     version = "0.1.2" }
+pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.2" }
+pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.3.0" }
+pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
+pkix-chain            = { path = "pkix-chain",            version = "0.11.0" }
 pkix-truststore       = { path = "pkix-truststore",       version = "0.4.0" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.0" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.0" }
 pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.3.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }
-pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.2" }
-pkix-policy-zlint       = { path = "pkix-policy-zlint",       version = "0.2.1" }
-pkix-aia                = { path = "pkix-aia",                version = "0.2.3" }
-pkix-aia-http           = { path = "pkix-aia-http",           version = "0.3.3" }
+pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" }
+pkix-policy-zlint       = { path = "pkix-policy-zlint",       version = "0.3.0" }
+pkix-aia                = { path = "pkix-aia",                version = "0.2.4" }
+pkix-aia-http           = { path = "pkix-aia-http",           version = "0.3.4" }
 pkix-dane               = { path = "pkix-dane",               version = "0.4.0" }
-pkix-dane-resolver      = { path = "pkix-dane-resolver",      version = "0.3.0" }
+pkix-dane-resolver      = { path = "pkix-dane-resolver",      version = "0.4.0" }
 pkix-dnssec-anchor      = { path = "pkix-dnssec-anchor",      version = "0.1.2" }
 pkix-pkilint-bridge     = { path = "pkix-pkilint-bridge",     version = "0.1.0" }
 pkix-policy-pkilint     = { path = "pkix-policy-pkilint",     version = "0.1.0" }
-pkix-rustls             = { path = "pkix-rustls",             version = "0.2.0" }
+pkix-rustls             = { path = "pkix-rustls",             version = "0.3.0" }
 
 # RustCrypto core.
 #
