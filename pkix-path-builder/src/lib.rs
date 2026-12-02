@@ -1325,7 +1325,7 @@ pub fn build_first_valid_path<V, C>(
     anchors: &[pkix_path::TrustAnchor],
     policy: &pkix_path::ValidationPolicy,
     verifier: &V,
-) -> Result<Vec<C>>
+) -> Result<(Vec<C>, pkix_path::ValidatedPath)>
 where
     V: pkix_path::SignatureVerifier,
     C: PathCertificate + Clone,
@@ -1358,7 +1358,7 @@ pub fn build_first_valid_path_with_config<V, C>(
     policy: &pkix_path::ValidationPolicy,
     verifier: &V,
     config: &PathBuilderConfig,
-) -> Result<Vec<C>>
+) -> Result<(Vec<C>, pkix_path::ValidatedPath)>
 where
     V: pkix_path::SignatureVerifier,
     C: PathCertificate + Clone,
@@ -1371,7 +1371,15 @@ where
         match iter.next() {
             Some(Ok(chain)) => {
                 match pkix_path::validate_path(&chain, anchors, policy, verifier) {
-                    Ok(_) => return Ok(chain),
+                    // The ValidatedPath travels with the chain. Returning
+                    // the chain alone made every caller validate it a
+                    // second time to recover this value -- see
+                    // PKIX-q9hv.9, where pkix-chain's AIA slow path did
+                    // exactly that. Re-running it is not merely wasted
+                    // work: `verifier` is the caller's code and may be
+                    // stateful, so a second pass can answer differently
+                    // and reject a chain this one accepted.
+                    Ok(validated) => return Ok((chain, validated)),
                     Err(e) => {
                         tried += 1;
                         last_error = Some(e);
@@ -1420,7 +1428,7 @@ where
                                     // Unreachable in practice (the verified
                                     // search would have found it), but a
                                     // validating chain is a success.
-                                    Ok(_) => Ok(chain),
+                                    Ok(validated) => Ok((chain, validated)),
                                     Err(e) => Err(Error::NoValidPath {
                                         tried: 1,
                                         last_error: e,

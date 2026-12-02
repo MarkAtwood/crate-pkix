@@ -153,7 +153,7 @@ fn run_diff(role: Role) {
             Role::Signer => RustOutcome::from_result(verify_smime_signer(
                 &chain,
                 &anchors,
-                &mailbox,
+                Some(&mailbox),
                 &Rfc5280Profile,
                 NOW,
                 &DefaultVerifier,
@@ -163,7 +163,7 @@ fn run_diff(role: Role) {
             Role::Recipient => RustOutcome::from_result(verify_smime_recipient(
                 &chain,
                 &anchors,
-                &mailbox,
+                Some(&mailbox),
                 &Rfc5280Profile,
                 NOW,
                 &DefaultVerifier,

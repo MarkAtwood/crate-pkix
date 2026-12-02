@@ -128,9 +128,19 @@ EKU, such as [`pkix_profiles::BasicTlsClientProfile`].
 
 `verify_smime_signer` and `verify_smime_recipient` compose `verify_chain`
 with RFC 5280 / RFC 8398 mailbox binding. The caller pre-parses the
-mailbox with `MailboxName::parse`. Both wrappers share the same body;
-the signer-vs-recipient distinction is encoded in the caller-supplied
-`Profile`'s KeyUsage requirement (`digitalSignature` vs `keyEncipherment`).
+mailbox with `MailboxName::parse`, and passes `None` for path-only
+validation — the profile's EKU and SAN requirements still apply, only
+the address match is skipped.
+
+Both wrappers share the same body, and the names are the only thing
+that distinguishes them. This paragraph used to say the distinction was
+"encoded in the caller-supplied `Profile`'s KeyUsage requirement
+(`digitalSignature` vs `keyEncipherment`)". No profile does that and
+none could: `ValidationPolicy` has no field for a required leaf
+`KeyUsage`. A caller needing RFC 8551 §4.4.2 key-usage separation checks
+the leaf's `KeyUsage` themselves afterwards — and note the recipient side
+is not one bit, since RSA key transport needs `keyEncipherment` while
+ECDH needs `keyAgreement`.
 
 ```rust
 use pkix_chain::{
@@ -142,7 +152,7 @@ let mailbox = MailboxName::parse("alice@example.com")?;
 let result = verify_smime_signer(
     &chain,
     &anchors,
-    &mailbox,
+    Some(&mailbox),
     &BasicSmimeProfile,
     unix_now(),
     &DefaultVerifier,

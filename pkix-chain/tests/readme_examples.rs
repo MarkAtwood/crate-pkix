@@ -156,7 +156,7 @@ fn smime_signer(chain: Chain, anchors: Anchors) -> pkix_chain::Result<()> {
     let result = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &BasicSmimeProfile,
         unix_now(),
         &DefaultVerifier,

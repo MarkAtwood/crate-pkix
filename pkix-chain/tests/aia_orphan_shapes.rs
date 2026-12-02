@@ -260,6 +260,6 @@ fn the_orphan_walk_skips_an_anchor_issued_certificate() {
             "nothing is missing: the intermediate's issuer is the anchor, so \
              its caIssuers URI cannot contribute, yet {uris:?} was requested"
         ),
-        BuildStep::Built(_) => panic!("the leaf is expired; this must not build"),
+        BuildStep::Built(..) => panic!("the leaf is expired; this must not build"),
     }
 }

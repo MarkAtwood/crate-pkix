@@ -170,10 +170,20 @@ fn tc60_build_first_valid_path_succeeds_where_build_path_fails() {
 
     // (2) The point of the test: build_first_valid_path iterates past the
     //     rejected candidate and finds a chain that validates.
-    let valid_chain = build_first_valid_path(&peer, &pool, &anchors, &policy, &verifier)
-        .expect("tc60: build_first_valid_path should find a valid chain in the cross-signed pool");
+    let (valid_chain, validated) = build_first_valid_path(
+        &peer, &pool, &anchors, &policy, &verifier,
+    )
+    .expect("tc60: build_first_valid_path should find a valid chain in the cross-signed pool");
 
-    // The returned chain must validate end-to-end.
+    // The returned chain must validate end-to-end. Asserted against the
+    // ValidatedPath the builder handed back rather than by calling
+    // validate_path again: re-running it here would test this test's
+    // own second call, not the builder's promise.
+    assert_eq!(
+        validated.leaf_subject,
+        peer.tbs_certificate().subject().clone(),
+        "tc60: the returned ValidatedPath must describe the chain's own leaf"
+    );
     pkix_path::validate_path(&valid_chain, &anchors, &policy, &verifier)
         .expect("tc60: build_first_valid_path returned a chain that does not validate");
 

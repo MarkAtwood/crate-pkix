@@ -1154,9 +1154,14 @@ where
         // Slow path: build a chain from the supplied certs plus any we can
         // pull in via the caIssuers AIA URIs. Revocation runs against the
         // reassembled chain.
-        let built = self.build_with_aia(chain)?;
-        let validated =
-            pkix_path::validate_path(&built, self.anchors, self.policy, self.sig_verifier)?;
+        // No second validate_path here. `build_with_aia` only reaches a
+        // chain by passing validation against `self.policy` -- the same
+        // policy, anchors and verifier this call holds -- so re-running
+        // it would be the identical call with the identical inputs.
+        // PKIX-q9hv.9. It is also not merely redundant: `sig_verifier`
+        // is the caller's code and may be stateful, so a second pass can
+        // answer differently and reject a chain the first accepted.
+        let (built, validated) = self.build_with_aia(chain)?;
         self.run_revocation_checks(&built, &validated)?;
         Ok(validated)
     }
@@ -1218,7 +1223,10 @@ where
     /// copies of a cap drifting would be a security regression rather than a
     /// maintenance annoyance. What remains here is the loop that performs the
     /// fetches.
-    fn build_with_aia<C>(&self, supplied_chain: &[C]) -> crate::Result<Vec<C>>
+    fn build_with_aia<C>(
+        &self,
+        supplied_chain: &[C],
+    ) -> crate::Result<(Vec<C>, pkix_path::ValidatedPath)>
     where
         C: PathCertificate + DecodeCertificate + Clone,
     {
@@ -1612,7 +1620,7 @@ where
 pub fn verify_smime_signer<V, P, R, A>(
     chain: &[Certificate],
     anchors: &[TrustAnchor],
-    mailbox: &MailboxName<'_>,
+    mailbox: Option<&MailboxName<'_>>,
     profile: &P,
     now_unix: u64,
     verifier: &V,
@@ -1627,8 +1635,10 @@ where
 {
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
-    debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-    pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
+    if let Some(mailbox) = mailbox {
+        debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
+        pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
+    }
     Ok(validated)
 }
 
@@ -1646,7 +1656,7 @@ where
 pub fn verify_smime_recipient<V, P, R, A>(
     chain: &[Certificate],
     anchors: &[TrustAnchor],
-    mailbox: &MailboxName<'_>,
+    mailbox: Option<&MailboxName<'_>>,
     profile: &P,
     now_unix: u64,
     verifier: &V,
@@ -1661,8 +1671,10 @@ where
 {
     let policy = profile.policy(now_unix);
     let validated = verify_chain(chain, anchors, &policy, verifier, revocation, aia)?;
-    debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
-    pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
+    if let Some(mailbox) = mailbox {
+        debug_assert!(!chain.is_empty(), "verify_chain must reject empty chains");
+        pkix_identity::verify_mailbox(chain[0].certificate(), mailbox)?;
+    }
     Ok(validated)
 }
 

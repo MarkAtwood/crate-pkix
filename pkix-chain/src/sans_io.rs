@@ -57,8 +57,15 @@ use pkix_path::ValidatedPath;
 /// fetch could help, which is the reassembly loop's business and not a
 /// caller's.
 enum PoolVerdict<C> {
-    /// A chain that validates against the anchors and policy.
-    Validated(Vec<C>),
+    /// A chain that validates against the anchors and policy, with the
+    /// [`ValidatedPath`] that validation produced.
+    ///
+    /// The path travels with the chain so nothing downstream has to
+    /// recompute it. `ChainBuilder` validates against `self.policy`,
+    /// which is the same policy `Verifier::verify_one` holds, so a
+    /// second `validate_path` on the way out would be the identical
+    /// call with the identical inputs -- see PKIX-q9hv.9.
+    Validated(Vec<C>, ValidatedPath),
     /// Topologically complete candidates exist and none validates. The
     /// pool holds a certificate whose subject DN matches the issuer a
     /// child names but whose key did not sign it, so a fetch may still
@@ -80,8 +87,16 @@ enum PoolVerdict<C> {
 /// What the reassembly loop should do next.
 #[derive(Debug)]
 pub enum BuildStep<C = Certificate> {
-    /// A complete chain was built; stop.
-    Built(Vec<C>),
+    /// A complete chain was built; stop. Carries the [`ValidatedPath`]
+    /// the builder produced while checking it.
+    ///
+    /// The path comes with the chain because the builder already has it:
+    /// a candidate only becomes `Built` by passing
+    /// [`pkix_path::validate_path`], and handing back the chain alone
+    /// left every caller to run that call again. Doing so is not just
+    /// wasted work -- the signature verifier is caller-supplied and may
+    /// be stateful, so a second pass can disagree with the first.
+    Built(Vec<C>, ValidatedPath),
     /// Fetch these URIs, then call [`ChainBuilder::absorb`] with the results.
     Fetch(Vec<String>),
     /// Reassembly cannot continue.
@@ -179,7 +194,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
         // try.
         if state.iteration >= self.config.max_depth {
             return match self.try_build(leaf, &state.pool) {
-                Ok(PoolVerdict::Validated(built)) => BuildStep::Built(built),
+                Ok(PoolVerdict::Validated(built, validated)) => BuildStep::Built(built, validated),
                 // At the cap, a pool that only fails validation still
                 // tells the caller more than "we ran out of fetches", so
                 // report why the certificates were rejected.
@@ -197,7 +212,9 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
         // `is_aia_recoverable` admits `SignatureInvalid` for. Returning
         // here instead meant that recovery never ran.
         let verdict = match self.try_build(leaf, &state.pool) {
-            Ok(PoolVerdict::Validated(built)) => return BuildStep::Built(built),
+            Ok(PoolVerdict::Validated(built, validated)) => {
+                return BuildStep::Built(built, validated);
+            }
             Ok(unresolved) => unresolved,
             Err(e) => return BuildStep::Failed(e),
         };
@@ -404,7 +421,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
             self.policy,
             self.sig_verifier,
         ) {
-            Ok(built) => Ok(PoolVerdict::Validated(built)),
+            Ok((built, validated)) => Ok(PoolVerdict::Validated(built, validated)),
             Err(pkix_path_builder::Error::NoPathFound) => Ok(PoolVerdict::Nothing),
             Err(e @ pkix_path_builder::Error::NoValidPath { .. }) => {
                 Ok(PoolVerdict::OnlyUnvalidated(e))
@@ -601,7 +618,11 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
     /// Whatever reassembly failed with: [`Error::AiaDepthExceeded`],
     /// [`Error::AiaFetchLimitExceeded`], [`Error::AiaDeadlineExceeded`],
     /// [`Error::Aia`] or [`Error::PathBuild`].
-    pub fn build_with<F, C>(&self, supplied_chain: &[C], mut fetch: F) -> crate::Result<Vec<C>>
+    pub fn build_with<F, C>(
+        &self,
+        supplied_chain: &[C],
+        mut fetch: F,
+    ) -> crate::Result<(Vec<C>, ValidatedPath)>
     where
         F: FnMut(&[&str]) -> Vec<Result<Vec<u8>, AiaError>>,
         C: PathCertificate + DecodeCertificate + Clone,
@@ -617,7 +638,7 @@ impl<V: SignatureVerifier> ChainBuilder<'_, V> {
 
         loop {
             match self.next_step(&mut state, leaf, started.elapsed()) {
-                BuildStep::Built(built) => return Ok(built),
+                BuildStep::Built(built, validated) => return Ok((built, validated)),
                 BuildStep::Failed(e) => return Err(e),
                 BuildStep::Fetch(uris) => {
                     let refs: Vec<&str> = uris.iter().map(String::as_str).collect();

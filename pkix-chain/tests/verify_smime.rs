@@ -30,7 +30,7 @@ fn verify_smime_signer_ok() {
     let vp = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -55,7 +55,7 @@ fn verify_smime_signer_domain_case_insensitive() {
         verify_smime_signer(
             &chain,
             &anchors,
-            &mailbox,
+            Some(&mailbox),
             &Rfc5280Profile,
             NOW,
             &DefaultVerifier,
@@ -82,7 +82,7 @@ fn verify_smime_signer_mailbox_mismatch_returns_identity_error() {
     let err = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -107,7 +107,7 @@ fn verify_smime_signer_missing_san_returns_identity_error() {
     let err = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -136,7 +136,7 @@ fn verify_smime_signer_path_validation_runs_before_identity() {
     let err = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         BEFORE,
         &DefaultVerifier,
@@ -167,7 +167,7 @@ fn verify_smime_recipient_ok() {
     let vp = verify_smime_recipient(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -189,7 +189,7 @@ fn verify_smime_recipient_mailbox_mismatch_returns_identity_error() {
     let err = verify_smime_recipient(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -223,7 +223,7 @@ fn verify_smime_signer_with_basic_smime_profile() {
     let vp = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &BasicSmimeProfile,
         NOW,
         &DefaultVerifier,
@@ -232,4 +232,57 @@ fn verify_smime_signer_with_basic_smime_profile() {
     )
     .expect("BasicSmimeProfile + emailProtection-EKU leaf + rfc822 SAN must succeed");
     assert_eq!(vp.anchor_index, 0);
+}
+
+/// `None` skips the address match and nothing else.
+///
+/// The TLS client wrappers have always taken `Option`; the S/MIME ones
+/// took a required mailbox, so path-only validation meant dropping to
+/// `verify_chain` and reassembling the profile's policy by hand. They
+/// now match. See PKIX-q9hv.23.
+///
+/// The case that makes this worth a test: a mailbox that would FAIL the
+/// match must succeed when the identity is `None`, which proves the
+/// argument is what gates the matching rather than something incidental
+/// to the chain.
+#[test]
+fn verify_smime_signer_none_skips_the_address_match_only() {
+    let leaf = load_fixture("leaf-san-alice-example.der");
+    let root = load_fixture("root.der");
+    let anchors = [TrustAnchor::from_cert(root).expect("fixture CA is a usable trust anchor")];
+    let chain = [leaf];
+
+    // First establish that this certificate does NOT match bob@, so the
+    // None case below cannot pass by accident of the fixture matching
+    // everything.
+    let wrong = MailboxName::parse("bob@example.com").unwrap();
+    let err = verify_smime_signer(
+        &chain,
+        &anchors,
+        Some(&wrong),
+        &Rfc5280Profile,
+        NOW,
+        &DefaultVerifier,
+        &NoRevocation,
+        &NoAiaFetcher,
+    );
+    assert!(
+        err.is_err(),
+        "the fixture must not match bob@example.com, or this test proves nothing"
+    );
+
+    // Same chain, same profile, no identity: the path still validates.
+    let vp = verify_smime_signer(
+        &chain,
+        &anchors,
+        None,
+        &Rfc5280Profile,
+        NOW,
+        &DefaultVerifier,
+        &NoRevocation,
+        &NoAiaFetcher,
+    )
+    .expect("path-only validation must succeed where only the address differed");
+    assert_eq!(vp.anchor_index, 0);
+    assert_eq!(vp.depth, 0);
 }

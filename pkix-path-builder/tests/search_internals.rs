@@ -285,8 +285,9 @@ fn the_anchor_issued_certificate_of_a_cross_certified_ca_wins() {
     pool.add(cross("other-ca"));
     pool.add(cross("ca-x-by-root"));
 
-    let path = build_first_valid_path(&leaf, &pool, &anchors, &policy, &DefaultVerifier)
-        .expect("both routes validate, so one of them is returned");
+    let (path, _validated) =
+        build_first_valid_path(&leaf, &pool, &anchors, &policy, &DefaultVerifier)
+            .expect("both routes validate, so one of them is returned");
     assert_eq!(
         path.len(),
         2,

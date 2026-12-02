@@ -61,7 +61,7 @@ fn review_control_no_decoys_finds_path() {
     let anchors =
         [TrustAnchor::from_cert(load("root.der")).expect("fixture CA is a usable trust anchor")];
     let policy = ValidationPolicy::new(NOW_UNIX);
-    let chain = build_first_valid_path(
+    let (chain, _validated) = build_first_valid_path(
         &load("leaf.der"),
         &adversarial_pool(0),
         &anchors,
@@ -89,7 +89,7 @@ fn review_decoys_hide_valid_depth1_path() {
         &DefaultVerifier,
     );
     match r {
-        Ok(chain) => assert_eq!(chain.len(), 2, "expected [leaf, int]"),
+        Ok((chain, _)) => assert_eq!(chain.len(), 2, "expected [leaf, int]"),
         Err(e) => panic!("valid depth-1 path not found with 40 decoys: {e:?}"),
     }
 }
@@ -116,7 +116,7 @@ fn review_decoys_signature_verification_amplification() {
     let n = v.0.get();
     eprintln!(
         "result={:?} sig_verifications={n} elapsed={:?}",
-        r.as_ref().map(Vec::len),
+        r.as_ref().map(|(chain, _)| chain.len()),
         t.elapsed()
     );
     assert!(
@@ -136,7 +136,7 @@ fn review_duplicate_decoys_are_deduplicated() {
     let decoy = load("bogus-int-0.der");
     let mut pool: CertPool = std::iter::repeat_n(decoy, 20_000).collect();
     pool.add(load("int.der"));
-    let chain = build_first_valid_path(
+    let (chain, _validated) = build_first_valid_path(
         &load("leaf.der"),
         &pool,
         &anchors,
@@ -178,7 +178,7 @@ fn review_issue11_build_first_valid_path_accepts_key_rollover() {
     let policy = ValidationPolicy::new(NOW_UNIX);
     let mut pool = CertPool::new();
     pool.add(load("roll-ica.der"));
-    let chain = build_first_valid_path(
+    let (chain, _validated) = build_first_valid_path(
         &load("roll-leaf.der"),
         &pool,
         &anchors,

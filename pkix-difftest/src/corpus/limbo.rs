@@ -674,8 +674,9 @@ fn try_build_chain(der_blocks: &[Vec<u8>], now_unix: u64) -> Option<Vec<Vec<u8>>
     // what the oracle will conclude anyway.
     let trust_anchors = [TrustAnchor::from_cert(anchor.clone()).ok()?];
     let policy = ValidationPolicy::new(now_unix);
-    let built =
-        build_first_valid_path(ee, &pool, &trust_anchors, &policy, &DefaultVerifier).ok()?;
+    let built = build_first_valid_path(ee, &pool, &trust_anchors, &policy, &DefaultVerifier)
+        .ok()?
+        .0;
 
     // Map each built-chain cert back to its source DER bytes. `Certificate`
     // derives `PartialEq` over its full ASN.1 content, so equality is the

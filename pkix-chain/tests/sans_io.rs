@@ -81,7 +81,7 @@ fn a_complete_chain_builds_without_any_fetch() {
         })
         .expect("a complete chain should build");
 
-    assert_eq!(built.len(), 2);
+    assert_eq!(built.0.len(), 2);
     assert_eq!(
         fetches.load(Ordering::SeqCst),
         0,
@@ -108,7 +108,7 @@ fn an_incomplete_chain_asks_for_what_it_needs() {
     let mut rounds = 0;
     let built = loop {
         match b.next_step(&mut state, leaf, core::time::Duration::ZERO) {
-            BuildStep::Built(built) => break built,
+            BuildStep::Built(built, _validated) => break built,
             BuildStep::Failed(e) => panic!("reassembly failed: {e}"),
             BuildStep::Fetch(uris) => {
                 rounds += 1;
@@ -160,7 +160,7 @@ async fn an_async_caller_drives_the_same_reassembly() {
 
     let built = loop {
         match b.next_step(&mut state, leaf, core::time::Duration::ZERO) {
-            BuildStep::Built(built) => break built,
+            BuildStep::Built(built, _validated) => break built,
             BuildStep::Failed(e) => panic!("reassembly failed: {e}"),
             BuildStep::Fetch(uris) => {
                 let results = fetch_all(&uris).await;

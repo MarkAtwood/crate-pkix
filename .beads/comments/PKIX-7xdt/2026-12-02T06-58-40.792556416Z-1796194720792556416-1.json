@@ -1,0 +1,7 @@
+{
+  "id": "1796194720792556416-1",
+  "issue_id": "PKIX-7xdt",
+  "author": "Mark Atwood",
+  "text": "DECISION, Mark, 2026-12-01: one gate, behind a flag. PKIX-08yz and\nPKIX-7xdt merge into a single release-readiness gate that scripts/gates.sh\nskips by default and runs when asked. Both checks only have something to\nsay when a manifest or a version changes, so paying minutes on every\nedit-gate iteration is the wrong trade; the normal loop ran ~20 times\ntonight alone.\n\nScope of the merged gate:\n  1. per-package: cargo test -p \u003ccrate\u003e --all-features --no-run for every\n     publishable member, which is what catches a manifest that\n     under-declares what its own tests need (two crates tonight).\n  2. registry divergence: for each publishable crate whose local version\n     equals crates.io max_version, the local source must match the\n     published source.\n\nPKIX-7xdt carries the implementation; this bead closes with it.",
+  "created_at": "2026-12-02T06:58:40.792556416Z"
+}

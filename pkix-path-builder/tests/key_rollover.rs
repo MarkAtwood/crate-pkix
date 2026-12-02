@@ -66,8 +66,9 @@ fn the_rollover_chain_is_built_under_a_same_name_anchor() {
     let anchors = anchors(&["root"]);
     let policy = ValidationPolicy::new(NOW);
 
-    let path = build_first_valid_path(&leaf, &pool, &anchors, &policy, &DefaultVerifier)
-        .expect("the rollover chain validates");
+    let (path, _validated) =
+        build_first_valid_path(&leaf, &pool, &anchors, &policy, &DefaultVerifier)
+            .expect("the rollover chain validates");
     assert_eq!(path.len(), 2, "[leaf, ica] — not [leaf] under the anchor");
 
     // And it agrees with the half pkix-path already tests.
@@ -155,7 +156,7 @@ fn a_forged_anchor_listed_first_does_not_mask_the_real_one() {
     let pool = pool_with_ica();
     let policy = ValidationPolicy::new(NOW);
 
-    let path = build_first_valid_path(
+    let (path, _validated) = build_first_valid_path(
         &leaf,
         &pool,
         &anchors(&["forged-root", "root"]),

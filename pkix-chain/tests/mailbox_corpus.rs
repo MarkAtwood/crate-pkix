@@ -51,7 +51,7 @@ fn run_rfc5280(fixture: &str, target_mailbox: &str, expected: Outcome) {
     let signer_result = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -61,7 +61,7 @@ fn run_rfc5280(fixture: &str, target_mailbox: &str, expected: Outcome) {
     let recipient_result = verify_smime_recipient(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &Rfc5280Profile,
         NOW,
         &DefaultVerifier,
@@ -94,7 +94,7 @@ fn run_basic_smime(fixture: &str, target_mailbox: &str, expected: Outcome) {
     let signer_result = verify_smime_signer(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &BasicSmimeProfile,
         NOW,
         &DefaultVerifier,
@@ -104,7 +104,7 @@ fn run_basic_smime(fixture: &str, target_mailbox: &str, expected: Outcome) {
     let recipient_result = verify_smime_recipient(
         &chain,
         &anchors,
-        &mailbox,
+        Some(&mailbox),
         &BasicSmimeProfile,
         NOW,
         &DefaultVerifier,
