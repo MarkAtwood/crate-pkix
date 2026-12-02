@@ -31,7 +31,7 @@ ocsp = ["dep:x509-ocsp"]
 # consistency check). Pulls in `sha2` for the consistency check. The
 # core SCT-parser does not depend on this; consumers only need it to
 # associate parsed SCTs back to trusted log keys.
-log-list = ["dep:sha2", "dep:pkix-path", "dep:x509-cert", "dep:spki"]
+log-list = ["dep:sha2", "dep:pkix-path", "dep:x509-cert", "dep:spki", "dep:time"]
 
 # Enable the Google/Chrome log_list.json schema parser
 # (`CtLogList::from_google_log_list_json`). Pulls in `serde`,
@@ -62,7 +62,7 @@ pkix-path = { workspace = true, optional = true }
 # shape declaratively is what `well_known::Rfc3339` plus a trailing-byte
 # check could not do. The epoch bound stays in log_list.rs because the
 # return type is unsigned. PKIX-wnnn.12, PKIX-q74z.24.
-time = { workspace = true, features = ["parsing", "macros"] }
+time = { workspace = true, features = ["parsing", "macros"], optional = true }
 der        = { workspace = true }
 # Same story as pkix-path: only `verify` uses it. `sct.rs` names
 # x509_cert in a doc comment, which is not a use.

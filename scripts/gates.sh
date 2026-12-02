@@ -62,6 +62,16 @@ run_gate "cargo fmt"        cargo fmt --all -- --check
 run_gate "cargo clippy"     env RUSTFLAGS=-Dwarnings cargo clippy --workspace --all-targets --all-features
 run_gate "cargo doc"        env RUSTFLAGS=-Dwarnings cargo doc --workspace --all-features --no-deps
 run_gate "cargo test"       cargo test --workspace --all-features
+# Default features: what a consumer who writes `pkix-foo = "0.x"` gets.
+# `--all-features` above cannot see this, and that blindness let three
+# test targets ship without the feature gate their imports needed --
+# cache_soak (Dec 1), explicit_ec_parameters (Nov 30) and
+# error_and_limits (Nov 27). Each failed CI's own default-features job,
+# and because cargo stops at the first crate that will not compile, each
+# new one hid behind the last: fourteen consecutive red runs reporting
+# one error. `--no-run` because the point is that every target compiles;
+# the behaviour is covered by the all-features run.
+run_gate "default features" env RUSTFLAGS=-Dwarnings cargo test --workspace --no-run
 run_gate "typos"            typos
 run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check

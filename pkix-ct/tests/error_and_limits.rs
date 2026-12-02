@@ -1,3 +1,4 @@
+#![cfg(feature = "log-list")]
 //! `Error`'s rendering, `CtLogList`'s emptiness, and the RFC 6962 §3.2
 //! length ceiling.
 //!

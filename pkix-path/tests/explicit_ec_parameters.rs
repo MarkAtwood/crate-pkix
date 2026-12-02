@@ -1,3 +1,4 @@
+#![cfg(feature = "ecdsa-sha1")]
 //! A certificate whose EC key carries explicit domain parameters must
 //! verify when the curve is one this crate implements.
 //!

@@ -1,3 +1,4 @@
+#![cfg(any(feature = "crl", feature = "ocsp"))]
 //! The deterministic soak PKIX-77k9.3's acceptance criterion asks for.
 //!
 //! No network, no sleeping, no wall clock: every instant is a value the
@@ -31,6 +32,15 @@
 //! crate, and a test asserting on it fails in CI for reasons nobody can
 //! reproduce. The question worth asking is whether the cache still
 //! *holds* what it should, which is a number it can be asked for.
+//!
+//! # The feature gate above
+//!
+//! The cache types are gated behind `crl` or `ocsp`, and this crate's
+//! default feature set is empty, so without the gate this target does
+//! not compile for a default-features consumer. A workspace
+//! `--all-features` run cannot see that; CI's "default features (what a
+//! consumer gets)" job can, and did. `cache_public_api.rs` carries the
+//! same gate for the same types -- this file was written without it.
 
 use std::time::{Duration, SystemTime};
 
