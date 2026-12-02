@@ -46,7 +46,16 @@ size-baseline = []
 # Markers, not knobs. `required-features` is a conjunction, so a target
 # that works under either `pkix-min` or `pkix-full` needs one name that
 # both of them turn on.
-_pkix   = ["dep:pkix-path", "dep:x509-cert", "dep:der", "dep:spki"]
+#
+# `_pkix` carries `pkix-path/p256` because every target that requires it
+# names `DefaultVerifier`, which does not exist until some algorithm
+# backend is on. Without it `--features _pkix` alone linked pkix-path
+# with no backend and failed to compile -- a configuration no benchmark
+# wants, reachable only by a feature-powerset sweep, which is how
+# `cargo hack --depth 2` found it. p256 is the floor rather than a
+# choice: `pkix-min` and `pkix-full` both already include it, so neither
+# measurement moves.
+_pkix   = ["dep:pkix-path", "pkix-path/p256", "dep:x509-cert", "dep:der", "dep:spki"]
 _webpki = ["dep:webpki", "dep:pki-types"]
 
 [dependencies]

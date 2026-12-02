@@ -7654,10 +7654,12 @@ mod tests_rsa {
 // ---------------------------------------------------------------------------
 #[cfg(test)]
 mod tests_normalized_iter {
-    // `no_std` unless the `std` feature is on, so `Vec` comes from
-    // `alloc` rather than std's prelude.
+    // `crate::Vec` is the unified alias -- `alloc::vec::Vec` in no_std,
+    // `std::vec::Vec` under `std`. Not `alloc::vec::Vec` directly:
+    // `extern crate alloc` is gated to no_std mode in this crate, so
+    // naming `alloc` fails whenever `std` is on.
     use super::{NormalizedIter, any_to_str_bytes, normalized_eq};
-    use alloc::vec::Vec;
+    use crate::Vec;
 
     /// At most `n` bytes of what `iter` yields.
     ///
@@ -10052,10 +10054,12 @@ mod nc_type_mask_tests {
 /// DER failures the same value.
 #[cfg(test)]
 mod error_rendering_tests {
-    // `no_std` unless the `std` feature is on, so `Vec` comes from
-    // `alloc` rather than std's prelude.
+    // `crate::Vec` is the unified alias -- `alloc::vec::Vec` in no_std,
+    // `std::vec::Vec` under `std`. Not `alloc::vec::Vec` directly:
+    // `extern crate alloc` is gated to no_std mode in this crate, so
+    // naming `alloc` fails whenever `std` is on.
     use super::{DerError, Error, VerificationErrorKind};
-    use alloc::vec::Vec;
+    use crate::Vec;
     use core::hash::{Hash, Hasher};
 
     /// FNV-1a, so the hash assertions do not need `std`'s `DefaultHasher`.

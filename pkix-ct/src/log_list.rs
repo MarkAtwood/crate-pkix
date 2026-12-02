@@ -1103,10 +1103,6 @@ impl TryFrom<alloc::vec::Vec<CtLog>> for CtLogList {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // `vec!` explicitly, not from std's prelude: this crate is `no_std`
-    // unless the `std` feature is on, and these tests build under
-    // `--no-default-features --features log-list`.
-    use alloc::vec;
 
     /// SHA-256 of a known SubjectPublicKeyInfo blob. We use a tiny made-up
     /// DER (not a real log key — these unit tests don't need a real one).
@@ -1183,20 +1179,20 @@ mod tests {
         // two good ones before noticing.
         let mut list = CtLogList::new();
         assert_eq!(
-            list.try_extend(vec![good.clone(), also_good.clone(), bad.clone()]),
+            list.try_extend([good.clone(), also_good.clone(), bad.clone()]),
             Err(Error::ParseError)
         );
         assert!(list.is_empty(), "a rejected merge must store nothing");
 
         // And first, so the failure is not merely order-dependent.
         assert_eq!(
-            list.try_extend(vec![bad, good.clone(), also_good.clone()]),
+            list.try_extend([bad, good.clone(), also_good.clone()]),
             Err(Error::ParseError)
         );
         assert!(list.is_empty());
 
         // The same input without the bad entry goes in whole.
-        list.try_extend(vec![good, also_good]).unwrap();
+        list.try_extend([good, also_good]).unwrap();
         assert_eq!(list.len(), 2);
     }
 

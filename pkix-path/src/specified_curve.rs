@@ -454,8 +454,13 @@ mod tests {
     // Explicit, not from std's prelude: this crate is `no_std` unless
     // the `std` feature is on, and these tests build under default
     // features where it is not.
-    use alloc::vec;
-    use alloc::vec::Vec;
+    // `crate::Vec` is the unified alias -- `alloc::vec::Vec` in no_std,
+    // `std::vec::Vec` under `std`. Not `alloc::vec::Vec` directly:
+    // `extern crate alloc` is gated to no_std mode in this crate, so
+    // naming `alloc` fails whenever `std` is on. `vec!` needs no import,
+    // coming from the crate-wide `#[macro_use] extern crate alloc` in
+    // no_std and from std's prelude otherwise.
+    use crate::Vec;
 
     /// Build a minimal `SpecifiedECDomain` from parts, so a test can
     /// alter one parameter and leave the rest conformant.

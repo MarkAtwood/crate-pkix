@@ -129,6 +129,14 @@ const OID_SHA512: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.10
 /// `id-Ed25519` (RFC 8410 §3): 1.3.101.112.
 pub(crate) const OID_ED25519: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.101.112");
 
+// An intra-doc link only resolves when its target is compiled in, and
+// CI documents each feature on its own (`cargo hack doc --each-feature`).
+// So a doc comment behind feature A may not link an item behind feature
+// B: the three legacy verifiers cross-reference each other, and each
+// pair is a configuration where one exists and the other does not. Where
+// the doc and the target share a gate, as here, the link is fine; where
+// they do not, the name goes in backticks.
+
 /// `sha1WithRSAEncryption` — RFC 3279 §2.2.1.
 ///
 /// Only reachable with the `rsa-sha1` feature. See
@@ -1443,9 +1451,13 @@ const SM2_DEFAULT_DISTID: &str = "1234567812345678";
 ///
 /// # Not a legacy primitive
 ///
-/// Unlike [`RsaPkcs1v15Sha1Verifier`] or
-/// [`RsaPkcs1v15Ripemd160Verifier`], this is in the `rustcrypto`
-/// umbrella and on by default. SM2 is a current national standard with
+/// Unlike `RsaPkcs1v15Sha1Verifier` or
+/// `RsaPkcs1v15Ripemd160Verifier`, this is in the `rustcrypto`
+/// umbrella and on by default. Those two are named rather than linked
+/// on purpose: they are gated on `rsa-sha1` and `rsa-ripemd160`, which
+/// `rustcrypto` does not include, so under the default feature set the
+/// links have no targets -- which is the whole point the sentence is
+/// making. SM2 is a current national standard with
 /// no published break, and the roots using it are in production.
 ///
 /// Verification only.
@@ -1515,7 +1527,7 @@ impl SignatureVerifier for Sm2WithSm3Verifier {
 /// SHA-1's, without SHA-1's realised break.
 ///
 /// So this is off by default for a different reason than
-/// [`RsaPkcs1v15Sha1Verifier`]: nothing modern emits it, not that the
+/// `RsaPkcs1v15Sha1Verifier`: nothing modern emits it, not that the
 /// primitive is broken. A caller enabling it is accepting an
 /// unfashionable hash, not a forgeable one.
 ///
@@ -1571,7 +1583,7 @@ impl SignatureVerifier for RsaPkcs1v15Ripemd160Verifier {
 ///
 /// # Security
 ///
-/// See [`RsaPkcs1v15Sha1Verifier`]: the same practical collision attacks
+/// See `RsaPkcs1v15Sha1Verifier`: the same practical collision attacks
 /// apply and the same conclusion follows. A SHA-1-signed chain is
 /// provenance, not proof.
 ///
