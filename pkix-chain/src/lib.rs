@@ -512,6 +512,37 @@ impl core::fmt::Display for OcspDelegationKind {
 /// Wraps path validation errors ([`pkix_path::Error`]),
 /// revocation checking errors ([`pkix_revocation::Error`]), and identity
 /// binding errors ([`pkix_identity::IdentityError`]).
+///
+/// # Serde wire format
+///
+/// With the `serde` feature, this type's representation is the union of
+/// its own variants and the serde formats of every error it wraps —
+/// `pkix_path::Error`, `pkix_revocation::Error`,
+/// `pkix_identity::IdentityError`, `pkix_aia::AiaError` and
+/// `pkix_path_builder::Error`. Enabling `serde` here enables it on all
+/// five.
+///
+/// That is a contract, and it is one this crate cannot keep alone: a
+/// variant added or renamed in any of those five changes what a
+/// persisted `Error` means. The workspace manages it the way it manages
+/// every other upstream coupling — coordinated minor bumps, with the
+/// reasoning recorded in the root `Cargo.toml` — and `AGENTS.md`
+/// non-negotiable #9 is the rule behind that: an upstream type a caller
+/// *inspects* is re-exported and its major version is part of our public
+/// contract. Matching `Error::Path(pkix_path::Error::Expired)` to tell
+/// expiry from revocation is exactly such inspection, so these types are
+/// deliberately structural rather than opaque.
+///
+/// Note that `#[non_exhaustive]` does **not** help here. It gives source
+/// compatibility — a caller's `match` keeps compiling when a variant
+/// arrives — and says nothing about the wire format, where a new variant
+/// is a value older code cannot deserialize.
+///
+/// **A caller persisting verdicts across upgrades should store its own
+/// projection** — a coarse enum of the distinctions it actually acts on
+/// — rather than this type. Serializing `Error` is right for a cache
+/// whose entries do not outlive the binary that wrote them, and wrong
+/// for a durable record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
@@ -1304,6 +1335,33 @@ where
         chains.iter().map(|chain| self.verify_one(chain)).collect()
     }
 }
+
+// --- Use-case wrappers ------------------------------------------------------
+//
+// Eight free functions, one per use case, each composing `verify_chain`
+// with the identity check that use case requires.
+//
+// WHAT SEPARATES THESE FROM `Verifier`, since both reach the same
+// validation and both take the same callbacks. It is not
+// configurability: every wrapper is generic over the signature verifier
+// and the AIA fetcher, so a hardware-backed verifier or a real fetcher
+// works here without reaching for `Verifier`.
+//
+// The axis is how many chains you have. A wrapper takes its anchors,
+// policy inputs and callbacks per call, which is right for validating
+// one chain and wasteful for a thousand. `Verifier` holds that bundle
+// once -- it is a set of borrows plus a `Copy` config -- and adds
+// `verify_batch`, `logs_mut`-style state a long-lived process wants, and
+// the AIA slow path's reassembly. A server validating every inbound
+// connection builds one `Verifier`; a tool checking a file calls a
+// wrapper.
+//
+// What IS fixed here is the argument order and the return type, which is
+// true of any concrete function and is the price of a convenience layer.
+// PKIX-sqek.20 weighed making them generic over that too and declined:
+// eight functions with an options struct each would buy additive
+// evolution at the cost of ceremony on every call, and no wrapper has
+// yet needed a new argument.
 
 /// Verify a certificate chain for TLS server use.
 ///
