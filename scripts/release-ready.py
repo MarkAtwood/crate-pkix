@@ -86,14 +86,38 @@ def check_per_package(names: list[str]) -> list[str]:
     return failures
 
 
+class RegistryUnreachable(Exception):
+    """The registry did not answer, which is not the same as answering 'no'."""
+
+
 def registry_version(name: str) -> str | None:
+    """The highest version crates.io serves, or `None` if this crate has
+    never been published.
+
+    Raises `RegistryUnreachable` when the answer is simply unknown.
+
+    The two used to be one `None`, and the caller reported both as
+    "could not reach crates.io". That was wrong in the direction that
+    blocks a release for no reason: a crate added to the workspace has
+    nothing published to diverge from, and saying the network failed
+    when it answered 404 sends whoever reads the gate looking for a
+    problem that is not there. `HTTPError` is a subclass of `URLError`,
+    so it has to be caught first or the 404 lands in the network arm
+    again.
+    """
     url = f"https://crates.io/api/v1/crates/{name}"
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.load(resp)["crate"]["max_version"]
-    except (urllib.error.URLError, OSError, KeyError, json.JSONDecodeError):
-        return None
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise RegistryUnreachable(f"HTTP {e.code}") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise RegistryUnreachable(f"{type(e).__name__}: {e}") from e
+    except (KeyError, json.JSONDecodeError) as e:
+        raise RegistryUnreachable("unexpected response shape") from e
 
 
 def published_src_hashes(name: str, version: str) -> dict[str, str] | None:
@@ -150,10 +174,18 @@ def local_src_hashes(name: str) -> dict[str, str]:
 def check_divergence(members: list[tuple[str, str]]) -> list[str]:
     """A crate at an already-published version must match what was published."""
     failures = []
+    unpublished = []
     for name, local in members:
-        published = registry_version(name)
+        try:
+            published = registry_version(name)
+        except RegistryUnreachable as e:
+            failures.append(f"{name}: crates.io lookup failed ({e}); divergence unchecked")
+            continue
         if published is None:
-            failures.append(f"{name}: could not reach crates.io; divergence unchecked")
+            # Never published, so there is nothing to diverge from. Named
+            # in the summary rather than passed over in silence: "clean"
+            # has to mean every crate was accounted for.
+            unpublished.append(name)
             continue
         if published != local:
             continue  # bumped and unreleased: the normal pre-release state
@@ -175,6 +207,11 @@ def check_divergence(members: list[tuple[str, str]]) -> list[str]:
                 f"{name}: src differs from published {local} "
                 f"({len(changed)} file(s): {shown}{more}) -- bump it before release"
             )
+    if unpublished:
+        print(
+            f"  {len(unpublished)} crate(s) not yet on crates.io, so nothing to "
+            f"compare: {', '.join(unpublished)}"
+        )
     return failures
 
 
