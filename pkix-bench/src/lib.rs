@@ -1,9 +1,16 @@
 //! Chains, drivers and crypto shims for measuring `pkix-path` beside
 //! `rustls-webpki`.
 //!
+//! Items from `pkix-path` and `webpki` are named in backticks rather
+//! than linked. Both are optional dependencies -- `_pkix` and `_webpki`
+//! bring them in -- so with no features neither crate is in the graph
+//! and an intra-doc link to either has no target. CI documents every
+//! feature on its own (`cargo hack doc --each-feature`), and the empty
+//! set is one of them.
+//!
 //! # What is being compared, and what is not
 //!
-//! [`pkix_path::validate_path`] performs RFC 5280 §6.1 path validation over
+//! `pkix_path::validate_path` performs RFC 5280 §6.1 path validation over
 //! a chain the caller has already ordered. `webpki`'s
 //! `EndEntityCert::verify_for_usage` performs path *building* over an
 //! unordered intermediate set, then validation, then an Extended Key Usage
@@ -25,7 +32,7 @@
 //!   two separate facts rather than one ratio.
 //! * **Named, not removed.** webpki also validates EKU. The benchmark
 //!   measures that cost directly rather than arguing about it: one chain is
-//!   run both with `KeyUsage::server_auth()` and with [`wp::AnyEku`], which
+//!   run both with `KeyUsage::server_auth()` and with `wp::AnyEku`, which
 //!   accepts anything, and the gap between them is the EKU bill.
 //! * **Named, not removed.** The crypto is different and cannot be made the
 //!   same. `pkix-path` verifies signatures with RustCrypto's portable Rust;

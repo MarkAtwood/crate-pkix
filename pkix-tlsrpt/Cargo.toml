@@ -38,7 +38,11 @@ pkix-mta-sts-http = { workspace = true, optional = true }
 pkix-chain        = { workspace = true, optional = true, features = ["dane"] }
 pkix-dane         = { workspace = true, optional = true }
 pkix-path         = { workspace = true, optional = true }
-time = { workspace = true, features = ["alloc", "formatting"] }
+# `alloc` only. NOT `formatting`: that feature enables `time/std`, and
+# this crate is `#![no_std]` and built for bare-metal targets by CI. The
+# calendar is what `time` is here for; `rfc3339_utc` writes the six
+# fields out itself.
+time = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

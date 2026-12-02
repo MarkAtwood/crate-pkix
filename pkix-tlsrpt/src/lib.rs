@@ -126,26 +126,40 @@ pub const JSON_MEDIA_TYPE: &str = "application/tlsrpt+json";
 #[must_use]
 pub fn rfc3339_utc(unix_secs: u64) -> String {
     // RFC 3339's `date-fullyear = 4DIGIT`, so 9999-12-31T23:59:59Z is
-    // the last instant the grammar can express -- and it is exactly
-    // `time`'s ceiling without the `large-dates` feature. Saturating
-    // there keeps this total over `u64` and keeps the output
-    // conformant.
+    // the last instant the grammar can express, and it is also `time`'s
+    // ceiling without the `large-dates` feature. Saturating there keeps
+    // this total over `u64` and keeps the output conformant.
     let clamped = i64::try_from(unix_secs)
         .unwrap_or(MAX_RFC3339_UNIX)
         .min(MAX_RFC3339_UNIX);
 
-    // `clamped` is in `0..=MAX_RFC3339_UNIX`, which both calls accept,
-    // so neither fallback is a real branch. The literal below would be a
-    // second place the ceiling is written, which is why
-    // `the_ceiling_formats_to_the_literal_the_fallback_uses` asserts the
-    // two agree instead of a comment claiming they do.
-    time::OffsetDateTime::from_unix_timestamp(clamped)
-        .ok()
-        .and_then(|t| {
-            t.format(&time::format_description::well_known::Rfc3339)
-                .ok()
-        })
-        .unwrap_or_else(|| String::from("9999-12-31T23:59:59Z"))
+    // The calendar comes from `time`; the formatting is written out
+    // here, and that split is forced rather than chosen. `time`'s
+    // `formatting` feature enables `time/std`
+    // (`formatting = ["std", ...]` in its manifest), and this crate is
+    // `#![no_std]` and built for thumbv7em-none-eabi by CI. So
+    // `OffsetDateTime::format` is unavailable at any price, while
+    // `from_unix_timestamp` and the field accessors need only `alloc`.
+    //
+    // Which is the half worth having: the leap-year arithmetic is what
+    // six hand-rolled copies in this workspace kept getting differently,
+    // and `{y:04}-{mo:02}-...` is not.
+    //
+    // `clamped` is in `0..=MAX_RFC3339_UNIX`, so the fallback is
+    // unreachable; `the_ceiling_formats_to_the_literal_the_fallback_uses`
+    // is what keeps the two spellings of the ceiling in agreement.
+    match time::OffsetDateTime::from_unix_timestamp(clamped) {
+        Ok(t) => format!(
+            "{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z",
+            y = t.year(),
+            mo = u8::from(t.month()),
+            d = t.day(),
+            h = t.hour(),
+            mi = t.minute(),
+            s = t.second(),
+        ),
+        Err(_) => String::from("9999-12-31T23:59:59Z"),
+    }
 }
 
 /// The last instant RFC 3339 can express, as Unix seconds.
