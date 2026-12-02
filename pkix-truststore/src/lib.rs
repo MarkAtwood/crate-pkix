@@ -453,7 +453,10 @@ mod io_error_kind_serde {
         fn the_table_has_no_duplicate_kinds_or_names() {
             for (i, (kind, name)) in KINDS.iter().enumerate() {
                 for (other_kind, other_name) in &KINDS[i + 1..] {
-                    assert_ne!(kind, other_kind, "{name} and {other_name} are the same kind");
+                    assert_ne!(
+                        kind, other_kind,
+                        "{name} and {other_name} are the same kind"
+                    );
                     assert_ne!(name, other_name, "{name} appears twice");
                 }
             }

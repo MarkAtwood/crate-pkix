@@ -2390,4 +2390,3 @@ mod tests {
         assert!(!dns_name_matches_pattern("*.foo.*.com", "x.foo.*.com"));
     }
 }
-
