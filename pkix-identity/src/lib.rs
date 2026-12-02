@@ -119,7 +119,7 @@ extern crate alloc;
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
-use der::asn1::ObjectIdentifier;
+pub use der::asn1::ObjectIdentifier;
 pub use x509_cert::Certificate;
 
 // --- Upstream types this crate's public API names ---------------------------
@@ -144,11 +144,55 @@ const _: () = {
     }
 };
 
-/// OID of the Subject Alternative Name extension (RFC 5280 §4.2.1.6).
-const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
+/// The OIDs this crate matches on.
+///
+/// # Why these are public
+///
+/// Companion code needs them and cannot derive them. A CT monitor
+/// walking SAN extensions to extract identities, or a server logging
+/// which SAN form it matched, otherwise writes the dotted strings out
+/// again by hand -- and `id-on-SmtpUTF8Mailbox` is nine octets that
+/// nobody remembers. A mistyped OID still type-checks and still
+/// compiles; it just silently matches nothing, which is the exact
+/// failure this crate exists to prevent.
+///
+/// An OID is a registry value rather than a design decision, so making
+/// these public commits this crate to very little: these three numbers
+/// are fixed by RFC 5280, RFC 8398 and X.520 and will not change.
+pub mod oid {
+    use super::ObjectIdentifier;
 
-/// RFC 8398 SmtpUTF8Mailbox OID (`id-on-SmtpUTF8Mailbox`).
-const OID_SMTP_UTF8_MAILBOX: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.8.9");
+    /// `id-ce-subjectAltName`, the Subject Alternative Name extension
+    /// (RFC 5280 §4.2.1.6): `2.5.29.17`.
+    ///
+    /// Read from x509-cert's `AssociatedOid` impl rather than written
+    /// out again here, so it cannot drift from the OID carried by the
+    /// type this crate actually decodes.
+    pub const SUBJECT_ALT_NAME: ObjectIdentifier =
+        <x509_cert::ext::pkix::SubjectAltName as der::oid::AssociatedOid>::OID;
+
+    /// `id-on-SmtpUTF8Mailbox`, the internationalized email SAN form
+    /// (RFC 8398 §3): `1.3.6.1.5.5.7.8.9`.
+    ///
+    /// Written out here because x509-cert's `ext::pkix` has no type for
+    /// it; RFC 8398 §3 gives the arc as
+    /// `id-on-SmtpUTF8Mailbox OBJECT IDENTIFIER ::= { id-on 9 }`.
+    pub const SMTP_UTF8_MAILBOX: ObjectIdentifier =
+        ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.8.9");
+
+    /// `id-at-commonName` (X.520; RFC 4519 §2.3): `2.5.4.3`.
+    ///
+    /// Needed by anything reproducing the deprecated CN fallback that
+    /// [`crate::verify_dns_name_with_cn_fallback`] implements.
+    pub const COMMON_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
+}
+
+// The matching code below uses these aliases, so there is exactly one
+// definition of each OID in this crate and `oid` cannot describe a value
+// the matcher does not use.
+const OID_SUBJECT_ALT_NAME: ObjectIdentifier = oid::SUBJECT_ALT_NAME;
+
+const OID_SMTP_UTF8_MAILBOX: ObjectIdentifier = oid::SMTP_UTF8_MAILBOX;
 
 /// Maximum length of a DNS name (RFC 1035 §2.3.4: 255 octets including
 /// length bytes, ≤ 253 characters as a dotted string).
@@ -1098,7 +1142,7 @@ pub fn verify_dns_name_with_cn_fallback(
 }
 
 /// `id-at-commonName`, RFC 4519 §2.3.
-const OID_COMMON_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
+const OID_COMMON_NAME: ObjectIdentifier = oid::COMMON_NAME;
 
 /// The `DirectoryString` choices that can carry a hostname, as `&str`.
 ///
@@ -2318,3 +2362,4 @@ mod tests {
         assert!(!dns_name_matches_pattern("*.foo.*.com", "x.foo.*.com"));
     }
 }
+

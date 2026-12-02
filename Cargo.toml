@@ -65,8 +65,10 @@ members = [
 # is what nothing-checking looks like rather than one slip.
 #
 # pkix-identity takes a minor bump: `pub enum SanMatch`, re-exports of
-# x509_cert::Certificate and der::Decode, and a `!`-marked test commit
-# establishing the RFC 6532 local-part rule. pkix-aia takes a patch: the
+# x509_cert::Certificate, der::Decode and der::asn1::ObjectIdentifier, a
+# `pub mod oid` publishing the three OIDs the matchers consult, and a
+# `!`-marked test commit establishing the RFC 6532 local-part rule.
+# pkix-aia takes a patch: the
 # diff since its version commit changes 93 lines and not one of them is a
 # pub item, an impl or an attribute -- documentation only.
 #
