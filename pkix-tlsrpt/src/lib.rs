@@ -151,6 +151,32 @@ pub fn rfc3339_utc(unix_secs: u64) -> String {
 /// The last instant RFC 3339 can express, as Unix seconds.
 const MAX_RFC3339_UNIX: i64 = 253_402_300_799;
 
+/// Join a TXT record's character-strings without inserting anything (§3).
+///
+/// "If the resulting TXT record contains multiple strings... then the record
+/// MUST be treated as if those strings are concatenated without adding
+/// spaces."
+///
+/// A DNS TXT record is length-prefixed character-strings of at most 255 bytes
+/// each, so a record with several `rua` URIs arrives split. Joining with a
+/// space — the intuitive thing — would corrupt whichever URI straddles the
+/// boundary, and the reports would go nowhere.
+///
+/// The same rule as RFC 8461 §3.1, implemented separately rather than shared
+/// with `pkix-mta-sts`: TLSRPT reports on DANE as well as MTA-STS, so
+/// depending on the MTA-STS crate to read a TXT record would make every DANE
+/// reporter pull in MTA-STS. Four lines of byte copying is the cheaper of the
+/// two costs, and a divergence here is a correctness bug rather than a
+/// security one — a report misrouted, not a connection downgraded.
+#[must_use]
+pub fn join_txt_strings(strings: &[&[u8]]) -> Option<String> {
+    let mut joined = Vec::with_capacity(strings.iter().map(|s| s.len()).sum());
+    for s in strings {
+        joined.extend_from_slice(s);
+    }
+    core::str::from_utf8(&joined).ok().map(ToString::to_string)
+}
+
 #[cfg(test)]
 mod rfc3339_utc_tests {
     use super::{MAX_RFC3339_UNIX, rfc3339_utc};
@@ -183,30 +209,4 @@ mod rfc3339_utc_tests {
         assert_eq!(rfc3339_utc(1_709_164_800), "2024-02-29T00:00:00Z");
         assert_eq!(rfc3339_utc(1_735_689_599), "2024-12-31T23:59:59Z");
     }
-}
-
-/// Join a TXT record's character-strings without inserting anything (§3).
-///
-/// "If the resulting TXT record contains multiple strings... then the record
-/// MUST be treated as if those strings are concatenated without adding
-/// spaces."
-///
-/// A DNS TXT record is length-prefixed character-strings of at most 255 bytes
-/// each, so a record with several `rua` URIs arrives split. Joining with a
-/// space — the intuitive thing — would corrupt whichever URI straddles the
-/// boundary, and the reports would go nowhere.
-///
-/// The same rule as RFC 8461 §3.1, implemented separately rather than shared
-/// with `pkix-mta-sts`: TLSRPT reports on DANE as well as MTA-STS, so
-/// depending on the MTA-STS crate to read a TXT record would make every DANE
-/// reporter pull in MTA-STS. Four lines of byte copying is the cheaper of the
-/// two costs, and a divergence here is a correctness bug rather than a
-/// security one — a report misrouted, not a connection downgraded.
-#[must_use]
-pub fn join_txt_strings(strings: &[&[u8]]) -> Option<String> {
-    let mut joined = Vec::with_capacity(strings.iter().map(|s| s.len()).sum());
-    for s in strings {
-        joined.extend_from_slice(s);
-    }
-    core::str::from_utf8(&joined).ok().map(ToString::to_string)
 }
