@@ -1004,28 +1004,43 @@ fn subject_seed(report_seed: &[u8], cert_index: usize) -> Vec<u8> {
 ///
 /// # Not panics
 ///
-/// This function never panics on any `u64` input, which matters because
+/// Never panics on any `u64` input, which matters because
 /// `EvaluationReport::evaluated_at_unix` flows from caller-controlled
 /// JSON (PKIX-7f92.6): an attacker crafting a Finding payload with a
 /// huge timestamp would otherwise panic the emitter mid-OSCAL-write.
 ///
-/// `pkix_time::format_rfc3339_utc` is total over `u64` by construction
-/// rather than by a saturating cast. It divides in `u64` first, so the
-/// day count is at most about 2.1e14 and every later step stays well
-/// inside `i64`. The `i64::try_from(unix).unwrap_or(i64::MAX)` that used
-/// to guard the arithmetic here went with the arithmetic.
+/// # Saturation, and why the ceiling is the right one
 ///
-/// A year past 9999 exceeds the usual RFC 3339 four-digit width and is
-/// emitted with the digits it has; the date is still ASCII and still
-/// well-formed.
+/// RFC 3339 fixes `date-fullyear` at four digits, so
+/// `9999-12-31T23:59:59Z` is the last instant the grammar can express,
+/// and it is exactly `time`'s ceiling without the `large-dates`
+/// feature. Anything past it saturates there.
 ///
-/// The algorithm used to be inlined here to avoid a `chrono` / `time`
-/// dependency, and five other crates in this workspace inlined it for
-/// the same reason. `pkix-time` is that argument with one copy instead
-/// of six -- `no_std`, no dependencies of its own. PKIX-wnnn.12.
+/// The arithmetic this replaced was exact over the whole `u64` domain
+/// and emitted `584554051223-11-09T07:00:15Z` for `u64::MAX` -- a true
+/// statement about the input, and not a valid OSCAL timestamp. Trading
+/// that exactness for conformance is the right way round for a document
+/// a validator will read.
 fn unix_to_rfc3339(unix: u64) -> String {
-    pkix_time::format_rfc3339_utc(unix)
+    // `clamped` lands in `0..=MAX_RFC3339_UNIX`, which both calls below
+    // accept, so neither fallback is a real branch.
+    // `the_ceiling_formats_to_the_literal_the_fallback_uses` is what
+    // makes the literal and the constant agree.
+    let clamped = i64::try_from(unix)
+        .unwrap_or(MAX_RFC3339_UNIX)
+        .min(MAX_RFC3339_UNIX);
+
+    time::OffsetDateTime::from_unix_timestamp(clamped)
+        .ok()
+        .and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| String::from("9999-12-31T23:59:59Z"))
 }
+
+/// The last instant RFC 3339 can express, as Unix seconds.
+const MAX_RFC3339_UNIX: i64 = 253_402_300_799;
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -1260,52 +1275,29 @@ mod tests {
     /// the emitter mid-write, because `evaluated_at_unix` comes from
     /// caller-controlled JSON.
     ///
-    /// # The saturation is gone, and that is the point
+    /// `MAX_RFC3339_UNIX` and the unreachable fallback literal inside
+    /// `unix_to_rfc3339` are two spellings of one instant; the first
+    /// assertion is what makes them agree rather than a comment saying
+    /// they do.
     ///
-    /// This used to clamp with `i64::try_from(unix).unwrap_or(i64::MAX)`
-    /// and then assert only "non-empty, ASCII, ends with Z", declining
-    /// to compute the date because every overflowing input collapsed to
-    /// the same one. `pkix_time::format_rfc3339_utc` divides in `u64`
-    /// first, so the day count is at most about 2.1e14 and nothing
-    /// overflows -- which means each input now has its own correct
-    /// answer rather than a shared clamped one, and the answer can be
-    /// asserted.
-    ///
-    /// Oracle: Hinnant's `civil_from_days` evaluated in Python, whose
-    /// integers do not overflow, so it is an independent computation
-    /// rather than a transcript of this one:
-    ///
-    /// ```text
-    /// secs = 2**64 - 1
-    /// days, sod = divmod(secs, 86400)
-    /// z = days + 719468; era = z // 146097; doe = z - era*146097
-    /// yoe = (doe - doe//1460 + doe//36524 - doe//146096)//365
-    /// y = yoe + era*400; doy = doe - (365*yoe + yoe//4 - yoe//100)
-    /// mp = (5*doy + 2)//153; d = doy - (153*mp+2)//5 + 1
-    /// m = mp + 3 if mp < 10 else mp - 9
-    /// -> 584554051223-11-09T07:00:15Z
-    /// ```
+    /// The arithmetic this replaced was exact over the whole domain and
+    /// returned `584554051223-11-09T07:00:15Z` for `u64::MAX`, which is
+    /// not RFC 3339 -- the ABNF fixes `date-fullyear` at four digits. So
+    /// these inputs collapse to one answer again, as they did before
+    /// today, but now to a conformant one and at a ceiling the grammar
+    /// chose rather than `i64` did.
     #[test]
-    fn test_rfc3339_whole_u64_domain_is_exact_and_does_not_panic() {
-        // i64::MAX seconds: where the old clamp landed, and now just an
-        // ordinary input.
-        assert_eq!(
-            unix_to_rfc3339(i64::MAX as u64),
-            "292277026596-12-04T15:30:07Z"
-        );
-        // u64::MAX: the worst case, and no longer the same answer.
-        assert_eq!(unix_to_rfc3339(u64::MAX), "584554051223-11-09T07:00:15Z");
-        assert_ne!(
-            unix_to_rfc3339(i64::MAX as u64),
-            unix_to_rfc3339(u64::MAX),
-            "these collapsed to one string while the cast saturated"
-        );
+    fn test_rfc3339_saturates_at_the_grammar_ceiling_without_panicking() {
+        let ceiling = u64::try_from(MAX_RFC3339_UNIX).expect("positive");
+        assert_eq!(unix_to_rfc3339(ceiling), "9999-12-31T23:59:59Z");
 
-        for unix in [i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX] {
-            let s = unix_to_rfc3339(unix);
-            assert!(s.is_ascii(), "{unix}: {s}");
-            assert!(s.ends_with('Z'), "{unix}: {s}");
+        for unix in [ceiling + 1, i64::MAX as u64, i64::MAX as u64 + 1, u64::MAX] {
+            assert_eq!(unix_to_rfc3339(unix), "9999-12-31T23:59:59Z", "{unix}");
         }
+
+        // One below the ceiling is still exact, so the clamp is a
+        // ceiling and not a cliff the whole far range falls off.
+        assert_eq!(unix_to_rfc3339(ceiling - 1), "9999-12-31T23:59:58Z");
     }
 
     // -------------------------------------------------------------------

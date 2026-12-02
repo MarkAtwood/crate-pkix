@@ -116,7 +116,7 @@ certval = { version = "=0.2.0-rc.4", optional = true, default-features = false, 
 # build does, so pkix-path's own defaults have to come through. See the
 # [features] note above for what they now are.
 pkix-path = { workspace = true }
-pkix-time = { workspace = true }
+time = { workspace = true, features = ["parsing"] }
 
 # Path building (PKIX-t0w4). Used by the PKITS loader to reorder CertPath
 # bundles into actual signature chains — PKITS §4.4 / §4.14 / some §4.5 tests

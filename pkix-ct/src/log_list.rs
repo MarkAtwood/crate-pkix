@@ -742,25 +742,42 @@ mod google_schema {
     }
 
     /// Convert an RFC 3339 timestamp to milliseconds since the Unix
-    /// epoch.
+    /// epoch, accepting only the `Z` form.
     ///
     /// The Google log_list.json schema documents the timestamp as RFC
     /// 3339 (e.g. `"2024-03-04T19:00:00Z"`) and enforces it.
     ///
-    /// `pkix_time::parse_rfc3339_utc_ms` is the strict, `Z`-only
-    /// parser, which is what a signed and schema-constrained document
-    /// wants: an offset form arriving here would mean something upstream
-    /// is wrong, and refusing it says so. The three reasons it is strict
-    /// -- separators checked in place, time fields range-checked, and
-    /// month lengths consulted -- were all learned here and now live
-    /// there with the tests that pin them. PKIX-wnnn.12.
+    /// # Why the trailing byte is checked here
     ///
-    /// The three `TimeError` variants collapse to `ParseError`: this
-    /// crate's `Error` does not distinguish why a field in a log list
-    /// was unreadable, and a caller cannot act differently on the
-    /// answer.
+    /// `time`'s `Rfc3339` parser accepts everything RFC 3339 permits,
+    /// which includes `+00:00` and any other numeric offset. This crate
+    /// reads a *signed* document whose schema fixes the form, so an
+    /// offset arriving here means something upstream is wrong and
+    /// refusing it says so. `offset().is_utc()` cannot make the
+    /// distinction -- `Z` and `+00:00` both parse to a UTC offset -- so
+    /// the designator is inspected directly. RFC 3339's ABNF makes `Z`
+    /// case-insensitive and `time` accepts `z`; so does this.
+    ///
+    /// # Why the epoch bound is checked here
+    ///
+    /// `OffsetDateTime::unix_timestamp` is signed and RFC 3339 can
+    /// express 1969. The return type cannot, and a wrapped negative
+    /// would be a timestamp 584 million years in the future sitting
+    /// inside a log's usable window.
     fn parse_rfc3339_to_unix_ms(s: &str) -> Result<u64> {
-        pkix_time::parse_rfc3339_utc_ms(s).map_err(|_| Error::ParseError)
+        if !(s.ends_with('Z') || s.ends_with('z')) {
+            return Err(Error::ParseError);
+        }
+        let parsed = time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
+            .map_err(|_| Error::ParseError)?;
+
+        // Milliseconds, truncated: `nanosecond()` is 0..=999_999_999 and
+        // the schema only ever carries ms precision.
+        let secs = u64::try_from(parsed.unix_timestamp()).map_err(|_| Error::ParseError)?;
+        let millis = u64::from(parsed.nanosecond() / 1_000_000);
+        secs.checked_mul(1000)
+            .and_then(|ms| ms.checked_add(millis))
+            .ok_or(Error::ParseError)
     }
 
     #[cfg(test)]
@@ -779,16 +796,13 @@ mod google_schema {
         /// Oracle: RFC 3339 §5.6 `date-time`, which fixes every one of
         /// these positions. Python refuses all of them too.
         /// This crate reads a timestamp from a signed log list whose
-        /// schema mandates `Z`, so the strictness it needs is
-        /// `pkix_time::parse_rfc3339_utc_ms`'s strictness. These cases
-        /// pin the wiring and the one requirement that is this crate's
-        /// rather than that crate's: an offset form is refused.
+        /// schema mandates `Z`, so these pin both halves: that `time`
+        /// does the parsing, and that the two requirements `time` cannot
+        /// express are enforced here.
         ///
-        /// The exhaustive cases -- every separator position, every leap
-        /// rule branch, the month lengths, fractional padding, the epoch
-        /// bound -- live in `pkix-time/tests/rfc3339.rs` with the
-        /// implementation. Keeping a second copy here is how the two
-        /// drift: that is what PKIX-wnnn.12 was about.
+        /// Oracle: RFC 3339 §5.6 for the grammar, and Python's
+        /// `datetime.fromisoformat` for the instants
+        /// (`2024-03-04T19:00:00+00:00` -> 1709578800).
         #[test]
         fn rfc3339_is_parsed_strictly_and_only_in_the_z_form() {
             assert_eq!(
@@ -799,23 +813,66 @@ mod google_schema {
                 parse_rfc3339_to_unix_ms("2024-03-04T19:00:00.500Z").expect("ms precision"),
                 1_709_578_800_500,
             );
+            // RFC 3339's ABNF is case-insensitive for the designator.
+            assert_eq!(
+                parse_rfc3339_to_unix_ms("2024-03-04T19:00:00z").expect("lowercase z"),
+                1_709_578_800_000,
+            );
 
-            // The schema says `Z`. An offset is valid RFC 3339 and still
-            // refused: reaching this parser means it came from the
-            // Google log list, and a log list that is not in the form
-            // its schema fixes is a signal, not an inconvenience.
+            // The schema says `Z`. An offset is valid RFC 3339, parses
+            // cleanly in `time`, and is still refused: reaching this
+            // parser means it came from the signed Google log list.
+            // `offset().is_utc()` is true for both of the first two, so
+            // only the designator distinguishes them.
             assert!(parse_rfc3339_to_unix_ms("2024-03-04T19:00:00+00:00").is_err());
             assert!(parse_rfc3339_to_unix_ms("2024-03-04T20:00:00+01:00").is_err());
+            assert!(parse_rfc3339_to_unix_ms("2024-03-04T18:00:00-01:00").is_err());
 
-            // Three failures that used to be silent, one per class, so
-            // a regression in the delegation shows up here too.
+            // Before the epoch: RFC 3339 can say it, `u64` cannot hold
+            // it, and `unix_timestamp` is signed. Without the bound a
+            // wrapped negative lands 584 million years in the future.
+            assert!(parse_rfc3339_to_unix_ms("1969-12-31T23:59:59Z").is_err());
+            assert_eq!(
+                parse_rfc3339_to_unix_ms("1970-01-01T00:00:00Z").expect("the epoch"),
+                0,
+            );
+
+            // Three failures that were silent in the hand-rolled parser
+            // this replaced, kept as regression cases: wrong separators,
+            // out-of-range time fields, and a day the month does not
+            // have. `time` refuses all three.
             assert!(parse_rfc3339_to_unix_ms("2024:03:04T19:00:00Z").is_err());
             assert!(parse_rfc3339_to_unix_ms("2024-03-04T99:99:99Z").is_err());
             assert!(parse_rfc3339_to_unix_ms("2024-02-31T19:00:00Z").is_err());
+            assert!(parse_rfc3339_to_unix_ms("2023-02-29T19:00:00Z").is_err());
+            assert!(parse_rfc3339_to_unix_ms("2100-02-29T19:00:00Z").is_err());
 
             // And the plain ones.
             assert!(parse_rfc3339_to_unix_ms("not-a-date").is_err());
+            assert!(parse_rfc3339_to_unix_ms("").is_err());
             assert!(parse_rfc3339_to_unix_ms("2024-03-04T19:00:00").is_err());
+        }
+
+        /// A leap second is where `time` and the parser it replaced
+        /// disagree, so the behaviour is pinned rather than assumed.
+        ///
+        /// RFC 3339 §5.6 permits `60` in the seconds field. The
+        /// hand-rolled parser rolled it forward into the following
+        /// minute, giving 2017-01-01T00:00:00Z exactly. `time` clamps it
+        /// to 23:59:59.999999999, one nanosecond earlier, which stays
+        /// inside the second that was actually written.
+        ///
+        /// Either is defensible and `time`'s is arguably the better
+        /// reading. What matters for a log's usable window is that it is
+        /// a known quantity: the value is one millisecond below the
+        /// following minute, not one millisecond above it.
+        #[test]
+        fn a_leap_second_clamps_down_rather_than_rolling_forward() {
+            let leap = parse_rfc3339_to_unix_ms("2016-12-31T23:59:60Z").expect("RFC 3339 §5.6");
+            let next_minute =
+                parse_rfc3339_to_unix_ms("2017-01-01T00:00:00Z").expect("the minute after");
+            assert_eq!(leap, next_minute - 1, "clamped into the second written");
+            assert_eq!(leap, 1_483_228_799_999);
         }
         fn synthetic_log_list_json() -> alloc::string::String {
             use sha2::{Digest, Sha256};

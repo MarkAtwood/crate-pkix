@@ -22,7 +22,7 @@ oscal = ["dep:serde_json"]
 
 [dependencies]
 pkix-path          = { workspace = true }
-pkix-time = { workspace = true, features = ["alloc"] }
+time = { workspace = true, features = ["alloc", "formatting"] }
 x509-cert     = { workspace = true }
 der           = { workspace = true }
 serde         = { workspace = true, optional = true }

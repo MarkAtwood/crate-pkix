@@ -57,10 +57,10 @@ log-list-json = ["log-list", "serde", "dep:serde_json", "dep:base64"]
 # --no-default-features --features log-list-json --doc` passes today.
 # See PKIX-ppbr.37.
 pkix-path = { workspace = true, optional = true }
-# One implementation of RFC 3339 and the Gregorian calendar for the
-# workspace; this crate's parser was the strictest of the six copies and
-# is the one that moved there. PKIX-wnnn.12.
-pkix-time = { workspace = true }
+# RFC 3339 parsing. The Z-only requirement and the epoch bound are this
+# crate's and stay in log_list.rs; `time` does the grammar and the
+# calendar. PKIX-wnnn.12, PKIX-q74z.24.
+time = { workspace = true, features = ["parsing"] }
 der        = { workspace = true }
 # Same story as pkix-path: only `verify` uses it. `sct.rs` names
 # x509_cert in a doc comment, which is not a use.

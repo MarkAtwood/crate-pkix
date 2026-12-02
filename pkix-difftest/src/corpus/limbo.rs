@@ -476,14 +476,18 @@ impl LimboCorpus {
             }
 
             let validation_time_unix = match tc.validation_time {
-                // `parse_rfc3339_secs` rather than a parser here: x509-limbo
-                // writes `validation_time` with a `±HH:MM` offset as often
-                // as with `Z`, so this is the permissive of pkix-time's two
-                // entry points. The copy this replaced checked `day <= 31`
-                // without consulting the month, so `2024-02-31` became
-                // March 2nd and validated as an ordinary instant.
-                // PKIX-wnnn.12.
-                Some(ref s) => pkix_time::parse_rfc3339_secs(s).map_err(|e| {
+                // x509-limbo writes `validation_time` with a `±HH:MM`
+                // offset as often as with `Z`, and `time`'s Rfc3339
+                // parser takes both. The hand-rolled copy this replaced
+                // checked `day <= 31` without consulting the month, so
+                // `2024-02-31` became March 2nd and shifted a testcase's
+                // validation time silently; `time` refuses it.
+                //
+                // `unix_timestamp` is signed and this corpus holds
+                // instants near the epoch, so the conversion to `u64` is
+                // the epoch bound rather than a formality.
+                // PKIX-wnnn.12, PKIX-q74z.24.
+                Some(ref s) => parse_validation_time(s).map_err(|e| {
                     io::Error::new(
                         io::ErrorKind::InvalidData,
                         format!(
@@ -772,17 +776,30 @@ fn build_item(tc: &FilteredTestcase) -> io::Result<CorpusItem> {
     })
 }
 
+/// `validation_time` as whole seconds since the Unix epoch.
+///
+/// Whole seconds because [`crate::Chain::with_validation_time`] takes
+/// them; a fractional part in the corpus is truncated to the second the
+/// instant falls in.
+fn parse_validation_time(s: &str) -> Result<u64, &'static str> {
+    let parsed = time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
+        .map_err(|_| "not an RFC 3339 date-time")?;
+    u64::try_from(parsed.unix_timestamp()).map_err(|_| "precedes the Unix epoch")
+}
+
 #[cfg(test)]
 mod tests {
+    use super::parse_validation_time;
+
     /// The timestamps x509-limbo actually writes, through the path this
     /// module now takes.
     ///
     /// `validation_time` appears in limbo.json as both `±HH:MM` and `Z`,
-    /// which is why this corpus needs `pkix_time::parse_rfc3339_secs`
-    /// rather than the `Z`-only parser `pkix-ct` uses. The exhaustive
-    /// cases live with the implementation in
-    /// `pkix-time/tests/rfc3339.rs`; these pin that this module reaches
-    /// it and that the forms in this corpus survive the trip.
+    /// which is why this corpus takes `time`'s `Rfc3339` parser as it
+    /// comes, where `pkix-ct` adds a `Z`-only check on top of it. The
+    /// grammar and the calendar are `time`'s to get right; what these
+    /// pin is that the forms this corpus actually carries survive the
+    /// trip, and that an impossible date fails rather than shifting.
     #[test]
     fn the_corpus_timestamp_forms_parse_to_the_right_instants() {
         for (s, expected) in [
@@ -797,7 +814,7 @@ mod tests {
             // contract, and `with_validation_time` takes whole seconds.
             ("2024-01-01T00:00:00.500+00:00", 1_704_067_200),
         ] {
-            assert_eq!(pkix_time::parse_rfc3339_secs(s), Ok(expected), "{s:?}");
+            assert_eq!(parse_validation_time(s), Ok(expected), "{s:?}");
         }
     }
 
@@ -807,12 +824,34 @@ mod tests {
     /// now fails the load instead of silently moving its validation time.
     #[test]
     fn an_impossible_date_in_a_testcase_is_refused_rather_than_shifted() {
-        assert!(pkix_time::parse_rfc3339_secs("2024-02-31T00:00:00Z").is_err());
-        assert!(pkix_time::parse_rfc3339_secs("2023-02-29T00:00:00Z").is_err());
-        assert!(pkix_time::parse_rfc3339_secs("not-a-date").is_err());
-        assert!(pkix_time::parse_rfc3339_secs("2024-13-01T00:00:00Z").is_err());
-        // No time-zone designator, and a space where the `T` belongs.
-        assert!(pkix_time::parse_rfc3339_secs("2024-01-01T00:00:00").is_err());
-        assert!(pkix_time::parse_rfc3339_secs("2024-01-01 00:00:00Z").is_err());
+        assert!(parse_validation_time("2024-02-31T00:00:00Z").is_err());
+        assert!(parse_validation_time("2023-02-29T00:00:00Z").is_err());
+        assert!(parse_validation_time("not-a-date").is_err());
+        assert!(parse_validation_time("2024-13-01T00:00:00Z").is_err());
+        // No time-zone designator at all.
+        assert!(parse_validation_time("2024-01-01T00:00:00").is_err());
+        // An instant this corpus can hold and the return type cannot.
+        assert!(parse_validation_time("1969-12-31T23:59:59Z").is_err());
+    }
+
+    /// `time` takes two forms the hand-rolled parser refused, and
+    /// neither matters here, so they are pinned rather than fought.
+    ///
+    /// RFC 3339 §5.6's NOTE permits a space in place of `T` ("applications
+    /// may choose to separate"), and its ABNF is case-insensitive for both
+    /// `T` and `Z`. x509-limbo writes neither form -- every
+    /// `validation_time` in the corpus is `YYYY-MM-DDTHH:MM:SS` with `Z` or
+    /// a numeric offset -- so accepting them widens what this loader
+    /// tolerates without changing what it reads.
+    #[test]
+    fn the_rfc3339_note_forms_are_accepted_and_do_not_arise_here() {
+        let canonical = parse_validation_time("2024-01-01T00:00:00Z").expect("canonical");
+        for s in [
+            "2024-01-01 00:00:00Z",
+            "2024-01-01t00:00:00Z",
+            "2024-01-01T00:00:00z",
+        ] {
+            assert_eq!(parse_validation_time(s), Ok(canonical), "{s:?}");
+        }
     }
 }

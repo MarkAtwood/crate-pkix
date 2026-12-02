@@ -25,10 +25,12 @@ include = [
 ]
 
 [dependencies]
-# The only dependency, and it is a workspace crate with no dependencies of
-# its own: one implementation of the Gregorian calendar rather than a
-# seventh copy. The crate still ships the anchors as inert data.
-pkix-time = { workspace = true }
+# The calendar only -- `time::Date::from_calendar_date` knows how long a
+# month is, which the arithmetic this replaced did not. No features: the
+# RFC 3339 shape handling stays in this crate because IANA's form (a
+# space for `T`, sometimes no designator) is not RFC 3339 and `time`'s
+# parser cannot read it. PKIX-wnnn.12, PKIX-q74z.24.
+time = { workspace = true }
 # None, deliberately. This crate is data plus two small date helpers. A
 # dependency here would be a dependency on the trust path of every DNSSEC
 # consumer in the workspace, bought for nothing.

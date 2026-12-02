@@ -370,19 +370,26 @@ fn parse_iso8601_secs(text: &str) -> Option<i64> {
         return None;
     }
 
-    // The month and day are checked by `pkix_time::days_from_civil`,
-    // which is the only place that knows how long a month is. The check
-    // that used to be here was `(1..=12)` and `(1..=31)`, and the second
-    // half of that is not a calendar: the day count is computed
-    // arithmetically, so `2024-02-31` came back as March 2nd and a trust
-    // anchor's validity window moved two days without anything saying
-    // so. PKIX-wnnn.12.
+    // The month and day are checked by `time::Date::from_calendar_date`,
+    // which is the only thing here that knows how long a month is. The
+    // check that used to stand in for it was `(1..=12)` and `(1..=31)`,
+    // and the second half of that is not a calendar: the day count was
+    // computed arithmetically, so `2024-02-31` came back as March 2nd
+    // and a trust anchor's validity window moved two days without
+    // anything saying so. PKIX-wnnn.12.
+    //
+    // Only the calendar comes from `time`. The shape handling above
+    // stays, because IANA writes `YYYY-MM-DD HH:MM:SS` with a space and
+    // sometimes no designator at all, and the second of those is not RFC
+    // 3339 -- so `time`'s Rfc3339 parser cannot read the file this crate
+    // exists to read.
     let year = i32::try_from(year).ok()?;
-    let month = u32::try_from(month).ok()?;
-    let day = u32::try_from(day).ok()?;
-    let days = pkix_time::days_from_civil(year, month, day).ok()?;
+    let month = time::Month::try_from(u8::try_from(month).ok()?).ok()?;
+    let day = u8::try_from(day).ok()?;
+    let date = time::Date::from_calendar_date(year, month, day).ok()?;
+    let midnight = time::PrimitiveDateTime::new(date, time::Time::MIDNIGHT).assume_utc();
 
-    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+    Some(midnight.unix_timestamp() + hour * 3_600 + minute * 60 + second)
 }
 
 /// Parses a fixed-width run of ASCII digits.

@@ -112,17 +112,77 @@ pub const JSON_MEDIA_TYPE: &str = "application/tlsrpt+json";
 /// "formatted according to Internet Date/Time Format, Section 5.6 of
 /// RFC 3339. The report should be for a full UTC day, 00:00-24:00."
 ///
-/// Delegates to `pkix_time::format_rfc3339_utc`. The reasoning that used
-/// to be here -- that this crate needs exactly one format and owes
-/// nothing to leap seconds or time zones, and that a `strftime`
-/// dependency would be the largest thing in it -- was right, and five
-/// other crates in this workspace reached it independently. `pkix-time`
-/// is that same argument with one copy instead of six: `no_std`, no
-/// dependencies, and the calendar arithmetic in a single place where a
-/// fix reaches everyone. PKIX-wnnn.12.
+/// Total, and never panics: a timestamp past the end of RFC 3339's
+/// four-digit year saturates at `9999-12-31T23:59:59Z` rather than
+/// failing, because §4.4 gives this function no way to report a failure
+/// and a report is not worth losing over an absurd clock.
+///
+/// The calendar arithmetic used to be written out here, to avoid a
+/// `strftime` dependency that would have been the largest thing in the
+/// crate. Five other crates in this workspace reached that same
+/// conclusion independently and one of them had a leap-year bug the
+/// others never heard about, so the arithmetic now comes from `time`.
+/// PKIX-q74z.24 has the survey.
 #[must_use]
 pub fn rfc3339_utc(unix_secs: u64) -> String {
-    pkix_time::format_rfc3339_utc(unix_secs)
+    // RFC 3339's `date-fullyear = 4DIGIT`, so 9999-12-31T23:59:59Z is
+    // the last instant the grammar can express -- and it is exactly
+    // `time`'s ceiling without the `large-dates` feature. Saturating
+    // there keeps this total over `u64` and keeps the output
+    // conformant.
+    let clamped = i64::try_from(unix_secs)
+        .unwrap_or(MAX_RFC3339_UNIX)
+        .min(MAX_RFC3339_UNIX);
+
+    // `clamped` is in `0..=MAX_RFC3339_UNIX`, which both calls accept,
+    // so neither fallback is a real branch. The literal below would be a
+    // second place the ceiling is written, which is why
+    // `the_ceiling_formats_to_the_literal_the_fallback_uses` asserts the
+    // two agree instead of a comment claiming they do.
+    time::OffsetDateTime::from_unix_timestamp(clamped)
+        .ok()
+        .and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| String::from("9999-12-31T23:59:59Z"))
+}
+
+/// The last instant RFC 3339 can express, as Unix seconds.
+const MAX_RFC3339_UNIX: i64 = 253_402_300_799;
+
+#[cfg(test)]
+mod rfc3339_utc_tests {
+    use super::{MAX_RFC3339_UNIX, rfc3339_utc};
+
+    /// `MAX_RFC3339_UNIX` and the unreachable fallback literal in
+    /// `rfc3339_utc` are two spellings of one instant. This is what makes
+    /// them agree.
+    #[test]
+    fn the_ceiling_formats_to_the_literal_the_fallback_uses() {
+        let ceiling = u64::try_from(MAX_RFC3339_UNIX).expect("positive");
+        assert_eq!(rfc3339_utc(ceiling), "9999-12-31T23:59:59Z");
+    }
+
+    /// Total over `u64`, saturating at the grammar's ceiling. The
+    /// arithmetic this replaced emitted `584554051223-11-09T07:00:15Z`
+    /// for `u64::MAX`, which is exact and is not RFC 3339: the ABNF
+    /// fixes `date-fullyear` at four digits.
+    #[test]
+    fn an_absurd_clock_saturates_at_the_grammars_ceiling() {
+        for secs in [u64::MAX, u64::MAX / 2, i64::MAX as u64, 253_402_300_800] {
+            assert_eq!(rfc3339_utc(secs), "9999-12-31T23:59:59Z", "{secs}");
+        }
+    }
+
+    #[test]
+    fn ordinary_instants_render_as_rfc3339_requires() {
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_709_578_800), "2024-03-04T19:00:00Z");
+        // A leap day, and the last second of a year.
+        assert_eq!(rfc3339_utc(1_709_164_800), "2024-02-29T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_735_689_599), "2024-12-31T23:59:59Z");
+    }
 }
 
 /// Join a TXT record's character-strings without inserting anything (§3).
