@@ -372,8 +372,13 @@ pub use verifiers::RsaPkcs1v15Sha1Verifier;
 #[cfg_attr(docsrs, doc(cfg(feature = "sm2")))]
 pub use verifiers::Sm2WithSm3Verifier;
 /// Reading an RSA public key whose DER INTEGERs are not minimal, and
-/// saying what had to be forgiven. See
-/// [`rsa_public_key_lenient`](verifiers::rsa_public_key_lenient).
+/// saying what had to be forgiven. See [`rsa_public_key_lenient`].
+///
+/// The link carries no explicit target: this `pub use` re-exports
+/// `rsa_public_key_lenient`, so the label resolves on its own and an
+/// explicit one is redundant. rustdoc says so under `-D warnings` and
+/// cannot say where, because a doc comment on a multi-item `pub use` is
+/// attached to each item -- one link, two warnings, no single span.
 #[cfg(feature = "rsa")]
 pub use verifiers::{RsaKeyDeviation, rsa_public_key_lenient};
 #[cfg(feature = "rsa")]

@@ -214,7 +214,7 @@ impl ParameterOverride {
 /// ones this resolution would touch. With a lookup, a caller can read
 /// each one from disk, a database or a cache at the moment it is asked
 /// for, and read none it does not need. That is safe to do now that
-/// import depth is bounded — see [`MAX_PROFILE_IMPORT_DEPTH`]; a lazy
+/// import depth is bounded — see `MAX_PROFILE_IMPORT_DEPTH`; a lazy
 /// loader against an unbounded chain would be a far better DoS than a
 /// pre-loaded map ever was.
 ///

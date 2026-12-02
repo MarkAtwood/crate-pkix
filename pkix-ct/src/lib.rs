@@ -217,7 +217,7 @@ pub enum Error {
     /// response is uniform: for
     /// [`SctVerifier::verify_embedded_scts`](crate::SctVerifier::verify_embedded_scts)
     /// it is always "these certificates are malformed", for
-    /// [`sct_list_from_ocsp_response`](crate::sct_list_from_ocsp_response)
+    /// [`sct_list_from_ocsp_response`]
     /// always "this OCSP response is malformed", and for
     /// `CtLogList::from_google_log_list_json` always "this log list is
     /// unusable, keep the one you have". Bad JSON and bad base64 inside

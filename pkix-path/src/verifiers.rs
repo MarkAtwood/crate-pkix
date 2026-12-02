@@ -30,7 +30,20 @@
 )]
 
 use crate::SignatureVerifier;
-#[cfg(any(feature = "p256", feature = "p384", feature = "p521", feature = "rsa"))]
+// The same list as `sha2_digest` below, for the same reason: every
+// brainpool feature reaches a `Vec`-returning digest helper too, and a
+// `use` whose cfg is narrower than its users' is invisible until some
+// combination turns the users on without it.
+#[cfg(any(
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "rsa",
+    feature = "bp224",
+    feature = "bp256",
+    feature = "bp384",
+    feature = "bp512"
+))]
 use crate::Vec;
 use crate::{VerificationError, VerificationErrorKind};
 use der::asn1::ObjectIdentifier;
@@ -199,7 +212,22 @@ fn sha1_digest(message: &[u8]) -> Vec<u8> {
     sha1::Sha1::digest(message).to_vec()
 }
 
-#[cfg(any(feature = "p256", feature = "p384", feature = "p521", feature = "rsa"))]
+// Every ECDSA and RSA verifier prehashes through here, the brainpool
+// curves included: `ecdsa_generic_curve_verify!` and
+// `ecdsa_curve_verify!` both call it. The list used to name only the
+// NIST curves and RSA, so `bp224` or `bp512` on its own left the
+// function cfg'd out while its callers remained -- invisible to any
+// build where some other feature happened to be on too.
+#[cfg(any(
+    feature = "p256",
+    feature = "p384",
+    feature = "p521",
+    feature = "rsa",
+    feature = "bp224",
+    feature = "bp256",
+    feature = "bp384",
+    feature = "bp512"
+))]
 fn sha2_digest(alg: Sha2, message: &[u8]) -> Vec<u8> {
     use sha2::Digest as _;
     match alg {

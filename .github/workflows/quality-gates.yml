@@ -208,9 +208,20 @@ jobs:
         # an older compiler emits warnings current stable does not, and
         # failing on those would make the MSRV job a lint job for a compiler
         # nobody develops on.
+        #
+        # `--exclude pkix-difftest --exclude pkix-bench`: both are
+        # `publish = false`, and the MSRV claim is a promise to consumers
+        # of published crates. pkix-difftest's certval oracle
+        # (`certval 0.2.0-rc.4`) declares `rust-version = 1.89`, one above
+        # this workspace's floor, and it is optional and reachable from
+        # nothing else -- so with `--all-features` it would set the MSRV
+        # for thirty-three crates that never link it. Raising the floor
+        # for a dev-only differential-test oracle is the wrong way round.
         env:
           RUSTFLAGS: ""
-        run: cargo check --workspace --all-features --locked
+        run: |
+          cargo check --workspace --all-features --locked \
+            --exclude pkix-difftest --exclude pkix-bench
 
   features:
     name: feature combinations

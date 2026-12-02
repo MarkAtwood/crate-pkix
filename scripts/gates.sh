@@ -77,6 +77,13 @@ run_gate "cargo test"       cargo test --workspace --all-features
 # one error. `--no-run` because the point is that every target compiles;
 # the behaviour is covered by the all-features run.
 run_gate "default features" bash scripts/default-features.sh
+# The MSRV floor, from data rather than from a second toolchain. CI runs
+# `cargo check` on the declared MSRV, which this cannot do and does not
+# replace; what it catches is the failure that actually happens -- a
+# dependency whose own `rust-version` is above ours, which is sitting in
+# `cargo metadata` where nothing local was looking. certval 0.2.0-rc.4
+# needing 1.89 against our 1.88 kept that job red from 2026-12-01.
+run_gate "msrv floor"       python3 -I scripts/msrv-floor.py
 run_gate "typos"            typos
 run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check

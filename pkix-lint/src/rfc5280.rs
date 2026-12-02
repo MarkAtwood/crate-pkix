@@ -2509,8 +2509,8 @@ const CRITICALITY_PREFERENCES: &[CriticalityPreference] = &[
 /// # Two of the six are conditional, and the conditions are not alike
 ///
 /// §4.2.1.6's turns on another field — the subject DN — and §4.2.1.12's
-/// on this extension's own contents. See [`san_preference_applies`] and
-/// [`eku_preference_applies`]; the first also explains why §4.2.1.6's
+/// on this extension's own contents. See `san_preference_applies` and
+/// `eku_preference_applies`; the first also explains why §4.2.1.6's
 /// *empty*-subject case is the other lint's and not this one's.
 ///
 /// # Behavior

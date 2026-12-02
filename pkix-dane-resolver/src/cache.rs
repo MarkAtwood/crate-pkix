@@ -11,7 +11,7 @@
 //! > they SHOULD be configured to do so.
 //!
 //! A platform resolver already caches, and hickory's own response cache
-//! applies underneath [`HickoryTlsaResolver`](crate::HickoryTlsaResolver).
+//! applies underneath [`HickoryTlsaResolver`].
 //! So this wrapper is not here to make DANE work; it is here because a
 //! caller who wants a cache at the [`TlsaResponse`] layer -- one they can
 //! inspect, persist, or share between resolvers -- should not have to
@@ -145,7 +145,7 @@ where
     /// `max_entries` is a hard cap, not a target. The keys are names the
     /// caller supplies, so an unbounded map is a memory-growth vector
     /// for a caller that validates many hosts; see
-    /// [`insert`](Self::insert_bounded) for what happens at the cap.
+    /// `insert_bounded` for what happens at the cap.
     ///
     /// `max_entries` of 0 disables caching entirely while leaving the
     /// wrapper in place, which is a useful thing to be able to configure
