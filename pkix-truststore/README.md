@@ -113,7 +113,41 @@ cloud KMS (AWS / Azure / GCP), Vault PKI, NSS, EST, SCEP, CMP.
 - **Per-anchor trust policy.** NSS-style trust flags ("trusted for serverAuth
   only," "distrust after date X," constraint patterns) are a substantial
   data-model extension that affects `pkix-path::TrustAnchor` itself. Out of
-  scope; revisit when a concrete consumer asks for it.
+  scope through 1.0, decided rather than deferred (PKIX-tit4.16), and
+  revisitable after it.
+
+## Why these are free functions and not a loader struct
+
+Deciding the per-anchor filter out of 1.0 settles the API shape, because
+it was the one anticipated option a return type cannot answer: a filter
+has to run *during* the load to decide what to admit.
+
+The others all arrived, and not one of them as a flag. Strict
+`NameConstraints` loading, a warning channel for soft failures, and
+load-time validity filtering were each predicted to need a
+`LoaderOptions`; what they needed was for `from_pem` to return
+`LoadedAnchors { anchors, rejected, deviations }` instead of a bare
+`Vec`. A flag makes the caller choose between the anchors and the audit.
+The struct returns both, which is the better answer to the same
+question — and `pkix_path::AnchorAdmission::Strict`'s own documentation
+says so: the bundle loaders "admit as published and report, which
+answers the audit question just as well from `LoadedAnchors::deviations`
+-- the same set, without costing the caller the anchors to learn it."
+
+Caller-supplied `now` went the same way: `TrustAnchor` carries
+`validity_unix` and `validate_path` checks it per validation, so an
+expired anchor is reported as a deviation at load and refused at use,
+with no option to set.
+
+That leaves one genuinely orthogonal axis, the byte cap, and it took
+exactly two new names (`from_pem_file_with_cap`, `from_der_file_with_cap`)
+rather than the `from_pem_strict_with_filter_with_warnings` the shape was
+supposed to decay into.
+
+So `LoadedAnchors` is the extensibility seam, and it is in the right
+place. If a per-anchor filter is ever wanted, a `Loader` is what it
+needs — and the free functions become `Loader::default()` shorthand,
+which is an additive change on the day rather than a trap today.
 
 ## License
 
