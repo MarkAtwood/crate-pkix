@@ -84,6 +84,21 @@ run_gate "default features" bash scripts/default-features.sh
 # `cargo metadata` where nothing local was looking. certval 0.2.0-rc.4
 # needing 1.89 against our 1.88 kept that job red from 2026-12-01.
 run_gate "msrv floor"       python3 -I scripts/msrv-floor.py
+# Bare metal. The only gate that compiles for a target whose pointer
+# width differs from the host, which is the one thing no other check
+# here can see: `brainpool_p224r1.rs` instantiated
+# `MontyFieldElement<_, 4>`, and four limbs is right for `U256` on a
+# 64-bit host and wrong on a 32-bit one, so every gate above passed
+# while CI failed. Verified by reintroducing that literal: the host
+# build reports zero errors and this reports the trait bound.
+#
+# It also catches a `no_std` crate acquiring a dependency that pulls in
+# `std` -- `time`'s `formatting` feature is `["std", ...]`, which made
+# pkix-tlsrpt unbuildable for thumbv7em while every host build passed.
+#
+# Needs the three targets installed: rustup target add
+# thumbv7em-none-eabi riscv64gc-unknown-none-elf x86_64-unknown-none
+run_gate "bare metal"       bash scripts/bare-metal.sh
 run_gate "typos"            typos
 run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check
