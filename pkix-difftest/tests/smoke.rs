@@ -103,3 +103,58 @@ fn loading_a_pem_with_a_non_certificate_block_errors() {
         "error message should mention the offending label, got: {msg}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Oracle names round-trip (PKIX-nmya)
+//
+// The capi oracle was written, built, wired into the dispatcher and
+// pushed to CI before anyone noticed the CLI could not name it: the
+// `--oracles` parser was a separate string match with a legitimate
+// fallback arm, so no compiler check could force it open. These pin what
+// can be pinned.
+// ---------------------------------------------------------------------------
+
+/// Every oracle in `ALL` parses back to itself.
+#[test]
+fn every_oracle_name_parses_to_its_own_variant() {
+    for &oracle in pkix_difftest::OracleName::ALL {
+        let name = oracle.as_str();
+        assert_eq!(
+            pkix_difftest::OracleName::from_name(name),
+            Some(oracle),
+            "{name:?} did not parse back to the variant it names"
+        );
+    }
+}
+
+/// No two oracles share a name, which `from_name` would resolve
+/// arbitrarily.
+#[test]
+fn oracle_names_are_distinct() {
+    let mut seen: Vec<&str> = Vec::new();
+    for &oracle in pkix_difftest::OracleName::ALL {
+        let name = oracle.as_str();
+        assert!(
+            !seen.contains(&name),
+            "two oracles are both called {name:?}"
+        );
+        seen.push(name);
+    }
+}
+
+/// An unknown name is refused, and the message lists what is available.
+///
+/// The listing comes from `ALL`, so it cannot go stale the way the old
+/// hand-written "(try pkix-path, openssl, pyca, webpki, certval)" did.
+#[test]
+fn an_unknown_oracle_is_refused_and_the_names_are_offered() {
+    assert_eq!(pkix_difftest::OracleName::from_name("capi2"), None);
+    let names = pkix_difftest::OracleName::all_names();
+    for &oracle in pkix_difftest::OracleName::ALL {
+        assert!(
+            names.contains(oracle.as_str()),
+            "{:?} is missing from the offered names",
+            oracle.as_str()
+        );
+    }
+}

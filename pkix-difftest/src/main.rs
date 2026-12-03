@@ -631,15 +631,15 @@ fn parse_oracle_list(s: &str) -> std::io::Result<Vec<OracleName>> {
 }
 
 fn parse_oracle_name(s: &str) -> std::io::Result<OracleName> {
-    match s {
-        "pkix-path" => Ok(OracleName::PkixPath),
-        "openssl" => Ok(OracleName::OpenSsl),
-        "pyca" => Ok(OracleName::Pyca),
-        "webpki" => Ok(OracleName::Webpki),
-        "certval" => Ok(OracleName::Certval),
-        other => Err(std::io::Error::new(
+    // Derived from OracleName::ALL rather than a second list of names
+    // here. The previous version was a string match that nobody updated
+    // when the capi oracle landed, so the harness rejected an oracle it
+    // contained. See OracleName::ALL.
+    match OracleName::from_name(s) {
+        Some(name) => Ok(name),
+        None => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("unknown oracle: {other:?} (try pkix-path, openssl, pyca, webpki, certval)"),
+            format!("unknown oracle: {s:?} (try {})", OracleName::all_names()),
         )),
     }
 }

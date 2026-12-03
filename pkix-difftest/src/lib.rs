@@ -285,6 +285,52 @@ impl OracleName {
         }
     }
 
+    /// Every oracle, for parsing a name and for listing them in help.
+    ///
+    /// Hand-maintained, and the one place that is. [`as_str`] is a match
+    /// on `Self`, so the compiler forces it open when a variant is
+    /// added, and `run_oracle` in the binary is forced the same way --
+    /// but a `&str` parser cannot be, because its fallback arm is
+    /// legitimate. `capi` was added and the parser was not told, so
+    /// `--oracles pkix-path,capi` failed with "unknown oracle" after the
+    /// oracle itself was written, built and shipped to CI.
+    ///
+    /// So the parser and the help text are both derived from this, which
+    /// leaves one list rather than three. The residual gap is that
+    /// nothing forces a new variant into this array; the round-trip test
+    /// beside it catches a name that does not parse, not a variant left
+    /// out. Adding a variant does fail to compile in two places, which is
+    /// where a reader is when they need to know about this.
+    ///
+    /// [`as_str`]: Self::as_str
+    pub const ALL: &'static [Self] = &[
+        Self::PkixPath,
+        Self::OpenSsl,
+        Self::Pyca,
+        Self::Webpki,
+        Self::Certval,
+        Self::Capi,
+    ];
+
+    /// The oracle named `name`, or `None`.
+    ///
+    /// Matched against [`as_str`](Self::as_str) over [`ALL`](Self::ALL),
+    /// so a name and its variant cannot disagree.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|o| o.as_str() == name)
+    }
+
+    /// Every name, comma-separated, for an error or a help string.
+    #[must_use]
+    pub fn all_names() -> String {
+        Self::ALL
+            .iter()
+            .map(|o| o.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
