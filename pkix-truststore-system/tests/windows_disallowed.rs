@@ -115,40 +115,62 @@ fn a_distrusted_root_is_not_returned_as_an_anchor() {
     );
 }
 
-/// No two anchors are redundant.
+/// The overlapping hives are collapsed.
 ///
 /// `CurrentUser\ROOT` is a virtual store presenting the machine roots as
 /// well as the user's, so reading both hives offers nearly every root
-/// twice; the backend deduplicates by whole DER. Without that the anchor
-/// set is about double its true size, which is how this was found --
-/// distrusting one certificate removed two anchors.
+/// twice. This counts the raw certificates and the distinct ones itself,
+/// through the same API the backend uses, and then requires the anchor
+/// set not to exceed the distinct count. On the CI runner that is 1020
+/// raw and 510 distinct; before the deduplication the backend returned
+/// all 1020.
 ///
-/// Redundancy is judged by `TrustAnchor`'s own equality, not by subject
-/// and public key. Two certificates can share a name and a key and still
-/// be different anchors: a root re-issued with a longer validity window,
-/// or with `nameConstraints` or a `pathLenConstraint` added, is a
-/// distinct statement about what that key may certify, and `TrustAnchor`
-/// retains all three. Collapsing those would discard a constraint its
-/// issuer wrote, which is a worse fault than carrying two entries. Nine
-/// such pairs exist on the CI runner.
+/// Unconditional on purpose. The subtraction test above also proves the
+/// deduplication -- distrusting one certificate removes one anchor only
+/// if the certificate was held once -- but it needs an opt-in to write to
+/// a certificate store, so it does not run in the ordinary test step.
+/// This one needs no write and guards the property every time.
 ///
-/// So what this pins is narrower than "no repeated name": no anchor is
-/// wholly interchangeable with another.
+/// WHAT THIS DELIBERATELY DOES NOT ASSERT: that no two anchors are equal
+/// to each other. Five of the runner's 510 are, and they should be. They
+/// are different certificates -- different DER, so not the hive overlap
+/// -- that happen to produce the same subject, key, validity window,
+/// name constraints, EKU, cRLSign bit and path length. Collapsing those
+/// would be this backend deciding that two certificates are one anchor,
+/// which is a judgement `pkix-truststore` declines to make by design.
+/// PKIX-eou0 records the question.
 #[test]
-fn no_anchor_is_redundant() {
-    let (anchors, _) = from_system_with_report().expect("the platform store should load");
-    let mut redundant = 0usize;
-    for (i, a) in anchors.iter().enumerate() {
-        if anchors[..i].iter().any(|b| b == a) {
-            redundant += 1;
+fn the_overlapping_root_hives_are_collapsed() {
+    let mut raw = 0usize;
+    let mut distinct = std::collections::HashSet::new();
+    for store in [
+        CertStore::open_local_machine("ROOT"),
+        CertStore::open_current_user("ROOT"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for cert in store.certs() {
+            raw += 1;
+            distinct.insert(cert.to_der().to_vec());
         }
     }
-    assert_eq!(
-        redundant,
-        0,
-        "{redundant} of {} anchors are wholly interchangeable with an \
-         earlier one; the two ROOT hives overlap and must be deduplicated",
-        anchors.len()
+    assert!(raw > 0, "no ROOT certificates read; this proves nothing");
+
+    let (anchors, report) = from_system_with_report().expect("the platform store should load");
+    eprintln!(
+        "ROOT: {raw} raw, {} distinct; anchors {}, skipped {}, distrusted {}",
+        distinct.len(),
+        anchors.len(),
+        report.skipped,
+        report.distrusted
+    );
+    assert!(
+        anchors.len() <= distinct.len(),
+        "{} anchors from {} distinct certificates: the hives overlap and \
+         the duplicates are not being collapsed",
+        anchors.len(),
+        distinct.len()
     );
 }
 

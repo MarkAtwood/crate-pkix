@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-eou0",
+  "title": "Five Windows ROOT certificates produce identical trust anchors",
+  "description": "Observed on the windows-latest runner, 2026-12-03, while verifying PKIX-29w8.\n\nOf 510 distinct ROOT certificates, 5 produce TrustAnchors that are wholly equal to an earlier one: same subject, same subjectPublicKeyInfo, same validity window, same nameConstraints, same extended_key_usage, same crl_sign, same path_len_constraint. They are DIFFERENT certificates -- different DER, so this is not the two-hive overlap the backend now collapses -- that happen to agree on every field a TrustAnchor retains. Most likely a root re-signed, or re-issued differing only in fields pkix-path does not keep (authorityKeyIdentifier, subjectKeyIdentifier, CRL distribution points, the signature itself).\n\nNOT FIXED, and the reason is a boundary rather than effort. Collapsing them means this backend deciding that two certificates are one anchor. pkix-truststore does not deduplicate, by design, and its docs say so; a platform backend quietly adopting a different policy would make the same trust store yield different anchor sets depending on which loader read it. Deduplicating by whole DER is a different and defensible claim -- the same certificate offered twice by two views of one store is an artifact of how it was read, not a judgement about identity.\n\nCOST OF LEAVING IT: validate_path tries the same anchor twice for 5 of 510. Wasted work, never a wrong answer, and nothing a caller can observe except a count. That is why this is P3.\n\nTHE QUESTION FOR WHOEVER PICKS IT UP: should deduplication by TrustAnchor equality live in pkix-truststore rather than in a backend? That would make it one policy for every loader, which is the only version of it worth having. LoadedAnchors already distinguishes usable anchors from rejected DeviantAnchors, so a 'collapsed duplicates' count would have somewhere honest to go. Until then the backends should keep every distinct certificate, which is what they now do.\n\nFound because tests/windows_disallowed.rs asserted no anchor was interchangeable with another, which was asserting more than the backend promises. The test now pins the property that is actually claimed -- the overlapping hives are collapsed -- and records this exception with its reason.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-03T07:28:44.942634461Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-03T07:28:44.942634461Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-eou0",
+      "depends_on_id": "PKIX-29w8",
+      "type": "related",
+      "created_at": "2026-12-03T07:28:55.872627464Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
