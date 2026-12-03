@@ -41,13 +41,13 @@ name: platform-truststore
 on:
   push:
     branches: [main]
-    paths:
+    paths: &platform_paths
       - 'pkix-truststore-system/**'
+      - 'pkix-difftest/**'
+      - 'pkix-capi-sys/**'
       - '.github/workflows/platform-truststore.yml'
   pull_request:
-    paths:
-      - 'pkix-truststore-system/**'
-      - '.github/workflows/platform-truststore.yml'
+    paths: *platform_paths
   workflow_dispatch:
 
 concurrency:
