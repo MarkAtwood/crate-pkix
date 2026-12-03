@@ -93,6 +93,15 @@ PKITS: 35 of 249 vectors specify an RFC 5280 section
 6.1.1 initial-policy-set. `webpki` takes none, so it abstains rather
 than being scored on a question it cannot be asked.
 
+A chain the harness could not run is counted in neither column
+above, so each one is named here:
+
+- PKITS: `4.2.3 Valid pre2000 UTC notBefore Date Test3`
+
+These are not disagreements and not abstentions. The harness
+failed to get a verdict from an oracle at all, so the chain left
+the denominator.
+
 ## Every disagreement, by cause
 
 Grouped by the design decision behind it. `owner` says whose decision

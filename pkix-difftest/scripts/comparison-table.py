@@ -354,6 +354,28 @@ def render(limbo_run: dict, pkits_run: dict) -> str:
     w("than being scored on a question it cannot be asked.")
     w("")
 
+    # A chain the harness could not run at all is neither attempted nor
+    # abstained: it is missing from the denominator, and the run reports it
+    # only as a count on stderr. Name them here, because a corpus that
+    # quietly becomes smaller is the thing this whole table exists to avoid
+    # (PKIX-gj9e).
+    errored = [
+        (label, name)
+        for label, run in (("x509-limbo / BetterTLS", limbo_run), ("PKITS", pkits_run))
+        for name in run.get("harness_errored_chains", [])
+    ]
+    if errored:
+        w("A chain the harness could not run is counted in neither column")
+        w("above, so each one is named here:")
+        w("")
+        for label, name in errored:
+            w(f"- {label}: `{name}`")
+        w("")
+        w("These are not disagreements and not abstentions. The harness")
+        w("failed to get a verdict from an oracle at all, so the chain left")
+        w("the denominator.")
+        w("")
+
     w("## Every disagreement, by cause")
     w("")
     w("Grouped by the design decision behind it. `owner` says whose decision")
