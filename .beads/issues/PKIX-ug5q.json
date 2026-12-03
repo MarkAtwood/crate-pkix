@@ -2,11 +2,13 @@
   "id": "PKIX-ug5q",
   "title": "LoadedAnchors and DeviantAnchor have no serde, so the result type is not cacheable",
   "description": "Found while closing PKIX-tit4.30. pkix-truststore's serde feature covers\nError, IoFailure, RejectedAnchor and -- via the pkix-path propagation --\nTrustAnchor. It does not cover LoadedAnchors or DeviantAnchor.\n\nSo the type from_pem and from_der_iter actually RETURN cannot be\nserialized, while every anchor inside one can. Verified by compiling it:\n\n    serde_json::to_string(\u0026loaded)\n    error[E0277]: the trait Serialize is not implemented for LoadedAnchors\n\nAGENTS.md non-negotiable #6 is about cache-friendly RESULT types, and\nLoadedAnchors is the result type, so this reads as a gap against the\nproject's own rule rather than a missing convenience.\n\nWHY IT WAS NOT JUST DONE: the pieces are already there --\nRejectedAnchor derives, AnchorDefect gains serde through pkix-path, and\nTrustAnchor serializes -- so adding derives to LoadedAnchors and\nDeviantAnchor is additive and breaks no caller. But it commits a wire\nformat for two more public types, which is an API surface decision\nrather than tidying, and it was found during an unsupervised pass.\n\nWhat a caller does today, now stated in the crate's feature docs: take\nloaded.anchors, a Vec\u003cTrustAnchor\u003e, and keep or discard rejected and\ndeviations by hand.",
-  "status": "open",
+  "status": "closed",
   "priority": 2,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-01T06:06:39.761735658Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-01T06:06:39.761735658Z"
+  "updated_at": "2026-12-03T01:12:42.698698852Z",
+  "closed_at": "2026-12-03T01:12:42.698698852Z",
+  "close_reason": "LoadedAnchors and DeviantAnchor gained PartialEq + Eq unconditionally and the serde derives behind the existing feature, in f92b1cf0. DeviantAnchor came along because LoadedAnchors holds a Vec of them. Version entry became a minor (pkix-truststore 0.5.0, pkix-truststore-system 0.4.0 behind it) rather than the patch it was recorded as for the io_error_kind_serde consolidation. All 11 gates pass."
 }

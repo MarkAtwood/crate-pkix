@@ -1,38 +1,35 @@
 {
+  "id": "PKIX-szmo.2",
+  "title": "Skoll rfc scan — RFC conformance audit",
+  "description": "Run 'skoll rfc' from ~/PROJECT/PKIX. This is the highest-signal scan for this project — it checks MUST/SHOULD/MAY conformance against specifications. PKIX implements RFC 5280 path validation, RFC 6125 hostname binding, RFC 8398 S/MIME mailbox binding, RFC 3161 timestamping, RFC 6960 OCSP, and RFC 6962 CT. The scan should surface any spec-text deviations. Save output: 'skoll rfc --out ~/PROJECT/PKIX/reports/skoll-rfc.md'. Also run scoped variants: 'skoll rfc --full pkix-path/src/' and 'skoll rfc --full pkix-chain/src/' for deeper coverage of the core crates.",
+  "notes": "2026-06-04 third attempt: same Credit balance is too low failure. Skoll spawns its own Claude API session; that account has zero credits. Cannot proceed until the API account is funded. Raw stream at /tmp/skoll-stream-0bOG6G.jsonl contains only session-hook boilerplate, zero scan content.",
+  "status": "closed",
+  "priority": 2,
+  "issue_type": "task",
   "assignee": "Mark Atwood",
-  "compaction_level": 0,
-  "content_hash": "09ae195177d155857656d83fde164daa436825deffd306b5752fa016adf6af3d",
+  "owner": "mark@reviewcommit.com",
   "created_at": "2026-06-04T17:28:09Z",
   "created_by": "Mark Atwood",
-  "description": "Run 'skoll rfc' from ~/PROJECT/PKIX. This is the highest-signal scan for this project \u2014 it checks MUST/SHOULD/MAY conformance against specifications. PKIX implements RFC 5280 path validation, RFC 6125 hostname binding, RFC 8398 S/MIME mailbox binding, RFC 3161 timestamping, RFC 6960 OCSP, and RFC 6962 CT. The scan should surface any spec-text deviations. Save output: 'skoll rfc --out ~/PROJECT/PKIX/reports/skoll-rfc.md'. Also run scoped variants: 'skoll rfc --full pkix-path/src/' and 'skoll rfc --full pkix-chain/src/' for deeper coverage of the core crates.",
-  "ephemeral": 0,
-  "id": "PKIX-szmo.2",
-  "is_template": 0,
-  "issue_type": "task",
+  "updated_at": "2026-12-03T01:12:54.568375976Z",
+  "closed_at": "2026-12-03T01:12:54.568375976Z",
+  "close_reason": "Won't do. Mark's ruling 2026-12-02: close this and put the effort into PKIX-mg8u instead.\n\nThree reasons. RFC conformance is the dimension where this workspace is least likely to learn something from a scan -- the crates cite chapter and verse throughout, rfc-status.py is a gate, and spec deviations keep being found by reading the specs directly. The four scans that did run (security, const-time, bugs, review) produced 46 findings of which 4 were genuinely new and 3 of those P3, so the expected yield of a fifth scan on the best-covered dimension is lower still. And the scan needs funded API credits, which is real unbudgeted spend.\n\nPKIX-mg8u -- property-based differential testing against openssl and pyca -- hunts the same class of defect by construction rather than by a model reading for citations, and runs for free once written.\n\nNothing was lost: the raw stream at /tmp/skoll-stream-0bOG6G.jsonl held only session-hook boilerplate. If this is revisited, fund the Skoll API account first and re-run from the DESCRIPTION as written.",
   "metadata": {},
-  "no_history": 0,
-  "notes": "2026-06-04 third attempt: same Credit balance is too low failure. Skoll spawns its own Claude API session; that account has zero credits. Cannot proceed until the API account is funded. Raw stream at /tmp/skoll-stream-0bOG6G.jsonl contains only session-hook boilerplate, zero scan content.",
-  "owner": "mark@reviewcommit.com",
-  "pinned": 0,
-  "priority": 2,
-  "status": "in_progress",
-  "timeout_ns": 0,
-  "title": "Skoll rfc scan \u2014 RFC conformance audit",
-  "updated_at": "2026-06-04T18:20:14Z",
   "dependencies": [
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-szmo",
+      "type": "parent-child",
       "created_at": "2026-06-04T10:28:08Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-szmo",
-      "metadata": {},
-      "type": "parent-child"
+      "metadata": "{}"
     },
     {
+      "issue_id": "",
+      "depends_on_id": "PKIX-szmo.1",
+      "type": "blocks",
       "created_at": "2026-06-04T10:28:38Z",
       "created_by": "Mark Atwood",
-      "depends_on_id": "PKIX-szmo.1",
-      "metadata": {},
-      "type": "blocks"
+      "metadata": "{}"
     }
   ]
 }

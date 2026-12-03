@@ -1,0 +1,7 @@
+{
+  "id": "1796253380365974782-1",
+  "issue_id": "PKIX-ji6w",
+  "author": "Mark Atwood",
+  "text": "DECISION (2026-12-02, Mark): ship, but tomorrow rather than tonight. The precondition this bead names is met -- release-ready clean across 33 crates, both CI workflows green, review backlog zero. Held one day so the tree gets a gates and CI pass with nobody editing underneath it: pkix-truststore gained trait impls and pkix-identity gained the nfc feature within the hour, and neither has had a clean settled run. Last act before cargo publish is 'gates.sh -q --release-ready'. The published history will have gaps (pkix-truststore 0.2.2 -\u003e 0.5.0, pkix-chain 0.9.2 -\u003e 0.11.0, pkix-path 0.4.9 -\u003e 0.6.0) because intermediate bumps were never published and 'no yanking, we build forward' means they never will be; nobody is pinned, so the gaps are a curiosity rather than a defect.",
+  "created_at": "2026-12-02T23:16:20.365974782Z"
+}

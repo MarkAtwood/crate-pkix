@@ -2,11 +2,13 @@
   "id": "PKIX-gj9e",
   "title": "COMPARISON.md does not record the one PKITS chain the harness cannot parse",
   "description": "`pkix-difftest run pkits` reports:\n\n  pkix-difftest: oracle pkix-path on chain \"4.2.3 Valid pre2000 UTC notBefore\n  Date Test3\": cert at index 0 failed to parse: malformed ASN.1 DER value for\n  UTCTime at DER byte 114\n  pkix-difftest: 1 harness error(s) during run; chains skipped from classification\n\nThe chain is dropped before classification, so neither verifier's verdict is\ncompared for it. COMPARISON.md records the abstention counts but says nothing\nabout a chain that errored, and `harness_errored_chains` in the JSON carries\nthe name while the committed table does not. A reader of the table cannot tell\nthat 249 PKITS vectors became 248.\n\nThat is the same shape as every other defect found on 2026-12-02: a count\nstanding in for a thing, with no way to notice the thing.\n\nNOT a der fork. Mark's rule is \"we dont fork der we support 1970-2049\", and\nPKITS 4.2.3 is deliberately a pre-2000 UTCTime -- `der` refusing it is `der`\nbeing strict about DER, and x509-limbo/PKITS carrying BER is the corpus's\nbusiness. The ask here is that the table SAY SO, not that the parser change.\n\nWork: `comparison-table.py` renders `harness_errored_chains` as its own short\nsection, naming each chain and the error, so the number in the attempted\ncolumn has a visible reason beside it.\n\nFound while clearing the diff-harness workflow, which had been red since\n0c0043b5 (2026-11-29) for an unrelated reason: COMPARISON.md was stale because\nthat commit started applying x509-limbo's extended_key_usage.",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "issue_type": "bug",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-02T21:28:30.320158842Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-02T21:28:30.320158842Z"
+  "updated_at": "2026-12-03T01:12:43.969348335Z",
+  "closed_at": "2026-12-03T01:12:43.969348335Z",
+  "close_reason": "comparison-table.py renders harness_errored_chains as its own section in 73ef4548, naming PKITS '4.2.3 Valid pre2000 UTC notBefore Date Test3' and stating that such a chain is neither a disagreement nor an abstention. One narrowing against the ask: the JSON field carries only chain names, not the per-oracle error text, so the section names the chain and not the UTCTime parse message. Filing that would mean widening the report field; not done, and not obviously worth it while there is one such chain. No der change, per the 1970-2049 rule."
 }
