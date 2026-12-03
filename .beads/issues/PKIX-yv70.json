@@ -1,0 +1,22 @@
+{
+  "id": "PKIX-yv70",
+  "title": "capi cannot determine revocation status on 19 of 213 PKITS chains",
+  "description": "The CryptoAPI oracle's first live run (GitHub windows-latest, run 47065282499, 2026-12-03) voted on 213 of 248 PKITS chains and disagreed with pkix-path on 25. Nineteen of those are one unexplained cause.\n\nWHAT HAPPENS. capi refuses with CERT_TRUST_REVOCATION_STATUS_UNKNOWN (0x40), five of the nineteen also setting CERT_TRUST_IS_OFFLINE_REVOCATION. PKITS says all nineteen chains are VALID and pkix-path passes all nineteen, matching ground truth. So capi is wrong against the corpus on every one, and none of them is a finding against pkix-path.\n\nTHE CHAINS, and why the obvious explanation is wrong:\n\n  4.14.4, 4.14.5, 4.14.7        distributionPoint\n  4.14.18, 4.14.19              onlySomeReasons\n  4.14.22, 4.14.24, 4.14.25     IDP with indirectCRL\n  4.14.28, 4.14.29, 4.14.30, 4.14.33   cRLIssuer\n  4.4.19                        separate certificate and CRL keys\n  4.5.4, 4.5.6                  self-issued CRL signing key\n  4.3.3, 4.3.4, 4.3.5, 4.3.11   NAME CHAINING AND STRING COMPARISON\n\nThe first reading was that pkix-path implements IDP, onlySomeReasons and indirect CRLs while CryptoAPI does not. The 4.3 cluster refutes it: name chaining whitespace, capitalization and UTF8String case-insensitive matching have nothing to do with CRL features. Whatever this is, it is not a CRL-feature gap.\n\nCANDIDATE EXPLANATIONS, none established:\n  1. CryptoAPI's CRL-issuer name matching. The 4.3 vectors exercise\n     whitespace, capitalization and string-type differences in DNs\n     deliberately, and if the engine compares a CRL's issuer to the CA's\n     subject more strictly than pkix-path does, it would fail to find the\n     CRL and report status unknown. That would be a real finding about\n     CryptoAPI and the most interesting outcome.\n  2. The store plumbing. CertAddEncodedCRLToStore puts the corpus CRLs in\n     the additional store; whether the engine searches that store for\n     CRLs the same way it searches it for certificates is assumed here,\n     not verified.\n  3. The cache-only restriction. CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY\n     plus CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL may make the engine decline\n     CRLs it would otherwise accept, and the five OFFLINE_REVOCATION\n     cases show it did want to fetch something.\n\nNote that 194 chains DID get a determinate answer, so the plumbing works\nin general. Explaining why these nineteen differ is the task.\n\nWHY IT MATTERS MORE THAN NINETEEN ROWS. Nearly every PKITS vector ships\nCRLs, so until this is understood capi's verdicts on CRL-bearing chains\ncannot be trusted, which is most of the corpus. The oracle is worth\nhaving for the other 194 and for the four policy disagreements, and\nshould not be entered in COMPARISON.md or given a disagreements.toml\nbudget until these nineteen are classified rather than grouped.\n\nHOW TO MAKE PROGRESS: have the oracle report, per chain, how many CRLs\nwere added to the store and whether the engine used any. add_crls already\nreturns the count and it is discarded. Printing it beside the verdict\nwould separate explanation 2 from the others immediately.\n\nFiled rather than guessed at: three groupings of these nineteen have\nalready been wrong in one session.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "bug",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-03T08:28:48.835814714Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-03T08:28:48.835814714Z",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-yv70",
+      "depends_on_id": "PKIX-nmya",
+      "type": "related",
+      "created_at": "2026-12-03T08:29:15.865493834Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
