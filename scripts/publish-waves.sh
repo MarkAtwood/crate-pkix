@@ -35,18 +35,24 @@ esac
 
 # Dependency waves. Crates within a wave have no dependency on each other
 # and may go up in any order; a wave must complete before the next starts.
-WAVE_1="pkix-aia pkix-ct-google pkix-dnssec-anchor pkix-identity pkix-net-guard pkix-path"
+WAVE_1="pkix-aia pkix-dnssec-anchor pkix-identity pkix-net-guard pkix-path"
 WAVE_2="pkix-ac pkix-aia-http pkix-chain-simple pkix-ct pkix-dane pkix-lint pkix-mta-sts pkix-path-builder pkix-revocation pkix-truststore"
-WAVE_3="pkix-dane-resolver pkix-lint-cabf pkix-mta-sts-http pkix-mta-sts-resolver pkix-profiles pkix-revocation-http pkix-truststore-system pkix-zlint-bridge"
-WAVE_4="pkix-chain pkix-policy-zlint pkix-profiles-cabf"
+WAVE_3="pkix-ct-google pkix-dane-resolver pkix-lint-cabf pkix-mta-sts-resolver pkix-profiles pkix-revocation-http pkix-truststore-system pkix-zlint-bridge"
+WAVE_4="pkix-chain pkix-mta-sts-http pkix-policy-zlint pkix-profiles-cabf"
 WAVE_5="pkix-rustls pkix-tlsrpt"
 
-# pkix-lint-cabf is in wave 3 and pkix-profiles-cabf in wave 4, which is the
-# one ordering that is not obvious: they depend on each other. The runtime
-# edge is one-way (profiles-cabf -> lint-cabf); the reverse is a dev-only
-# path dependency deliberately left without a version so `cargo publish`
-# strips it rather than forming a cycle. pkix-lint-cabf/Cargo.toml says so
-# at the declaration.
+# pkix-lint-cabf and pkix-profiles-cabf depend on each other, and the order
+# between them works only because of a deliberate detail. The runtime edge
+# is one-way (profiles-cabf -> lint-cabf); the reverse is a dev dependency
+# left WITHOUT a version, so `cargo publish` strips it instead of forming a
+# cycle. pkix-lint-cabf/Cargo.toml says so at the declaration.
+#
+# That distinction is the whole reason --plan counts dev edges by whether
+# they carry a version. A dev dependency written `{ workspace = true }`
+# inherits one, which is kept in the published manifest and must resolve;
+# 21 of this workspace's 23 sibling dev edges are that kind. Ignoring them
+# put pkix-ct-google in wave 1 ahead of the pkix-ct it needs, which the
+# dry-run caught at the second crate.
 
 say()  { printf '%s\n' "$*"; }
 fail() { printf 'publish-waves: %s\n' "$*" >&2; exit 1; }
@@ -99,7 +105,15 @@ for p in md["packages"]:
     if p["id"] not in members:
         continue
     for d in p["dependencies"]:
-        if d["kind"] == "dev":          # stripped at publish time
+        # A dev-dependency with NO version requirement is stripped from
+        # the published manifest, so it constrains nothing. One WITH a
+        # version is kept and has to resolve against the registry before
+        # `cargo publish` will verify the package -- so it constrains the
+        # order exactly like a normal dependency. `{ workspace = true }`
+        # in [dev-dependencies] inherits a version from the workspace
+        # table, which makes the constraining case the common one here:
+        # 21 of this workspace's 23 sibling dev edges carry a version.
+        if d["kind"] == "dev" and d["req"] == "*":
             continue
         if d["name"] in names and d["name"] != p["name"]:
             deps[p["name"]].add(d["name"])
