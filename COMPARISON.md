@@ -217,7 +217,7 @@ passes them under *default* policy inputs, so capi is not abstaining
 -- it does less RFC 5280 section 6.1 policy processing, as `webpki`
 does less again.
 
-### CRL lookup appears to compare names by exact bytes
+### CRL lookup compares issuer names by exact bytes
 
 Four of the 19 are understood, and this is the first thing this
 oracle has produced that no other verifier here could.
@@ -242,6 +242,37 @@ path building and did not match those same two names for CRL lookup.
 That inconsistency is internal to the engine and does not depend on
 reading RFC 5280 against it.
 
+**Asked directly, CryptoAPI says the CRL does not apply.**
+`probe_revocation` in `pkix-capi-sys` bypasses the chain engine and
+puts two questions per certificate, with the CRL store handed over
+explicitly through `CERT_REVOCATION_PARA::hCrlStore` -- a field
+`CertGetCertificateChain` has no equivalent for. On each of those
+four leaves:
+
+| query | answer |
+|---|---|
+| `CertFindCRLInStore`, `CRL_FIND_ISSUED_BY` the CA | a CRL is found |
+| `CertFindCRLInStore`, `CRL_FIND_ISSUED_FOR` this certificate | **no CRL applies** |
+| `CertVerifyRevocation` with that store | `CRYPT_E_NO_REVOCATION_CHECK` |
+
+So the mechanism is observed rather than inferred, and through
+CryptoAPI's own applicability query -- the question revocation asks.
+Note that the two functions **agree**: this is one consistent
+matching rule, not two parts of CryptoAPI disagreeing with each
+other.
+
+**The corpus supplies the control group.** Exactly 6 certificates in
+all of PKITS answer `ISSUED_BY` yes and `ISSUED_FOR` no, and all 6
+are section 4.3 end-entities. Two of them are `4.3.1 Invalid Name
+Chaining EE` and `4.3.2 Invalid Name Chaining Order`, where the names
+genuinely differ and refusing is correct. The other four are the
+`Valid` vectors above, where RFC 5280 section 7.1 makes the names
+equal. And within each of those four chains the CA certificate one
+position up -- same store, same provider, same call sequence, its
+issuer field a byte copy of the root's subject -- is matched and
+determined without trouble. The only variable across all of that is
+whether the two encodings are byte-identical.
+
 Three things this is not. It is not a vulnerability: the engine fails
 closed, refusing a chain it cannot determine a status for, and the
 dangerous error would be the opposite -- matching loosely and
@@ -251,9 +282,10 @@ every modern profile expects that. And it is not a conformance
 failure against a claim Microsoft made, since the engine is
 documented by its own behaviour rather than by section 6.1.
 
-The mechanism is inferred, not instrumented: the input condition is
-established and the correlation exact, but nothing here observes the
-engine's CRL lookup directly.
+What remains unobserved is narrow: the probe shows CryptoAPI
+declining to match, not the comparison it performs internally.
+Byte comparison is what the control group above is consistent with,
+and no other candidate survives it, but this is black-box evidence.
 
 ### Fifteen remain unexplained
 
@@ -265,7 +297,14 @@ understood. The other 15 are 12 from section 4.14
 `cRLIssuer`), plus `4.4.19`, `4.5.4` and `4.5.6`.
 
 All 15 have a byte-exact CRL available, so retrieval by name is not
-the cause. The concentration is the clue: 31 of section 4.14's 35
+the cause, and the probe separates them from the four above: 54
+certificates corpus-wide answer `ISSUED_FOR` **yes** and still get
+`CRYPT_E_NO_REVOCATION_CHECK` from the provider, spread over eleven
+sections and concentrated in 4.14 with 16. That is a different shape
+from the 4.3 finding and is not claimed here as anything yet; it may
+well be freshness or delta-CRL handling, or this crate calling
+`CertVerifyRevocation` in a configuration the engine does not use.
+The concentration is the clue: 31 of section 4.14's 35
 chains report unknown, while all 38 of section 4.13's
 name-constraints chains are determinate. That points at
 distribution-point and indirect-CRL handling rather than at lookup,
