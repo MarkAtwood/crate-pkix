@@ -116786,13 +116786,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": true,
+      "ground_truth_agreement": false,
       "name": "webpki::explicit-curve",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": "signature not verified at chain index 0: issuer key not usable with this signature algorithm",
-          "verdict": "fail"
+          "reason": null,
+          "verdict": "pass"
         }
       ]
     },
@@ -116858,13 +116858,13 @@
     },
     {
       "class": "Agreement",
-      "ground_truth_agreement": false,
+      "ground_truth_agreement": true,
       "name": "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences",
       "verdicts": [
         {
           "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
+          "reason": "malformed certificate at chain index 1",
+          "verdict": "fail"
         }
       ]
     },
@@ -117485,6 +117485,18 @@
     {
       "class": "Agreement",
       "ground_truth_agreement": false,
+      "name": "webpki::explicit-curve",
+      "verdicts": [
+        {
+          "oracle": "pkix-path",
+          "reason": null,
+          "verdict": "pass"
+        }
+      ]
+    },
+    {
+      "class": "Agreement",
+      "ground_truth_agreement": false,
       "name": "webpki::forbidden-rsa-not-divisible-by-8-in-root",
       "verdicts": [
         {
@@ -117510,18 +117522,6 @@
       "class": "Agreement",
       "ground_truth_agreement": false,
       "name": "webpki::malformed-aia",
-      "verdicts": [
-        {
-          "oracle": "pkix-path",
-          "reason": null,
-          "verdict": "pass"
-        }
-      ]
-    },
-    {
-      "class": "Agreement",
-      "ground_truth_agreement": false,
-      "name": "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences",
       "verdicts": [
         {
           "oracle": "pkix-path",

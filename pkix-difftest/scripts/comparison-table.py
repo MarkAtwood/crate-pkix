@@ -125,6 +125,19 @@ Cause = collections.namedtuple("Cause", "pattern label owner note")
 
 #: Matched against pkix-path's reason when pkix-path fails and webpki passes.
 PKIX_FAILS: list[Cause] = [
+    Cause(r"^malformed certificate at chain index",
+          "a non-conformant extension encoding", "pkix-path, deliberately",
+          "pkix-path refuses the certificate rather than reading past the "
+          "encoding. One chain reaches this row today: an intermediate whose "
+          "nameConstraints carries empty SEQUENCEs for both subtree sets, "
+          "which RFC 5280 section 4.2.1.10 forbids -- GeneralSubtrees is "
+          "SEQUENCE SIZE (1..MAX) -- and which section 6.1.4(b) would reject "
+          "anyway, since intersecting the running permitted set with an empty "
+          "one admits no name at all. The corpus expects failure and webpki "
+          "accepts it (PKIX-mg8u). Note that Error::MalformedCertificate "
+          "carries only an index, so this pattern cannot tell one "
+          "non-conformant encoding from another; a second such chain would "
+          "share this row and its note would stop being true of both"),
     Cause(r"^trust anchor rejected:", "the trust anchor itself", "pkix-path, deliberately",
           "pkix-path validates the trust anchor's own certificate (PKIX-2mof); "
           "webpki keeps only an anchor's SPKI, subject and name constraints, so "

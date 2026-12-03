@@ -181,19 +181,63 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
     ),
     (
         "scope",
-        "degenerate nameConstraints encodings with nothing to enforce",
+        "an EC key spelled with explicit domain parameters",
         """
-        An intermediate whose `permittedSubtrees` and `excludedSubtrees`
-        are both empty SEQUENCEs, or both absent, constrains nothing.
-        RFC 5280 4.2.1.10 requires at least one of the two to be present
-        and non-empty, so these certificates are malformed; but a
-        constraint set that excludes nothing and permits nothing is also
-        vacuous, so 6.1.3 name-constraint processing has nothing to
-        reject. Rejecting the encoding is a syntax check, which is
-        `pkix-lint`'s job. Permissive OpenSSL accepts both.
+        Both certificates convey their EC key as an X9.62
+        SpecifiedECDomain -- field, coefficients, generator and order
+        inline -- instead of a namedCurve OID. The corpus expects
+        failure and cites CABF BR 7.1.3.1.2, "The parameters MUST use
+        the namedCurve encoding", not RFC 5280: RFC 5480 2.1.1 permits
+        both spellings. So this is a forum profile rule, and
+        `pkix-path` reads specifiedCurve deliberately, recovering the
+        curve from the parameters.
+
+        NO LINT OWNS THIS YET, and the coverage table below says so
+        rather than leaving it to be assumed. pkix-lint-cabf has no
+        namedCurve check, so for this one requirement "out of scope"
+        currently means nothing checks it, which makes the
+        framework-not-policy argument an IOU instead of a division of
+        labour. PKIX-mxj4 is the lint that settles it.
+
+        The row is also newly RECORDED rather than newly created.
+        `pkix-path` gained specifiedCurve support in 9f91e734 and
+        COMPARISON.md was refreshed, but baseline-limbo.json was not
+        regenerated, so the ledger never saw it. It surfaced when
+        PKIX-mg8u forced a regeneration -- a committed baseline left
+        unregenerated after a behaviour change is a recorded number
+        standing in for a measurement nobody retook.
         """,
         [
-            "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences",
+            "webpki::explicit-curve",
+        ],
+    ),
+    (
+        "scope",
+        "a nameConstraints extension with both subtree sets absent",
+        """
+        An intermediate whose `permittedSubtrees` and `excludedSubtrees`
+        are both absent. Both fields are OPTIONAL, so the extension is
+        well-formed; it just states no constraint, and 6.1.3
+        name-constraint processing has nothing to apply. RFC 5280
+        4.2.1.10 says a conforming CA MUST state at least one, which
+        makes this a syntax rule -- `pkix-lint`'s
+        `rfc5280.cert.nc.non_empty` -- rather than a path-validation one.
+        Permissive OpenSSL accepts it.
+
+        THIS GROUP USED TO HOLD A SECOND CASE, the sibling whose two
+        subtree sets are present but EMPTY SEQUENCEs, on the reasoning
+        that a set which permits nothing and excludes nothing is equally
+        vacuous. That reasoning was wrong, and PKIX-mg8u retired it: an
+        empty `permittedSubtrees` is not the same as an absent one.
+        6.1.4(b) intersects the certificate's permitted set into the
+        running state, and intersecting with the empty set leaves the
+        empty set, after which 6.1.3(b) can admit no name at all. So the
+        rejection follows from 6.1 processing and does not need the
+        syntax check -- the chain fails because nothing is permitted,
+        not because the DER is malformed. `pkix-path` now refuses it and
+        agrees with the corpus; only the absent case remains here.
+        """,
+        [
             "webpki::nc::intermediate-permitted-excluded-subtrees-both-null",
         ],
     ),
@@ -500,9 +544,9 @@ OWNING_LINT: dict[str, str] = {
     "rfc5280::nc::invalid-dnsname-leading-period": "rfc5280.cert.nc.dnsname_syntax",
     "rfc5280::nc::not-allowed-in-ee-critical": "rfc5280.cert.nc.ca_only",
     "rfc5280::nc::not-allowed-in-ee-noncritical": "rfc5280.cert.nc.ca_only",
-    "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences": (
-        "rfc5280.cert.nc.non_empty"
-    ),
+    # The empty-SEQUENCE sibling is no longer here: `pkix-path` rejects
+    # it under 6.1.4(b) and agrees with the corpus (PKIX-mg8u). The lint
+    # still covers the shape; it is no longer the only thing that does.
     "webpki::nc::intermediate-permitted-excluded-subtrees-both-null": (
         "rfc5280.cert.nc.non_empty"
     ),

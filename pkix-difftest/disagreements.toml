@@ -132,10 +132,16 @@ standing alone.
 # new disagreement now fails this gate until someone says what it is.
 #
 # 33 are scope -- rules this workspace leaves to pkix-lint and
-# pkix-lint-cabf, each with an owning lint that `lint-coverage.json`
-# records actually firing -- 3 are the harness's own configuration, and 2
-# are corpus expectations disputed on the record. NOTHING IS OUTSTANDING
-# AGAINST THIS WORKSPACE.
+# pkix-lint-cabf -- 3 are the harness's own configuration, and 2 are
+# corpus expectations disputed on the record.
+#
+# ALL BUT ONE OF THE SCOPE ENTRIES names an owning lint that
+# `lint-coverage.json` records actually firing. The exception is
+# `webpki::explicit-curve`: the CABF namedCurve
+# requirement left path validation and no lint picked it up, so for that
+# one row "out of scope" currently means "nothing checks it". PKIX-mxj4
+# is the lint that makes the claim true. Everything else here is a
+# division of labour that has been verified to exist.
 #
 # THE NUMBER WENT 35 -> 40 -> 38 IN ONE SITTING, and the arithmetic
 # matters more than the total. PKIX-ady7.3 replaced the loader's blanket
