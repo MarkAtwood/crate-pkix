@@ -392,6 +392,18 @@ pub struct RevocationProbe {
     /// certificates found a CRL. This is `CryptoAPI` matching a CRL to
     /// *this* certificate, which is the question revocation actually
     /// asks, so it is the one to read.
+    ///
+    /// What it has found, on Windows Server 2025 Datacenter 10.0.26100:
+    /// false here with `crl_found_by_issuer` true for the end-entity
+    /// certificates of PKITS `4.3.3`, `4.3.4`, `4.3.5` and `4.3.11`,
+    /// whose issuer field differs from the CA's subject only in internal
+    /// whitespace, in letter case, or in `PrintableString` versus
+    /// `UTF8String`. RFC 5280 section 7.1 makes those names equal. The
+    /// CRL's issuer is a byte copy of the CA's subject, and `4.1.1`
+    /// answers determinately off the same `GoodCACert` and the same
+    /// `GoodCACRL`. So this comparison is of encoded bytes. See
+    /// `COMPARISON.md`, which carries the evidence and the control
+    /// group; it is recorded there rather than filed upstream.
     pub crl_found_for_cert: bool,
     /// `CertVerifyRevocation`'s `dwError`: 0 when the default revocation
     /// provider reached a determination. This is the provider the chain
@@ -494,6 +506,21 @@ pub fn probe_revocation(
         // Probe C: the strong form. CRL_FIND_ISSUED_FOR asks CryptoAPI
         // whether a CRL in the store applies to THIS certificate,
         // rather than merely coming from its issuer.
+        //
+        // Do not read a null return here as "no CRL from either name".
+        // CertFindCRLInStore documents this find type as two searches:
+        // one on pSubjectCert's issuer, then, "if no CRL is found", one
+        // on "the issuer in the CRL_FIND_ISSUED_FOR_PARA structure",
+        // which is pIssuerCert. On PKITS 4.3.3, 4.3.4, 4.3.5 and 4.3.11
+        // the first search cannot match -- that is the whole point of
+        // those vectors -- while a CRL whose issuer is a byte copy of
+        // pIssuerCert's subject IS in the store, so the documented
+        // second search should return it. It returns null, with
+        // dwFindFlags 0 and both pointers non-null. So either that
+        // sentence does not mean what it reads like, or the second
+        // search requires something undocumented. Unresolved, and not
+        // worth working around here: the null is the answer this probe
+        // exists to collect. PKIX-yv70.
         let for_para = capi::CRL_FIND_ISSUED_FOR_PARA {
             pSubjectCert: subject.0,
             pIssuerCert: issuer.0,

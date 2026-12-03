@@ -817,6 +817,19 @@ impl<V: SignatureVerifier> RevocationChecker for CrlChecker<V> {
         //
         // Gating on the IDP flag keeps the §4.14.22-26 indirect cases
         // working, where the DNs differ by design.
+        //
+        // `names_match` here, and not a byte comparison, is a deliberate
+        // divergence from at least one major implementation. Windows
+        // CryptoAPI compares the two names as encoded bytes at this step:
+        // on PKITS 4.3.3, 4.3.4, 4.3.5 and 4.3.11, where cert.issuer and
+        // the CRL's issuer are equal under §7.1 but differently encoded,
+        // it finds no applicable CRL and reports revocation status
+        // unknown, while answering determinately on 4.1.1 off the same CA
+        // certificate and the same CRL file. COMPARISON.md has the
+        // measurements. So §7.1 equivalence here is load-bearing for
+        // these vectors rather than pedantry -- and byte comparison is
+        // the conservative direction, which is why that engine fails
+        // closed rather than applying a CRL it should not.
         let enforce_direct_crl_domain =
             self.crl_issuer_cert.is_none() || (self.signer_discovered && !crl_declares_indirect);
         if enforce_direct_crl_domain

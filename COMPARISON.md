@@ -232,8 +232,16 @@ revocation status unknown.
 Verified locally over the corpus: every CRL on those four chains
 matches a certificate *subject* on its own path byte-exactly, so
 nothing is missing or malformed -- but no CRL's issuer byte-matches
-the end-entity's *issuer field*. On `4.1.1`, which uses the same two
-CRLs and answers determinately, it does.
+the end-entity's *issuer field*.
+
+The sharpest of the four is `4.3.5 Valid Name Chaining
+Capitalization`, whose end-entity names its issuer `CN=GOOD CA`
+against the CA's subject `CN=Good CA`: both `PrintableString`, the
+same length, four bytes of letter case apart. And `4.3.3`, `4.3.4`
+and `4.3.5` run off `GoodCACert` and `GoodCACRL` -- the same CA
+certificate and the same CRL files as `4.1.1 Valid Signatures`,
+which answers determinately. Same store, same calls, only the
+end-entity swapped.
 
 **And the engine built the chain.** `revocation status unknown` was
 the only status bit set: no partial chain, no name mismatch. So
@@ -259,7 +267,20 @@ So the mechanism is observed rather than inferred, and through
 CryptoAPI's own applicability query -- the question revocation asks.
 Note that the two functions **agree**: this is one consistent
 matching rule, not two parts of CryptoAPI disagreeing with each
-other.
+other. Measured on Windows Server 2025 Datacenter 10.0.26100,
+runner image `windows-2025-vs2026`.
+
+**And a documented fallback did not fire.** `CertFindCRLInStore`
+documents `CRL_FIND_ISSUED_FOR` as a two-stage search: it looks for
+a CRL matching the issuer of `pSubjectCert`, and *If no CRL is
+found, searches for the next CRL in the store that matches the
+issuer in the CRL_FIND_ISSUED_FOR_PARA structure* -- which is to say
+`pIssuerCert`. On these four chains the first search cannot match,
+and a CRL whose issuer is a byte copy of `pIssuerCert`'s subject is
+sitting in the store, so the second should return it. It returns
+null, with `dwFindFlags` 0 and both pointers non-null. Either that
+sentence does not mean what it reads like, or the second search
+requires something the page does not state.
 
 **The corpus supplies the control group.** Exactly 6 certificates in
 all of PKITS answer `ISSUED_BY` yes and `ISSUED_FOR` no, and all 6
@@ -286,6 +307,15 @@ What remains unobserved is narrow: the probe shows CryptoAPI
 declining to match, not the comparison it performs internally.
 Byte comparison is what the control group above is consistent with,
 and no other candidate survives it, but this is black-box evidence.
+
+Deliberately not filed anywhere. It is not a vulnerability, so MSRC
+would rightly decline it; the documentation ask -- that
+`CertFindCRLInStore` say its issuer comparison is of encoded bytes,
+as the page's own `CRL_FIND_EXISTING` row already does -- would be a
+pull request against `MicrosoftDocs/sdk-api`, whose issues are
+closed. This section is the record instead. Anyone who wants to
+carry it upstream has the evidence here and the re-derivation
+commands below.
 
 ### Fifteen remain unexplained
 
