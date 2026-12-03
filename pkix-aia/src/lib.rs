@@ -468,6 +468,21 @@ pub trait AiaFetcher {
     /// redirects) and per-request timeouts; `pkix-aia-http`'s default
     /// fetcher does both.
     ///
+    /// An implementation must not validate with an AIA-enabled
+    /// verifier. A `caIssuers` URI may be `https`, which makes the
+    /// fetch a TLS handshake and therefore a second path validation
+    /// with fetches of its own. `pkix-chain`'s `AiaConfig` bounds the
+    /// fetch rounds within one validation and not across that nesting,
+    /// so its default of `AIA_MAX_DEPTH` composes to that many levels
+    /// raised to the nesting depth, and nothing in this workspace sees
+    /// the levels. The cap exists because unbounded AIA chasing is
+    /// ours to refuse rather than the certificate author's to be
+    /// trusted about; routing a fetcher's own TLS through an
+    /// AIA-enabled verifier hands that decision back. Public CAs
+    /// publish `caIssuers` over plain `http` so the question does not
+    /// arise in the web PKI, but the URI comes from the unvalidated
+    /// certificate and nothing here refuses `https`.
+    ///
     /// # Errors
     ///
     /// All failure modes surface through [`AiaError`]:

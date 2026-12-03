@@ -110,6 +110,34 @@
 //! does not cover by semver; a `ureq` minor upgrade may require
 //! adjusting [`GuardedResolver`].
 //!
+//! ## Do not validate this fetcher's own TLS with AIA enabled
+//!
+//! A `caIssuers` URI may be `https`, and this crate accepts both
+//! schemes. Fetching an `https` URI is a TLS handshake, which is a
+//! second path validation that can itself want intermediates, so a
+//! caller who hands this fetcher an HTTP client whose verifier has AIA
+//! enabled has built a recursion.
+//!
+//! The cap a reader is likely to be relying on does not bound it.
+//! `pkix-chain`'s `AiaConfig` bounds the fetch rounds within one
+//! validation, so its default of `AIA_MAX_DEPTH` composes to that many
+//! levels raised to the nesting depth, and nothing in this workspace
+//! can see the nesting: this crate is handed a URI and knows nothing
+//! of `AiaConfig` or of depth.
+//!
+//! That cap exists because unbounded AIA chasing is this workspace's
+//! to refuse rather than the certificate author's to be trusted
+//! about, and wiring a fetcher's own TLS through an AIA-enabled
+//! verifier hands the decision back to whoever issued the
+//! certificate. Give the client this fetcher uses a verifier with AIA
+//! off.
+//!
+//! Public CAs publish `caIssuers` over plain `http` precisely so this
+//! cannot arise -- a CA whose AIA needs TLS is unreachable by a client
+//! that has not built a chain yet. That is convention rather than a
+//! bound: the URI comes from the certificate being validated, and
+//! neither this crate nor `pkix-aia` refuses `https`.
+//!
 //! ## Limits
 //!
 //! - **Body size cap** — responses larger than
