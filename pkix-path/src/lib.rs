@@ -3507,17 +3507,37 @@ fn cert_subject_alt_names(
 /// Decode the `NameConstraints` extension from `cert`.
 ///
 /// Returns `Err(MalformedCertificate)` if the extension is present but:
-/// - its DER cannot be decoded (vjc.7: fail-closed on security-critical extension), or
+/// - its DER cannot be decoded (vjc.7: fail-closed on security-critical extension),
 /// - any `GeneralSubtree` has a non-zero `minimum` or a present `maximum` field
-///   (vjc.8: RFC 5280 §4.2.1.10 MUST require minimum=0, maximum=absent).
+///   (vjc.8: RFC 5280 §4.2.1.10 MUST require minimum=0, maximum=absent), or
+/// - either subtree set is present and empty (PKIX-mg8u).
 ///
 /// Returns `Ok(None)` if the extension is absent.
-/// Does every `GeneralSubtree` leave `minimum` and `maximum` alone?
+/// Is every `GeneralSubtrees` in `nc` one RFC 5280 §4.2.1.10 can express?
 ///
-/// RFC 5280 §4.2.1.10: "Within this profile, the minimum and maximum fields
-/// are not used with any name forms, thus minimum MUST be zero, and maximum
-/// MUST be absent." A certificate that encodes either is non-conformant, and
-/// the semantics it is asking for are not implemented here.
+/// Two rules, both from the same paragraph of §4.2.1.10, and both about a
+/// constraint whose scope cannot be honoured as written.
+///
+/// **minimum and maximum.** "Within this profile, the minimum and maximum
+/// fields are not used with any name forms, thus minimum MUST be zero, and
+/// maximum MUST be absent." A certificate that encodes either is asking for
+/// semantics this implementation does not have.
+///
+/// **An empty set.** `GeneralSubtrees ::= SEQUENCE SIZE (1..MAX) OF
+/// GeneralSubtree`, so a present-but-empty one is not a valid encoding at
+/// all. It still decodes here, because a `SEQUENCE OF` reader reaching the
+/// end of the value immediately yields an empty `Vec` rather than an error,
+/// and the result used to be adopted as a permitted set constraining no
+/// name type — so a critical extension saying "permit nothing" was read as
+/// "permit everything", which is the fail-open direction on the one
+/// extension this function exists to be fail-closed about. Refusing it is
+/// also the only answer available: the two readings of an empty permitted
+/// set are "no name is acceptable" and "every name is", and nothing in the
+/// RFC chooses between them because the ASN.1 was meant to make the
+/// question impossible.
+///
+/// Found by the generated-chain harness, which produces encodings no
+/// corpus contains because no CA emits them (PKIX-mg8u).
 ///
 /// One predicate because three paths need the same answer —
 /// [`cert_name_constraints`] for intermediates, and both fallible trust-anchor
@@ -3525,6 +3545,14 @@ fn cert_subject_alt_names(
 /// and to neither anchor path, so the same extension was grounds for rejection
 /// in the middle of a chain and accepted at its root.
 fn subtrees_are_conformant(nc: &NameConstraints) -> bool {
+    // A closure rather than `Vec::is_empty` as a function path: `Vec` here
+    // is the cfg-gated alias above, and naming `alloc::vec::Vec` would not
+    // resolve under `std`, where `extern crate alloc` is not declared.
+    let empty_set_present = nc.permitted_subtrees.as_ref().is_some_and(|s| s.is_empty())
+        || nc.excluded_subtrees.as_ref().is_some_and(|s| s.is_empty());
+    if empty_set_present {
+        return false;
+    }
     nc.permitted_subtrees
         .iter()
         .flatten()
@@ -3546,6 +3574,114 @@ fn cert_name_constraints(
     }
 
     Ok(nc)
+}
+
+/// RFC 5280 §4.2.1.10 conformance of a `NameConstraints`, at the predicate
+/// all three call sites share.
+///
+/// The empty-set cases are tested here rather than only through a chain
+/// because the predicate is what the anchor constructors and the chain
+/// walk have in common: a rule enforced in one and not the others was
+/// how PKIX-vjc.8 happened, and the comment on `subtrees_are_conformant`
+/// records that history. An end-to-end chain carrying an empty set, with
+/// a real signature over it, is in `pkix-difftest`'s generated-chain
+/// suite (PKIX-mg8u).
+#[cfg(test)]
+mod tests_subtree_conformance {
+    use super::subtrees_are_conformant;
+    use x509_cert::ext::pkix::constraints::name::{
+        GeneralSubtree, GeneralSubtrees, NameConstraints,
+    };
+    use x509_cert::ext::pkix::name::GeneralName;
+
+    fn dns_subtree(name: &str) -> GeneralSubtree {
+        GeneralSubtree {
+            base: GeneralName::DnsName(
+                der::asn1::Ia5String::new(name).expect("an ASCII host name is IA5"),
+            ),
+            minimum: 0,
+            maximum: None,
+        }
+    }
+
+    fn nc(
+        permitted: Option<GeneralSubtrees>,
+        excluded: Option<GeneralSubtrees>,
+    ) -> NameConstraints {
+        NameConstraints {
+            permitted_subtrees: permitted,
+            excluded_subtrees: excluded,
+        }
+    }
+
+    /// The control. Without it the rejections below would pass for a
+    /// predicate that refused everything.
+    #[test]
+    fn a_conforming_constraint_is_accepted() {
+        let one = || Some(vec![dns_subtree("example.com")]);
+        assert!(subtrees_are_conformant(&nc(one(), None)));
+        assert!(subtrees_are_conformant(&nc(None, one())));
+        assert!(subtrees_are_conformant(&nc(one(), one())));
+    }
+
+    /// Absent is not empty: a `NameConstraints` with neither field is
+    /// vacuous but well-formed, and both `OPTIONAL` fields may be absent.
+    #[test]
+    fn absent_subtree_sets_are_accepted() {
+        assert!(subtrees_are_conformant(&nc(None, None)));
+    }
+
+    /// `GeneralSubtrees ::= SEQUENCE SIZE (1..MAX)`, so a present-but-empty
+    /// set is not a valid encoding. It used to be read as a constraint on
+    /// no name type at all, which on a permitted set means "permit
+    /// everything" — fail-open on a critical extension.
+    #[test]
+    fn a_present_but_empty_subtree_set_is_refused() {
+        assert!(
+            !subtrees_are_conformant(&nc(Some(GeneralSubtrees::new()), None)),
+            "an empty permittedSubtrees must not be read as no constraint"
+        );
+        assert!(
+            !subtrees_are_conformant(&nc(None, Some(GeneralSubtrees::new()))),
+            "an empty excludedSubtrees is the same violation"
+        );
+        assert!(
+            !subtrees_are_conformant(&nc(
+                Some(GeneralSubtrees::new()),
+                Some(GeneralSubtrees::new())
+            )),
+            "both empty"
+        );
+    }
+
+    /// One empty set does not become acceptable by sitting beside a
+    /// populated one. `||` rather than `&&`, which is the mutation that
+    /// survived the suite last time this predicate grew a rule.
+    #[test]
+    fn an_empty_set_beside_a_populated_one_is_still_refused() {
+        let one = Some(vec![dns_subtree("example.com")]);
+        assert!(!subtrees_are_conformant(&nc(
+            Some(GeneralSubtrees::new()),
+            one.clone()
+        )));
+        assert!(!subtrees_are_conformant(&nc(
+            one,
+            Some(GeneralSubtrees::new())
+        )));
+    }
+
+    /// The pre-existing rule, still enforced: the empty-set check returns
+    /// early, so it must not shadow this one.
+    #[test]
+    fn a_non_zero_minimum_or_present_maximum_is_still_refused() {
+        let mut min = dns_subtree("example.com");
+        min.minimum = 1;
+        assert!(!subtrees_are_conformant(&nc(Some(vec![min]), None)));
+
+        let mut max = dns_subtree("example.com");
+        max.maximum = Some(4);
+        assert!(!subtrees_are_conformant(&nc(None, Some(vec![max]))));
+    }
 }
 
 // ---------------------------------------------------------------------------

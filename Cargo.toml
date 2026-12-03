@@ -158,6 +158,23 @@ members = [
 # pkix-revocation), pkix-revocation-http 0.5.0 and pkix-rustls 0.3.0
 # (pkix-revocation, pkix-path-builder), pkix-tlsrpt 0.3.0 (pkix-chain).
 
+# pkix-path, folded into the unreleased 0.6.0 rather than taking its own
+# entry: published is 0.4.9, so nothing has shipped the old behaviour.
+# Recorded anyway because it is a REJECTION THAT DID NOT HAPPEN BEFORE,
+# which is the kind of change a consumer reads this table to find.
+#
+# A critical nameConstraints whose permittedSubtrees or excludedSubtrees
+# was present and empty used to validate. `GeneralSubtrees ::= SEQUENCE
+# SIZE (1..MAX)` (RFC 5280 4.2.1.10) forbids the encoding, but a
+# SEQUENCE OF reader at the end of its value yields an empty Vec rather
+# than an error, so it decoded and was adopted as a permitted set
+# constraining no name type -- "permit nothing" read as "permit
+# everything", on the one extension `subtrees_are_conformant` exists to
+# be fail-closed about. Such a chain is now MalformedCertificate, or
+# TrustAnchorRejected when the root carries it. Found by the
+# generated-chain harness, which emits encodings no corpus contains
+# because no CA produces them. PKIX-mg8u.
+
 # Dec-2026 pkix-ct wave. pkix-ct 0.5.0 and pkix-ct-google 0.2.0. The
 # review of pkix-ct's public API (PKIX-ppbr, 40 findings) added
 # CtLogList::{remove, clear, contains_log_id, try_extend, set_window} and

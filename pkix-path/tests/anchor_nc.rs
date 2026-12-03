@@ -40,9 +40,15 @@ fn policy() -> ValidationPolicy {
 }
 
 /// The same certificate with the value of its `NameConstraints` extension
-/// replaced by bytes that are not valid DER for it (0xFF 0xFF decodes as
-/// nothing at all), leaving the OID and the critical flag in place.
-fn with_unparseable_nc(cert: &Certificate) -> Certificate {
+/// replaced by `value`, leaving the OID and the critical flag in place.
+///
+/// Editing the TBS invalidates the signature, so a certificate from here
+/// is only usable where the signature is not checked -- which the anchor
+/// constructors are, since they examine structure and leave the
+/// self-signature to the caller's trust decision. A chain carrying one of
+/// these encodings with a signature over it is in `pkix-difftest`'s
+/// generated-chain suite instead.
+fn with_nc_value(cert: &Certificate, value: &[u8]) -> Certificate {
     support::raw_cert::edit_cert(cert, |raw| {
         let exts = raw
             .tbs_certificate
@@ -51,10 +57,34 @@ fn with_unparseable_nc(cert: &Certificate) -> Certificate {
             .expect("fixture must have extensions");
         for ext in exts.iter_mut() {
             if ext.extn_id == OID_NAME_CONSTRAINTS {
-                ext.extn_value = OctetString::new(&b"\xff\xff"[..]).expect("OctetString::new");
+                ext.extn_value = OctetString::new(value).expect("OctetString::new");
             }
         }
     })
+}
+
+/// Bytes that are not valid DER for `NameConstraints` at all: `0xFF 0xFF`
+/// decodes as nothing.
+fn with_unparseable_nc(cert: &Certificate) -> Certificate {
+    with_nc_value(cert, &b"\xff\xff"[..])
+}
+
+/// `NameConstraints` whose `permittedSubtrees` is present and empty:
+/// `SEQUENCE { [0] {} }`, four bytes.
+///
+/// `GeneralSubtrees ::= SEQUENCE SIZE (1..MAX) OF GeneralSubtree`
+/// (RFC 5280 section 4.2.1.10), so this is not a valid encoding. It is
+/// hand-assembled because no conforming encoder will produce it --
+/// pyca/cryptography, which generates every fixture in this directory,
+/// refuses -- and because a `SEQUENCE OF` reader accepts it silently,
+/// yielding an empty `Vec` rather than an error.
+fn with_empty_permitted_subtrees(cert: &Certificate) -> Certificate {
+    with_nc_value(cert, &[0x30, 0x02, 0xA0, 0x00])
+}
+
+/// The same for `excludedSubtrees`, tag `[1]`.
+fn with_empty_excluded_subtrees(cert: &Certificate) -> Certificate {
+    with_nc_value(cert, &[0x30, 0x02, 0xA1, 0x00])
 }
 
 /// A leaf inside the anchor's permittedSubtrees validates.
@@ -299,4 +329,77 @@ fn the_same_chain_with_a_conformant_constraint_validates() {
         &DefaultVerifier,
     )
     .expect("host.example.com is inside the permitted example.com subtree");
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5280 section 4.2.1.10: GeneralSubtrees ::= SEQUENCE SIZE (1..MAX)
+// ---------------------------------------------------------------------------
+
+/// Both anchor constructors refuse a present-but-empty subtree set.
+///
+/// The encoding parses -- a `SEQUENCE OF` reader at the end of its value
+/// yields an empty `Vec` rather than an error -- so this is not the
+/// unparseable case above. It used to be adopted as a permitted set
+/// constraining no name type at all, which turns a critical extension
+/// saying "permit nothing" into "permit everything": the fail-open
+/// direction, on the one extension the surrounding code exists to be
+/// fail-closed about.
+///
+/// There is also no reading to fall back on. An empty permitted set means
+/// either that no name is acceptable or that every name is, and the RFC
+/// chooses neither, because `SIZE (1..MAX)` was meant to make the question
+/// impossible to ask.
+///
+/// Found by the generated-chain harness in `pkix-difftest`, which emits
+/// encodings no corpus contains because no CA produces them (PKIX-mg8u).
+#[test]
+fn the_anchor_constructors_refuse_an_empty_permitted_subtree_set() {
+    let expected = pkix_path::Error::TrustAnchorRejected {
+        defect: AnchorDefect::MalformedExtension,
+    };
+    let base = anchor_nc_fixture("anchor_permitted_dns.der");
+
+    for (edit, which) in [
+        (
+            with_empty_permitted_subtrees as fn(&Certificate) -> Certificate,
+            "permittedSubtrees",
+        ),
+        (with_empty_excluded_subtrees, "excludedSubtrees"),
+    ] {
+        let cert = edit(&load_cert(&base));
+        assert_eq!(
+            TrustAnchor::try_from(cert.clone()).expect_err("try_from must refuse"),
+            expected,
+            "try_from accepted an empty {which}"
+        );
+        assert_eq!(
+            TrustAnchor::from_cert(cert).expect_err("from_cert must refuse"),
+            expected,
+            "from_cert accepted an empty {which}"
+        );
+    }
+}
+
+/// The control: the same edit path carrying a *valid* `NameConstraints`
+/// value is accepted.
+///
+/// Without it the test above would pass if `with_nc_value` produced a
+/// certificate the constructors refuse for some unrelated reason -- it
+/// would be testing the editing helper rather than the rule.
+#[test]
+fn the_edit_path_with_a_conformant_value_is_accepted() {
+    // SEQUENCE { [0] { SEQUENCE { [2] "example.com" } } }
+    let permitted_dns: &[u8] = &[
+        0x30, 0x12, 0xA0, 0x10, 0x30, 0x0E, 0x82, 0x0C, b'.', b'e', b'x', b'a', b'm', b'p', b'l',
+        b'e', b'.', b'c', b'o', b'm',
+    ];
+    let cert = with_nc_value(
+        &load_cert(&anchor_nc_fixture("anchor_permitted_dns.der")),
+        permitted_dns,
+    );
+    let anchor = TrustAnchor::try_from(cert).expect("a conformant constraint must be accepted");
+    assert!(
+        anchor.name_constraints.is_some(),
+        "the edited constraint must reach the anchor, or this control proves nothing"
+    );
 }
