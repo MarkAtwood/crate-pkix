@@ -145,6 +145,41 @@ pkix-identity = { workspace = true }
 x509-cert = { workspace = true }
 der       = { workspace = true }
 
+# Chain generation (PKIX-mg8u). The generator signs every certificate it
+# builds, so it needs one curve and one hash. P-256 is the choice that no
+# oracle has to be configured for: pkix-path's defaults include it,
+# webpki supports it unconditionally, and OpenSSL and pyca have for a
+# decade. An oracle that could not read a generated chain would abstain,
+# and an abstention is the one outcome a generated chain cannot teach
+# anything from.
+#
+# `spki` for EncodePublicKey (the generator writes SubjectPublicKeyInfo
+# into each certificate) and `signature` for the Signer trait. Both are
+# already in the graph via pkix-path; named here because this crate calls
+# them directly.
+# `alloc` is on top of the workspace entry: ecdsa only implements
+# EncodePublicKey for VerifyingKey behind both `alloc` and `pkcs8`, and
+# the workspace pin carries only the second. Scoped to this crate, which
+# is publish = false, so no published manifest grows a feature.
+#
+# It does add seven lines to Cargo.lock, and they are not what they look
+# like. `p256/alloc` turns on `primeorder/alloc`, whose definition is
+# `["elliptic-curve/alloc", "serdect?/alloc"]`, so the lockfile starts
+# recording a primeorder -> serdect edge. The `?` means serdect is only
+# enabled if something else enables it, and nothing does: `cargo tree -i
+# serdect --all-features --target all` finds nothing, and serdect appears
+# nowhere in `cargo tree -e features`. Cargo names the dormant edge in
+# the lock; no extra crate is compiled.
+p256      = { workspace = true, features = ["alloc"] }
+sha2      = { workspace = true }
+# SHA-1 for subjectKeyIdentifier (RFC 5280 section 4.2.1.2 method 1).
+# Not a security choice: the identifier is a lookup hint, the RFC names
+# SHA-1 for it, and a generated certificate that computed it some other
+# way would differ from every real one.
+sha1      = { workspace = true }
+spki      = { workspace = true }
+signature = { workspace = true }
+
 # Multi-block PEM decoding. Already transitive via x509-cert; declared explicitly
 # here because we use `decode_vec` directly in the chain loader.
 pem-rfc7468 = { version = "1", features = ["alloc"] }

@@ -665,6 +665,7 @@ dependencies = [
  "elliptic-curve",
  "rfc6979",
  "signature",
+ "spki",
  "zeroize",
 ]
 
@@ -1925,6 +1926,7 @@ dependencies = [
  "certval",
  "clap",
  "der",
+ "p256",
  "pem-rfc7468",
  "pkix-chain",
  "pkix-identity",
@@ -1940,6 +1942,10 @@ dependencies = [
  "rustls-webpki",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2",
+ "signature",
+ "spki",
  "tempfile",
  "time",
  "x509-cert",
@@ -2283,6 +2289,7 @@ checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
 dependencies = [
  "elliptic-curve",
  "primefield",
+ "serdect",
  "wnaf",
 ]
 
