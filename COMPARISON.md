@@ -346,13 +346,26 @@ agrees with the per-certificate calls on all 213 chains: the 127 with
 every certificate determinate return 0, and the 62 holding a
 `CRYPT_E_NO_REVOCATION_CHECK` return exactly that.
 
-**And it is not CRL freshness**, which the corpus answers without
-another experiment. `4.4.11 Invalid Old CRL nextUpdate` and `4.4.12
-Invalid pre2000 CRL nextUpdate` are the vectors built to be stale,
-and on those the provider returns `CRYPT_E_REVOCATION_OFFLINE`, not
-`NO_REVOCATION_CHECK`. CryptoAPI has a distinct code for *I need
-fresher information than I can get* and uses it, so the chains
-getting the other code are not being refused for staleness.
+**And it is not CRL freshness.** 168 of PKITS' 172 CRLs carry a
+`nextUpdate` of 2030-12-31, so they are current rather than stale,
+and the exceptions are the two vectors built to be stale: `4.4.11
+Invalid Old CRL nextUpdate`, whose CRL expired 2010-01-02, and
+`4.4.12 Invalid pre2000 CRL nextUpdate`, whose CRL expired
+1999-01-01. On exactly those two the provider returns
+`CRYPT_E_REVOCATION_OFFLINE` rather than `NO_REVOCATION_CHECK`.
+CryptoAPI has a distinct code for *I need fresher information than I
+can get*, it uses it on the only CRLs that are actually expired, and
+the chains getting the other code are therefore not being refused
+for staleness.
+
+`CERT_REVOCATION_STATUS` settles it from the other direction too.
+The provider fills in `fHasFreshnessTime` on all 448 certificates it
+determined a status for and on none of the 67 it answered
+`NO_REVOCATION_CHECK` for -- so that field marks *a CRL was
+applied*, and on those 67 the provider never reached a freshness
+question at all. Where it is set, `dwFreshnessTime` is about 16.9
+years, which is the age of a 2010-dated CRL at a present-day
+validation time and not an overrun of anything.
 
 **What they are.** Every one of the 15 fails at the end-entity and
 only there; in all 15 the CA one position up is determined without
