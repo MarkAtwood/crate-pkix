@@ -11,6 +11,13 @@ keywords    = ["x509", "certificate", "pki", "rfc6125", "san"]
 categories  = ["cryptography", "no-std"]
 
 [features]
+# RFC 6532 §3 NFC comparison of internationalized mailbox local-parts.
+# Off by default because it changes identity matching: two spellings of
+# one mailbox match with it on and do not match with it off. NOT about
+# weight -- icu_normalizer is already in the graph via idna, so the
+# tables are compiled in either way. PKIX-5avs.
+nfc = ["dep:icu_normalizer"]
+
 default = []
 # No `std` feature. After the Error impl moved to core::error::Error and the
 # From<IpAddr> conversions to core::net, nothing in this crate was gated on
@@ -32,6 +39,10 @@ der       = { workspace = true }
 # for internationalized DNS hostnames. Pinned no_std + alloc at the
 # workspace level; we never need full `std` here.
 idna      = { workspace = true }
+# NFC for mailbox local-parts, behind the `nfc` feature. Already in the
+# graph transitively via idna -> idna_adapter; this is a direct edge to
+# what is already compiled, not a new dependency.
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"], optional = true }
 serde     = { workspace = true, optional = true }
 
 [package.metadata.docs.rs]

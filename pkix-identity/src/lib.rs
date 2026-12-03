@@ -505,7 +505,13 @@ impl MailboxName<'_> {
     ///
     /// - Two mailboxes that differ only by normalization form do not
     ///   match each other. That direction is safe — the result is
-    ///   refusal, never a false match.
+    ///   refusal, never a false match — and it also refuses a
+    ///   certificate that legitimately names the mailbox. Enable the
+    ///   `nfc` feature for the RFC 6532 §3 behaviour, which composes
+    ///   both sides before comparing. The feature changes matching
+    ///   only; this method returns the bytes as supplied in either
+    ///   build, because a caller re-encoding a mailbox into a
+    ///   certificate needs what was actually there.
     /// - A local-part may contain invisible characters that are legal
     ///   `atext` under RFC 6532 §3.2 (U+200B, U+200E, U+FEFF and the
     ///   rest of category Cf). A consumer rendering this string to a
@@ -1317,12 +1323,57 @@ fn decode_utf8_string_any(any: &der::Any) -> Result<alloc::string::String, Ident
     Ok(s.as_str().into())
 }
 
+/// Compare two mailbox local-parts.
+///
+/// RFC 6532 §3 says "normalization form NFC [UNF] SHOULD be used" for
+/// internationalized mail, and that NFKC SHOULD NOT be. Without the
+/// `nfc` feature this is a byte comparison, so a local-part written in
+/// NFD does not match the same mailbox written in NFC. That fails
+/// closed -- the answer is refusal, never a false match -- and it
+/// refuses a certificate that legitimately names the mailbox, which is
+/// its own kind of wrong.
+///
+/// With `nfc`, both sides are composed first. Only the comparison
+/// changes: [`MailboxName::local_part`] still returns the bytes as
+/// supplied, because a caller rendering a mailbox to a person, or
+/// re-encoding one into a certificate, needs what was actually there.
+///
+/// The feature gates behaviour and not weight. `icu_normalizer` is
+/// already in this crate's dependency graph, unconditionally, by way of
+/// `idna` -> `idna_adapter`, so the Unicode tables are compiled in
+/// either way. What the feature decides is whether two spellings of one
+/// mailbox match, and that is a change to identity matching rather than
+/// a size trade.
+///
+/// ASCII is unaffected in both builds: every ASCII string is already in
+/// NFC, and `normalize` returns `Cow::Borrowed` for input that needs no
+/// change, so the common path allocates nothing.
+#[cfg(feature = "nfc")]
+fn local_parts_match(san_local: &str, target_local: &str) -> bool {
+    if san_local == target_local {
+        return true;
+    }
+    // Both ASCII and unequal means unequal: NFC cannot change either.
+    if san_local.is_ascii() && target_local.is_ascii() {
+        return false;
+    }
+    let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
+    nfc.normalize(san_local) == nfc.normalize(target_local)
+}
+
+/// Byte comparison of two local-parts. See the `nfc` variant above for
+/// what RFC 6532 §3 asks for and what this does instead.
+#[cfg(not(feature = "nfc"))]
+fn local_parts_match(san_local: &str, target_local: &str) -> bool {
+    san_local == target_local
+}
+
 fn matches_rfc822_mailbox(san_value: &str, target: &MailboxName<'_>) -> bool {
     // SAN entry must split into local@domain.
     let Some((san_local, san_domain)) = san_value.rsplit_once('@') else {
         return false;
     };
-    if san_local != target.local.as_ref() {
+    if !local_parts_match(san_local, target.local.as_ref()) {
         return false;
     }
     // Domain: ASCII case-insensitive compare. The target's domain is
@@ -1335,7 +1386,7 @@ fn matches_smtp_utf8_mailbox(san_value: &str, target: &MailboxName<'_>) -> bool 
     let Some((san_local, san_domain)) = san_value.rsplit_once('@') else {
         return false;
     };
-    if san_local != target.local.as_ref() {
+    if !local_parts_match(san_local, target.local.as_ref()) {
         return false;
     }
     // The SAN's domain is encoded as U-labels per RFC 8398 §3. Convert
@@ -2388,5 +2439,86 @@ mod tests {
         // -- so it can itself contain the `*` that a defeated
         // embedded-wildcard check would match against.
         assert!(!dns_name_matches_pattern("*.foo.*.com", "x.foo.*.com"));
+    }
+
+    // --- RFC 6532 §3 NFC comparison (PKIX-5avs) ------------------------
+    //
+    // The same mailbox can be spelled two ways. U+00E9 (é, one code
+    // point) and U+0065 U+0301 (e + combining acute) are canonically
+    // equivalent: NFC composes the second into the first. A certificate
+    // issued with one spelling and a caller asking with the other name
+    // the same person.
+    //
+    // RFC 6532 §3 says NFC SHOULD be used and NFKC SHOULD NOT. Both
+    // halves are checked: canonical equivalence matches under the `nfc`
+    // feature, compatibility equivalence never does.
+
+    const COMPOSED_LOCAL: &str = "jos\u{00e9}";
+    const DECOMPOSED_LOCAL: &str = "jose\u{0301}";
+
+    /// Whatever the feature does to matching, the parsed value keeps the
+    /// bytes it was given: a caller re-encoding a mailbox into a
+    /// certificate, or showing one to a person, needs what was there.
+    #[test]
+    fn local_part_is_returned_as_supplied_in_either_build() {
+        let a = MailboxName::parse("jos\u{00e9}@example.com").expect("composed");
+        let b = MailboxName::parse("jose\u{0301}@example.com").expect("decomposed");
+        assert_eq!(a.local_part(), COMPOSED_LOCAL);
+        assert_eq!(b.local_part(), DECOMPOSED_LOCAL);
+        assert_ne!(
+            a.local_part(),
+            b.local_part(),
+            "the two spellings differ as bytes, which is the problem NFC solves"
+        );
+    }
+
+    /// ASCII is already NFC, so it behaves identically either way and
+    /// the fast path never reaches the normalizer.
+    #[test]
+    fn ascii_local_parts_compare_the_same_either_way() {
+        assert!(local_parts_match("alice", "alice"));
+        assert!(!local_parts_match("alice", "bob"));
+        assert!(
+            !local_parts_match("Alice", "alice"),
+            "local-parts are case-sensitive"
+        );
+    }
+
+    #[cfg(feature = "nfc")]
+    #[test]
+    fn canonically_equivalent_local_parts_match_under_nfc() {
+        assert!(
+            local_parts_match(COMPOSED_LOCAL, DECOMPOSED_LOCAL),
+            "NFC should compose e + U+0301 into U+00E9"
+        );
+        assert!(
+            local_parts_match(DECOMPOSED_LOCAL, COMPOSED_LOCAL),
+            "and symmetrically"
+        );
+    }
+
+    /// NFKC folds compatibility characters: U+FB00 (ﬀ) to "ff", U+FF41
+    /// (fullwidth a) to "a". RFC 6532 §3 says SHOULD NOT, because it
+    /// would make visually distinct mailboxes equal.
+    #[cfg(feature = "nfc")]
+    #[test]
+    fn compatibility_equivalent_local_parts_stay_distinct() {
+        assert!(
+            !local_parts_match("o\u{FB00}ice", "office"),
+            "the ff ligature is NFKC-equal to ff and must not match"
+        );
+        assert!(
+            !local_parts_match("\u{FF41}lice", "alice"),
+            "fullwidth a is NFKC-equal to a and must not match"
+        );
+    }
+
+    /// The documented default. Refusal rather than a match: no false
+    /// positive, and it does refuse a certificate that legitimately
+    /// names the mailbox.
+    #[cfg(not(feature = "nfc"))]
+    #[test]
+    fn canonically_equivalent_local_parts_do_not_match_without_nfc() {
+        assert!(!local_parts_match(COMPOSED_LOCAL, DECOMPOSED_LOCAL));
     }
 }
