@@ -1,0 +1,7 @@
+{
+  "id": "1796267008751911279-1",
+  "issue_id": "PKIX-mg8u",
+  "author": "Mark Atwood",
+  "text": "RATIFIED by Mark 2026-12-03: keep the rejection. An empty permittedSubtrees or excludedSubtrees is refused; both-absent stays accepted and remains a classified scope disagreement. The written scope rationale that covered both cases is retired for the empty-SEQUENCE half and kept for the absent half, as recorded in classify-disagreements.py.",
+  "created_at": "2026-12-03T03:03:28.751911279Z"
+}
