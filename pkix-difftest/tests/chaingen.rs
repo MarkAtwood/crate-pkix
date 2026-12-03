@@ -231,51 +231,121 @@ fn a_ca_that_does_not_assert_the_ca_bit_is_refused() {
     );
 }
 
-/// A finding from the generator's first run, pinned as a question rather
-/// than fixed: a trust anchor's `pathLenConstraint` constrains nothing.
+/// RFC 5280 §6.1 never examines the anchor, so a root's
+/// `pathLenConstraint` is not a §6.1 input. RFC 6818 §4 leaves an
+/// implementation free to use anchor information or ignore it, and
+/// `pkix-path` uses it -- the fifth anchor constraint `TrustAnchor`
+/// retains, after the validity window, `nameConstraints`, EKU and
+/// `cRLSign`.
 ///
-/// RFC 5280 §6.1 never examines the anchor and RFC 6818 §4 leaves an
-/// implementation "free to make use of any additional information that is
-/// included in a trust anchor representation, or to ignore such
-/// information", so both readings conform. But `pkix_path::TrustAnchor`
-/// already retains four things from an anchor certificate for one stated
-/// reason -- its validity window, its `nameConstraints`, its EKU and its
-/// `cRLSign` bit, each because §6.1 would otherwise let a restricted root
-/// restrict nothing below it. `pathLenConstraint` is the fifth constraint
-/// of that shape and the only one left out, and OpenSSL applies it.
-///
-/// Whether to make it the fifth is a behaviour change on a published
-/// crate, so it is Mark's call and is filed as such. Until then this test
-/// records what happens, so the decision is not made by accident.
+/// It did not, until PKIX-zr0n. 820 of the 2,409 self-signed CA
+/// certificates in `third_party/trust-stores` assert a
+/// `pathLenConstraint` and 692 assert zero, so ignoring it discarded a
+/// statement issuers make constantly -- and OpenSSL enforces it, so
+/// `pkix-path` was accepting chains `openssl verify` rejects. Both
+/// oracles now agree, which is why this test asserts them together
+/// where it used to assert them apart.
 #[test]
-fn the_anchors_path_len_constraint_is_not_applied() {
+fn the_anchors_path_len_constraint_is_applied() {
     let keys = KeyPool::new();
-    // root (pathLen 1), ca1, ca2, leaf: two non-self-issued CAs below the
-    // root, which pathLen 1 would forbid if the anchor's were applied.
-    let mut spec = path_only(3);
-    spec.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(1));
-    let chain = build(&spec, &keys).expect("build");
-    assert!(
-        pkix_path(&chain).is_pass(),
-        "pkix-path does not apply the anchor's pathLenConstraint; if that changed, \
-         this test and PKIX-mg8u's note on it both need revisiting"
-    );
-    let os = openssl(&chain);
-    assert!(
-        !os.is_pass(),
-        "OpenSSL applies the anchor's pathLenConstraint. Got {os}"
-    );
 
-    // The control: the same violation stated by an intermediate rather
-    // than by the anchor, which both oracles enforce. Without this, the
-    // case above could be read as neither of them counting depth.
-    let mut by_intermediate = path_only(3);
-    by_intermediate.certs[1].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(0));
+    // root (pathLen 1), ca1, ca2, leaf: two non-self-issued CAs below
+    // the root, which pathLen 1 forbids.
+    let mut too_deep = path_only(3);
+    too_deep.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(1));
     both(
-        &by_intermediate,
+        &too_deep,
         &keys,
         false,
-        "the same depth violation stated by an intermediate",
+        "two intermediates under an anchor stating pathLen 1",
+    );
+
+    // One fewer intermediate is exactly what pathLen 1 allows.
+    let mut exact = path_only(2);
+    exact.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(1));
+    both(
+        &exact,
+        &keys,
+        true,
+        "one intermediate under an anchor stating pathLen 1",
+    );
+
+    // pathLen 0 means no intermediates, not no chain: root -> leaf is
+    // still permitted. Getting this backwards would break every
+    // two-certificate PKI, and 692 vendored anchors state pathLen 0 --
+    // the ICAO and CSCA document-signer hierarchies among them.
+    let mut direct = path_only(1);
+    direct.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(0));
+    both(
+        &direct,
+        &keys,
+        true,
+        "a leaf issued directly by an anchor stating pathLen 0",
+    );
+
+    let mut one_too_many = path_only(2);
+    one_too_many.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(0));
+    both(
+        &one_too_many,
+        &keys,
+        false,
+        "one intermediate under an anchor stating pathLen 0",
+    );
+
+    // An anchor stating no constraint still constrains nothing.
+    let unconstrained = path_only(3);
+    both(
+        &unconstrained,
+        &keys,
+        true,
+        "three certificates under an unconstrained anchor",
+    );
+}
+
+/// RFC 5280 §6.1.4(l) and §4.2.1.9 count "non-self-issued intermediate
+/// certificates", so a key-rollover certificate does not consume depth.
+///
+/// The anchor check has to count the same way the in-path check does, or
+/// a root asserting `pathLen 0` would forbid its own key rollover --
+/// which is the one thing such a root must be able to do.
+#[test]
+fn a_self_issued_certificate_does_not_consume_the_anchors_path_len() {
+    let keys = KeyPool::new();
+
+    // root (pathLen 0) -> root' (self-issued rollover) -> leaf.
+    let mut rollover = path_only(1);
+    rollover.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(0));
+    rollover.certs.insert(
+        1,
+        CertSpec {
+            self_issued: true,
+            serial: 11,
+            ..CertSpec::ca("root-rollover", 4)
+        },
+    );
+    let chain = build(&rollover, &keys).expect("build");
+    assert!(
+        pkix_path(&chain).is_pass(),
+        "a self-issued rollover must not consume the anchor's pathLen 0"
+    );
+
+    // The control: swap the rollover for an ordinary intermediate at the
+    // same position and the same anchor now refuses it. Without this the
+    // test above would pass if the anchor check had simply stopped
+    // counting.
+    let mut ordinary = path_only(1);
+    ordinary.certs[0].basic_constraints = Some(BasicConstraintsSpec::ca_with_path_len(0));
+    ordinary.certs.insert(
+        1,
+        CertSpec {
+            serial: 11,
+            ..CertSpec::ca("ordinary-ica", 4)
+        },
+    );
+    let chain = build(&ordinary, &keys).expect("build");
+    assert!(
+        !pkix_path(&chain).is_pass(),
+        "a non-self-issued intermediate must consume the anchor's pathLen"
     );
 }
 

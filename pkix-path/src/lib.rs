@@ -1448,6 +1448,34 @@ pub struct TrustAnchor {
     /// [`new`](Self::new), which has no certificate to read; computed
     /// from the certificate by [`from_cert`](Self::from_cert).
     pub crl_sign: AnchorCrlSign,
+
+    /// `pathLenConstraint` from the anchor certificate's
+    /// `BasicConstraints`, if present.
+    ///
+    /// Retained for the reason the four fields above are: RFC 5280 §6.1
+    /// never examines the anchor, so a root that restricted the depth
+    /// below it would otherwise restrict nothing. A root asserting
+    /// `pathLen 0` is saying "I issue end entities only", and that is the
+    /// same kind of statement as "I issue only for these names", which
+    /// [`name_constraints`] already carries.
+    ///
+    /// 820 of the 2,409 self-signed CA certificates in
+    /// `third_party/trust-stores` assert one and 692 assert zero, so this
+    /// is a statement issuers make constantly. OpenSSL has enforced it
+    /// for decades; leaving it unenforced made `pkix-path` accept chains
+    /// `openssl verify` rejects. PKIX-zr0n has the measurement and Mark's
+    /// ruling.
+    ///
+    /// Counted the way §6.1.4(l) and §4.2.1.9 count: only
+    /// non-self-issued intermediates below the anchor, so a key-rollover
+    /// certificate does not consume depth.
+    ///
+    /// `None` for an anchor built by [`new`](Self::new), which has no
+    /// certificate to read and therefore states no limit; read from the
+    /// certificate by [`from_cert`](Self::from_cert).
+    ///
+    /// [`name_constraints`]: Self::name_constraints
+    pub path_len_constraint: Option<u8>,
 }
 
 impl TrustAnchor {
@@ -1469,6 +1497,9 @@ impl TrustAnchor {
             // No certificate, so nothing to read. See AnchorCrlSign::Unknown
             // for why that is permission and not refusal.
             crl_sign: AnchorCrlSign::Unknown,
+            // Likewise: a caller supplying a bare subject and key has
+            // stated no depth limit.
+            path_len_constraint: None,
         }
     }
 
@@ -1689,6 +1720,7 @@ impl TrustAnchor {
             ),
             extended_key_usage,
             crl_sign: anchor_crl_sign(cert),
+            path_len_constraint: anchor_path_len(cert),
         })
     }
 }
@@ -1914,6 +1946,31 @@ fn check_anchor_profile(cert: &Certificate) -> crate::Result<()> {
 /// rejects a malformed `KeyUsage` with `AnchorDefect::MalformedExtension`,
 /// so this branch is unreachable through `from_cert_ref`; reporting the
 /// refusing value keeps it fail-closed if a future caller reorders that.
+/// `pathLenConstraint` from `cert`'s `BasicConstraints`, if it states one.
+///
+/// Reads the extension rather than taking it from
+/// [`check_anchor_profile`], because an anchor admitted under
+/// [`AnchorAdmission::AsPublished`] skipped that check and still has a
+/// depth limit its issuer wrote. A missing or unreadable
+/// `BasicConstraints` yields `None`: an anchor that states no limit, which
+/// is the same answer a root without the field gives. Nothing is hidden
+/// by that -- the strict constructors already refuse both cases before
+/// this is reached.
+fn anchor_path_len(cert: &Certificate) -> Option<u8> {
+    use der::Decode as _;
+    use x509_cert::ext::pkix::BasicConstraints;
+
+    let ext = cert
+        .tbs_certificate()
+        .extensions()
+        .map_or(&[][..], |v| v.as_slice())
+        .iter()
+        .find(|e| e.extn_id == OID_BASIC_CONSTRAINTS)?;
+    BasicConstraints::from_der(ext.extn_value.as_bytes())
+        .ok()?
+        .path_len_constraint
+}
+
 fn anchor_crl_sign(cert: &Certificate) -> AnchorCrlSign {
     use der::Decode as _;
     use x509_cert::certificate::Version;
@@ -6271,6 +6328,41 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
                 }
                 bits
             });
+
+    // The anchor's own pathLenConstraint, before any per-certificate
+    // state exists, because it depends only on the shape of the chain
+    // (PKIX-zr0n, Mark's ruling 2026-12-03).
+    //
+    // RFC 5280 §6.1 never examines the anchor, so this is not a §6.1
+    // step; RFC 6818 §4 leaves an implementation "free to make use of
+    // any additional information that is included in a trust anchor
+    // representation, or to ignore such information", and this is that
+    // choice exercised, as `TrustAnchor`'s four other retained fields
+    // already are. OpenSSL enforces it, so leaving it unenforced made
+    // this crate accept chains `openssl verify` rejects on a limit the
+    // issuer wrote down.
+    //
+    // `chain` is leaf-first and excludes the anchor, so `chain[1..]` is
+    // every intermediate between the leaf and the anchor -- exactly the
+    // span the in-path check at step (h) measures as `chain[1..i]` for a
+    // certificate at position `i`. The anchor sits at `chain.len()`.
+    //
+    // Self-issued certificates do not count, per §6.1.4(l) and
+    // §4.2.1.9's "non-self-issued intermediate certificates", so a
+    // key-rollover certificate under a `pathLen 0` root is still
+    // permitted. The same predicate the in-path check uses decides it.
+    if let Some(path_len) = anchor.path_len_constraint {
+        let intermediates = chain
+            .get(1..)
+            .unwrap_or(&[])
+            .iter()
+            .map(PathCertificate::certificate)
+            .filter(|c| !is_self_issued_cert(c))
+            .count();
+        if intermediates > path_len as usize {
+            return Err(Error::PathTooLong);
+        }
+    }
 
     // RFC 5280 §6.1.2: initialise policy state variables (PKIX-mi3.3).
     //
