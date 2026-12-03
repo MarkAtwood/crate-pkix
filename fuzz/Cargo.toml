@@ -1,0 +1,65 @@
+# Fuzz harness for the DER parse boundaries (PKIX-dib3).
+#
+# Deliberately NOT a workspace member: the empty [workspace] table at the
+# bottom detaches it, so `cargo build --workspace`, the MSRV job and the
+# bare-metal job never see a crate that needs nightly and libFuzzer.
+[package]
+name    = "pkix-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0 OR MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+der             = { version = "0.8", default-features = false, features = ["alloc", "oid"] }
+x509-cert       = { version = "0.3", default-features = false }
+spki            = { version = "0.8", default-features = false, features = ["alloc"] }
+pkix-path       = { path = "../pkix-path" }
+pkix-truststore = { path = "../pkix-truststore" }
+pkix-revocation = { path = "../pkix-revocation", features = ["crl", "ocsp"] }
+pkix-ac         = { path = "../pkix-ac" }
+
+[lib]
+name = "pkix_fuzz"
+path = "src/lib.rs"
+
+[[bin]]
+name  = "cert_parse"
+path  = "fuzz_targets/cert_parse.rs"
+test  = false
+doc   = false
+bench = false
+
+[[bin]]
+name  = "names_match"
+path  = "fuzz_targets/names_match.rs"
+test  = false
+doc   = false
+bench = false
+
+[[bin]]
+name  = "crl_parse"
+path  = "fuzz_targets/crl_parse.rs"
+test  = false
+doc   = false
+bench = false
+
+[[bin]]
+name  = "ocsp_parse"
+path  = "fuzz_targets/ocsp_parse.rs"
+test  = false
+doc   = false
+bench = false
+
+[[bin]]
+name  = "ac_parse"
+path  = "fuzz_targets/ac_parse.rs"
+test  = false
+doc   = false
+bench = false
+
+[workspace]
