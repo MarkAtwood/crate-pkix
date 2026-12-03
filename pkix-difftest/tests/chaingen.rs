@@ -400,8 +400,16 @@ fn directory_name_constraints_are_applied_to_the_subject_dn() {
 /// constraining no name type at all -- so "permit nothing" became "permit
 /// everything" on a critical extension. `PKIX-mg8u` has the trail.
 ///
-/// No corpus contains this chain, which is the generator's point: it is
-/// invalid DER that no CA emits, so nobody wrote it down.
+/// x509-limbo does contain this chain, as
+/// `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences`,
+/// and the pre-fix verdict was recorded in `baseline-limbo.json` as a
+/// ground-truth disagreement with a written rationale calling it deliberate
+/// scope. So the corpus knew, and had known for as long as the rationale
+/// existed. What the generator added was not a chain nobody had; it was the
+/// same chain with no rationale attached to it, where the acceptance read as
+/// a defect instead of as a filed decision. That is PKIX-hbzo.3's hazard
+/// exactly -- a disagreement pinned as expected cannot tell you that you are
+/// wrong about it.
 #[test]
 fn an_empty_permitted_subtree_set_is_refused() {
     let keys = KeyPool::new();

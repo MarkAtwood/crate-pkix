@@ -350,8 +350,12 @@ fn the_same_chain_with_a_conformant_constraint_validates() {
 /// chooses neither, because `SIZE (1..MAX)` was meant to make the question
 /// impossible to ask.
 ///
-/// Found by the generated-chain harness in `pkix-difftest`, which emits
-/// encodings no corpus contains because no CA produces them (PKIX-mg8u).
+/// Found by the generated-chain harness in `pkix-difftest` (PKIX-mg8u).
+/// Not a chain no corpus had: x509-limbo carries it, and the old
+/// accepting verdict sat in `baseline-limbo.json` as a ground-truth
+/// disagreement the ledger justified as deliberate scope. The generator's
+/// contribution was producing it with no rationale attached, where the
+/// acceptance read as a defect rather than as a filed decision.
 #[test]
 fn the_anchor_constructors_refuse_an_empty_permitted_subtree_set() {
     let expected = pkix_path::Error::TrustAnchorRejected {

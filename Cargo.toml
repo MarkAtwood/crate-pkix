@@ -172,8 +172,11 @@ members = [
 # everything", on the one extension `subtrees_are_conformant` exists to
 # be fail-closed about. Such a chain is now MalformedCertificate, or
 # TrustAnchorRejected when the root carries it. Found by the
-# generated-chain harness, which emits encodings no corpus contains
-# because no CA produces them. PKIX-mg8u.
+# generated-chain harness. Not a chain no corpus had -- x509-limbo
+# carries it, and baseline-limbo.json recorded the accepting verdict as a
+# ground-truth disagreement the ledger called deliberate scope. The fix
+# retires that rationale for the empty-SEQUENCE case and keeps it for the
+# both-absent one. PKIX-mg8u.
 
 # Dec-2026 pkix-ct wave. pkix-ct 0.5.0 and pkix-ct-google 0.2.0. The
 # review of pkix-ct's public API (PKIX-ppbr, 40 findings) added

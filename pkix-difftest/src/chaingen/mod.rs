@@ -18,14 +18,24 @@
 //! from the other side: the corpus gates pin disagreement as expected and
 //! therefore cannot notice being wrong about it.
 //!
+//! The first run demonstrated both halves at once. The defect it found --
+//! an empty `permittedSubtrees` read as no constraint -- showed up as
+//! AGREEMENT: `pkix-path` and OpenSSL both accepted the chain, and
+//! `webpki` accepts it still. And x509-limbo already had the chain, with
+//! the old verdict recorded in `baseline-limbo.json` as a ground-truth
+//! disagreement that the ledger justified as deliberate scope. So the
+//! corpus held the evidence and the rationale explained it away. What a
+//! generated chain adds is a copy of the question with no rationale
+//! attached to it.
+//!
 //! # The second use
 //!
 //! Every generated chain needs signatures that verify, so the generator
 //! signs as it builds -- which makes it a fixture factory as well. Tests
-//! across this workspace have needed a certificate no corpus contains
-//! (an OID-valued `commonName`, a duplicated extension, a non-conforming
-//! `GeneralSubtree`) and each was hand-rolled DER. [`spec::CertSpec`] can
-//! say all three.
+//! across this workspace have needed a certificate no corpus hands you
+//! as a fixture (an OID-valued `commonName`, a duplicated extension, a
+//! non-conforming `GeneralSubtree`) and each was hand-rolled DER.
+//! [`spec::CertSpec`] can say all three.
 //!
 //! # Shape
 //!

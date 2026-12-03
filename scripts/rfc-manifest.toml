@@ -425,6 +425,28 @@ Cited by `pkix-path`'s policy-tree processing.
 
 # Predecessors of RFC 5280, cited to explain how a rule got its shape. Alr
 # eady obsolete by construction; that is the point of citing them.
+# Deterministic ECDSA, which this workspace does not implement and
+# depends on the behaviour of. Cited at pkix-difftest's chain generator,
+# where it is the reason a spec rebuilds byte-for-byte: the key pool is
+# derived from a constant, and RFC 6979 nonce derivation makes the
+# signatures over identical TBS bytes identical too. Without that a
+# generated disagreement could not be replayed, which is the whole basis
+# for reporting one.
+#
+# Context rather than normative by this file's own test -- nothing here
+# encodes its rules, names a module after it, or carries a lint id for
+# it. The `ecdsa` crate implements it; an obsoletion would be that
+# crate's business, and the property the generator needs is reproducible
+# signing rather than this particular route to it.
+[rfc6979]
+disposition = "context"
+why = """
+Deterministic ECDSA nonce derivation, implemented by the `ecdsa` crate
+rather than here. Cited in pkix-difftest's chain generator as the reason
+a chain spec reproduces byte-for-byte, which is what makes a generated
+disagreement replayable.
+"""
+
 [rfc2459]
 disposition = "context"
 why = """

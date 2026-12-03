@@ -3536,8 +3536,19 @@ fn cert_subject_alt_names(
 /// RFC chooses between them because the ASN.1 was meant to make the
 /// question impossible.
 ///
-/// Found by the generated-chain harness, which produces encodings no
-/// corpus contains because no CA emits them (PKIX-mg8u).
+/// Found by the generated-chain harness (PKIX-mg8u), though not because
+/// the chain was new. x509-limbo has it as
+/// `webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences`,
+/// and `baseline-limbo.json` recorded the old accepting verdict as a
+/// ground-truth disagreement, justified in the ledger as deliberate
+/// scope -- the encoding being a syntax matter for `pkix-lint`. That
+/// rationale held for the sibling case where both subtree sets are
+/// *absent*, which is vacuous and still accepted here. It did not hold
+/// for an empty SEQUENCE: §6.1.4(b) intersects the certificate's
+/// permitted set into the running state, and intersecting with the empty
+/// set leaves the empty set, after which §6.1.3(b) can admit no name.
+/// The rejection follows from path validation and never needed the
+/// syntax check.
 ///
 /// One predicate because three paths need the same answer —
 /// [`cert_name_constraints`] for intermediates, and both fallible trust-anchor
