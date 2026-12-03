@@ -44,7 +44,7 @@
 mod windows_impl;
 
 #[cfg(windows)]
-pub use windows_impl::{ChainOutcome, verify_chain};
+pub use windows_impl::{ChainOutcome, ChainReport, verify_chain};
 
 /// On a non-Windows target this crate is empty.
 ///

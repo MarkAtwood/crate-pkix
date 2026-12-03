@@ -272,6 +272,27 @@ pub enum ChainOutcome {
     Rejected(String),
 }
 
+/// What [`verify_chain`] did, alongside its verdict.
+///
+/// The CRL counts exist for one question: 19 of the oracle's first 213
+/// PKITS comparisons came back `revocation status unknown`, and the three
+/// candidate explanations are `CryptoAPI`'s CRL-issuer name matching, this
+/// crate's store plumbing, and the cache-only restriction. Whether the
+/// engine was given any CRL at all for a chain separates the second from
+/// the other two, and nothing was reporting it -- `add_crls` returned a
+/// count that the caller discarded. PKIX-yv70.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainReport {
+    /// The engine's verdict.
+    pub outcome: ChainOutcome,
+    /// CRLs the corpus shipped for this chain.
+    pub crls_supplied: usize,
+    /// How many of those `crypt32` accepted into the store. A CRL it
+    /// declines to decode is skipped rather than fatal, so this can be
+    /// lower than `crls_supplied` without the chain failing.
+    pub crls_accepted: usize,
+}
+
 /// Ask the chain engine about one chain.
 ///
 /// `anchors` are the only roots trusted, through `hExclusiveRoot`.
@@ -292,7 +313,7 @@ pub fn verify_chain(
     anchors: &[Vec<u8>],
     crls: &[Vec<u8>],
     at_unix: Option<u64>,
-) -> io::Result<ChainOutcome> {
+) -> io::Result<ChainReport> {
     let engine = Engine::exclusive(Store::memory(anchors)?)?;
     let extra = Store::memory(additional)?;
     // The corpus's own CRLs go in the same store the engine searches, so
@@ -378,10 +399,14 @@ pub fn verify_chain(
         // SAFETY: on success `ctx` is non-null and points at a
         // CERT_CHAIN_CONTEXT the engine owns until freed below.
         let status = unsafe { (*ctx).TrustStatus.dwErrorStatus };
-        Ok(if status == capi::CERT_TRUST_NO_ERROR {
-            ChainOutcome::Trusted
-        } else {
-            ChainOutcome::Rejected(describe(status))
+        Ok(ChainReport {
+            outcome: if status == capi::CERT_TRUST_NO_ERROR {
+                ChainOutcome::Trusted
+            } else {
+                ChainOutcome::Rejected(describe(status))
+            },
+            crls_supplied: crls.len(),
+            crls_accepted: crls_added,
         })
     };
 

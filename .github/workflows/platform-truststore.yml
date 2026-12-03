@@ -149,6 +149,14 @@ jobs:
         run: cargo build -p pkix-difftest --release --features capi-oracle
 
       - name: Run PKITS through both
+        # PKIX_CAPI_TRACE makes the oracle print a line per chain with the
+        # CRL counts it was given and accepted. That is the experiment
+        # PKIX-yv70 needs: 19 chains come back "revocation status
+        # unknown", and whether the engine was handed any CRL at all for
+        # them separates a store-plumbing fault from CryptoAPI's own
+        # CRL-issuer name matching.
+        env:
+          PKIX_CAPI_TRACE: "1"
         run: cargo run -p pkix-difftest --release --features capi-oracle -- run pkits pkix-path/tests/pkits --oracles pkix-path,capi --output-json capi-pkits.json
 
       - name: Summarise

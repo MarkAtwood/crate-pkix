@@ -37,6 +37,12 @@ use std::io;
 
 use pkix_capi_sys::{ChainOutcome, verify_chain};
 
+/// Set to `1` to print a line per chain naming the CRL counts and the
+/// verdict. Off by default: 248 lines is what an experiment wants and
+/// not what an oracle should emit for every run. The capi-oracle CI job
+/// sets it.
+const TRACE_VAR: &str = "PKIX_CAPI_TRACE";
+
 use crate::{Chain, Verdict};
 
 /// Run `chain` through the `CryptoAPI` chain engine.
@@ -73,14 +79,34 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     // The corpus's own CRLs, so revocation is checked from the testcase
     // and never from the network. Empty disables the revocation flags
     // rather than leaving every status undetermined -- see verify_chain.
-    let outcome = verify_chain(
+    let report = verify_chain(
         leaf,
         &additional,
         &anchors,
         &chain.crls,
         chain.validation_time_unix,
     )?;
-    Ok(match outcome {
+
+    // The CRL counts answer one question and are not folded into the
+    // verdict reason, which would fragment the cause grouping in the
+    // summary -- every chain would carry a different count and no two
+    // rows would share a reason string. PKIX-yv70.
+    if std::env::var(TRACE_VAR).as_deref() == Ok("1") {
+        let verdict = match &report.outcome {
+            ChainOutcome::Trusted => "pass".to_owned(),
+            ChainOutcome::Rejected(reason) => format!("fail {reason}"),
+        };
+        eprintln!(
+            "capi-trace: crls {}/{} anchors {} extra {} :: {} :: {verdict}",
+            report.crls_accepted,
+            report.crls_supplied,
+            anchors.len(),
+            additional.len(),
+            chain.label,
+        );
+    }
+
+    Ok(match report.outcome {
         ChainOutcome::Trusted => Verdict::Pass,
         ChainOutcome::Rejected(reason) => Verdict::Fail { reason },
     })
