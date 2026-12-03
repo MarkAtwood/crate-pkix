@@ -398,13 +398,45 @@ distribution point to get there.
 both. `ISSUED_FOR` matches them to the certificate and the provider
 will not conclude from them.
 
+### The two refusal codes mean different things
+
 Five of the 15 answer `CRYPT_E_REVOCATION_OFFLINE` rather than
-`NO_REVOCATION_CHECK` -- `4.14.7`, `4.14.18`, `4.14.28`, `4.14.30`
-and `4.14.33` -- which says the provider went looking for
-information it could not reach, consistent with it declining the
-supplied CRL and falling back to the distribution point URL on a
-runner with no route to it. Why those five and not the other ten is
-not established, and is the residue PKIX-yv70 keeps.
+`NO_REVOCATION_CHECK`, and the corpus says exactly why. The
+discriminator is one structural property of the end-entity
+certificate: whether its `CRLDistributionPoints` gives the engine a
+`distributionPoint` *fullName* -- a name it can treat as somewhere
+to go -- and no `reasons` restriction. Over all 213 chains, by that
+property alone:
+
+| end-entity `CRLDistributionPoints` | n | outcomes |
+|---|---:|---|
+| a `distributionPoint` fullName, no `reasons` | 23 | 6 determined, 5 revoked, **12 offline, 0 unknown** |
+| `reasons`-restricted | 3 | **3 unknown**, nothing else |
+| no fullName: `nameRelativeToCRLIssuer` or `cRLIssuer` only | 8 | **8 unknown**, nothing else |
+| absent | 179 | 130 determined, 4 revoked, 2 offline, 43 unknown |
+
+No exceptions either way. A certificate that names a retrieval
+target is never refused with `NO_REVOCATION_CHECK`, and one that
+cannot name a target is never refused with anything else. So the two
+codes are not two degrees of one refusal. `REVOCATION_OFFLINE` is
+*the CRL I need is somewhere I cannot reach*, and
+`NO_REVOCATION_CHECK` is *I have no way even to name the CRL I would
+need*. On a runner with no route out, a named distribution point
+produces the first and a relative name or a bare `cRLIssuer`
+produces the second.
+
+The 179 certificates with no distribution point at all confirm the
+reading rather than complicating it. There the extension says
+nothing, the outcome turns on whether a supplied CRL is usable, and
+`REVOCATION_OFFLINE` appears on exactly two: `4.4.11` and `4.4.12`,
+whose CRLs are the only expired ones in the corpus. A stale CRL also
+names a target -- the same CRL, newer -- so it takes the same code.
+
+That splits the 15 completely. The five offline all carry a named
+distribution point. Of the ten unknown, four carry no distribution
+point (`4.4.19`, `4.5.4`, `4.5.6`, `4.14.22`), five carry one with no
+fullName (`4.14.4`, `4.14.5`, `4.14.24`, `4.14.25`, `4.14.29`), and
+one is `reasons`-restricted (`4.14.19`).
 
 ### How this oracle is run
 
