@@ -32,6 +32,29 @@ def main(path: str) -> int:
         for name in errored:
             print(f"  - {name}")
 
+    # PARTICIPATION FIRST, and loudly, because the first run of this
+    # oracle reported "248 Agreement, 0 disagreements" while contributing
+    # nothing at all: every row carried one verdict, pkix-path's, so the
+    # summary was reporting that pkix-path agreed with itself. An oracle
+    # that abstains on everything is indistinguishable from an oracle
+    # that agrees with everything unless the count is printed.
+    voted = sum(
+        1
+        for entry in classified
+        if any(v["oracle"] == "capi" for v in entry.get("verdicts", []))
+    )
+    print(f"\ncapi voted on {voted} of {len(classified)} chains")
+    if voted == 0:
+        print(
+            "  *** THE ORACLE ABSTAINED ON EVERY CHAIN AND SAID NOTHING. ***\n"
+            "  Nothing below is a comparison. Check OracleName::honours_*\n"
+            "  for this oracle: an abstention that covers the whole corpus\n"
+            "  is inert rather than conservative, which is what happened to\n"
+            "  certval under PKIX-ypit.1 and to capi on its first run."
+        )
+    elif voted < len(classified):
+        print(f"  {len(classified) - voted} chain(s) abstained on; see honours_* for why")
+
     disagreements = []
     for entry in classified:
         verdicts = {v["oracle"]: v for v in entry.get("verdicts", [])}
@@ -43,7 +66,7 @@ def main(path: str) -> int:
             disagreements.append((entry["name"], pkix, capi))
 
     print(f"\n{len(disagreements)} verdict disagreement(s) of "
-          f"{len(classified)} chains compared")
+          f"{voted} chains both oracles voted on")
     causes = collections.Counter()
     for name, pkix, capi in disagreements:
         loser = capi if pkix["verdict"] == "pass" else pkix

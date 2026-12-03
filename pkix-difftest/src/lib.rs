@@ -272,16 +272,27 @@ impl OracleName {
     #[must_use]
     pub fn honours_revocation(self) -> bool {
         match self {
-            Self::PkixPath | Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Certval => true,
-            // Deliberately off. The capi oracle passes no
-            // CERT_CHAIN_REVOCATION_CHECK_* flag, so the engine does
-            // path validation and nothing else: the first comparison
-            // against a new lineage should be about one thing, and a
-            // revocation-checking engine would reach the network, which
-            // no oracle here does. Turning it on is a later decision
-            // with its own abstention arithmetic -- see
-            // `certval`'s note above for how that went last time.
-            Self::Capi => false,
+            // capi was false here for exactly one run, and that run is
+            // the reason this comment exists. Every PKITS vector ships
+            // CRLs, so abstaining on chains that carry them abstained on
+            // all 249: the oracle contributed nothing and the summary
+            // read "248 Agreement, 0 disagreements", which was pkix-path
+            // agreeing with itself. The identical mistake is recorded
+            // one arm above for `certval` under PKIX-ypit.1, and citing
+            // it did not stop me repeating it.
+            //
+            // It is true now because the oracle does the work: the
+            // corpus's CRLs go into the store the engine searches, and
+            // CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY plus
+            // CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL and
+            // CERT_CHAIN_DISABLE_AIA keep it off the network, so the
+            // answer comes from the testcase like every other oracle's.
+            Self::PkixPath
+            | Self::OpenSsl
+            | Self::Pyca
+            | Self::Webpki
+            | Self::Certval
+            | Self::Capi => true,
         }
     }
 

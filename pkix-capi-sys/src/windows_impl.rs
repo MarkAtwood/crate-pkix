@@ -73,14 +73,20 @@ impl Store {
             return Err(io::Error::last_os_error());
         }
         let store = Self(handle);
+        store.add_certs(certs)?;
+        Ok(store)
+    }
+
+    /// Adds DER-encoded certificates.
+    fn add_certs(&self, certs: &[Vec<u8>]) -> io::Result<()> {
         for der in certs {
             // SAFETY: `der` is a live slice for the duration of the
-            // call, and the store handle is the one just created.
-            // ADD_ALWAYS cannot fail on a duplicate, which a corpus
-            // bundle may well contain.
+            // call, and the store handle is this store's. ADD_ALWAYS
+            // cannot fail on a duplicate, which a corpus bundle may well
+            // contain.
             let ok = unsafe {
                 capi::CertAddEncodedCertificateToStore(
-                    store.0,
+                    self.0,
                     capi::X509_ASN_ENCODING,
                     der.as_ptr(),
                     u32::try_from(der.len()).map_err(|_| {
@@ -96,7 +102,39 @@ impl Store {
                 return Err(io::Error::last_os_error());
             }
         }
-        Ok(store)
+        Ok(())
+    }
+
+    /// Adds DER-encoded `CertificateList`s, so revocation can be checked
+    /// from the corpus's own CRLs rather than from the network.
+    ///
+    /// A CRL `CryptoAPI` declines to decode is skipped rather than fatal.
+    /// The other oracles here treat an unreadable CRL as a revocation
+    /// source that contributes nothing, and failing the whole chain over
+    /// one would make this oracle answer a different question from the
+    /// rest -- the corpus deliberately ships malformed CRLs.
+    fn add_crls(&self, crls: &[Vec<u8>]) -> io::Result<usize> {
+        let mut added = 0usize;
+        for der in crls {
+            let len = u32::try_from(der.len())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "CRL over 4 GiB"))?;
+            // SAFETY: `der` is live across the call and the store handle
+            // is this store's. ADD_ALWAYS cannot fail on a duplicate.
+            let ok = unsafe {
+                capi::CertAddEncodedCRLToStore(
+                    self.0,
+                    capi::X509_ASN_ENCODING,
+                    der.as_ptr(),
+                    len,
+                    capi::CERT_STORE_ADD_ALWAYS,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok != 0 {
+                added += 1;
+            }
+        }
+        Ok(added)
     }
 }
 
@@ -236,10 +274,16 @@ pub fn verify_chain(
     leaf: &[u8],
     additional: &[Vec<u8>],
     anchors: &[Vec<u8>],
+    crls: &[Vec<u8>],
     at_unix: Option<u64>,
 ) -> io::Result<ChainOutcome> {
     let engine = Engine::exclusive(Store::memory(anchors)?)?;
     let extra = Store::memory(additional)?;
+    // The corpus's own CRLs go in the same store the engine searches, so
+    // revocation is checked from the testcase and never from the
+    // network. Without them the revocation flags below would make every
+    // chain's status undetermined.
+    let crls_added = extra.add_crls(crls)?;
 
     // SAFETY: `leaf` is a live slice across the call; a null return is
     // the documented failure and is checked.
@@ -269,6 +313,30 @@ pub fn verify_chain(
         }
     });
 
+    // Revocation, from the store and nowhere else.
+    //
+    // EXCLUDE_ROOT because an anchor is trusted by construction and the
+    // other oracles do not ask about it. CACHE_ONLY on both the
+    // revocation check and URL retrieval, plus DISABLE_AIA, so nothing
+    // here reaches the network: no oracle in this harness has network
+    // access, and one that did would not be comparable with the rest.
+    // DISABLE_AUTH_ROOT_AUTO_UPDATE for the same reason, and because an
+    // engine that fetched a root would no longer be answering about the
+    // anchors the testcase supplied.
+    //
+    // Asked only when the corpus shipped CRLs. With none, revocation
+    // status is undetermined for every certificate, and CryptoAPI
+    // reports that as an error -- which would be this oracle failing
+    // every chain for want of an input rather than disagreeing about
+    // one.
+    let mut flags = capi::CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL
+        | capi::CERT_CHAIN_DISABLE_AIA
+        | capi::CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE;
+    if crls_added > 0 {
+        flags |= capi::CERT_CHAIN_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+            | capi::CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY;
+    }
+
     let mut ctx: *mut capi::CERT_CHAIN_CONTEXT = std::ptr::null_mut();
     // SAFETY: every handle is live for the call, `para` and `filetime`
     // outlive it, and `ctx` is written only on success. No revocation
@@ -282,7 +350,7 @@ pub fn verify_chain(
                 .map_or(std::ptr::null(), std::ptr::from_ref),
             extra.0,
             std::ptr::from_ref(&para),
-            0,
+            flags,
             std::ptr::null(),
             std::ptr::from_mut(&mut ctx),
         )

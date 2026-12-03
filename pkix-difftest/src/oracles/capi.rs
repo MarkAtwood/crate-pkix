@@ -1,4 +1,4 @@
-//! The Windows CryptoAPI chain engine as a differential oracle
+//! The Windows `CryptoAPI` chain engine as a differential oracle
 //! (PKIX-nmya).
 //!
 //! `CertGetCertificateChain` is a peer implementation of what
@@ -39,7 +39,7 @@ use pkix_capi_sys::{ChainOutcome, verify_chain};
 
 use crate::{Chain, Verdict};
 
-/// Run `chain` through the CryptoAPI chain engine.
+/// Run `chain` through the `CryptoAPI` chain engine.
 ///
 /// # Errors
 ///
@@ -70,7 +70,16 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     // path building, which is why the loaders keep them.
     additional.extend(chain.aux_certs_der.iter().cloned());
 
-    let outcome = verify_chain(leaf, &additional, &anchors, chain.validation_time_unix)?;
+    // The corpus's own CRLs, so revocation is checked from the testcase
+    // and never from the network. Empty disables the revocation flags
+    // rather than leaving every status undetermined -- see verify_chain.
+    let outcome = verify_chain(
+        leaf,
+        &additional,
+        &anchors,
+        &chain.crls,
+        chain.validation_time_unix,
+    )?;
     Ok(match outcome {
         ChainOutcome::Trusted => Verdict::Pass,
         ChainOutcome::Rejected(reason) => Verdict::Fail { reason },
