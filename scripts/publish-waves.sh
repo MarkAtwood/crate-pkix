@@ -2,8 +2,28 @@
 # publish-waves.sh -- publish the drifted crates to crates.io in dependency order.
 #
 #   scripts/publish-waves.sh --plan      # print the order, touch nothing
-#   scripts/publish-waves.sh --dry-run   # cargo publish --dry-run, per crate
+#   scripts/publish-waves.sh --dry-run   # package every crate, send nothing
 #   scripts/publish-waves.sh             # publish for real, one wave at a time
+#
+# WHY --dry-run PASSES --no-verify. A full `cargo publish --dry-run` also
+# compiles the packaged crate, which resolves its dependencies against the
+# registry -- so it can only succeed for a crate whose dependencies are
+# already published. In a coordinated release that is wave 1 and nothing
+# else: run it without --no-verify and it stops at the first crate of wave
+# 2 with "failed to select a version for the requirement `pkix-path =
+# ^0.6.0`", because wave 1 has not been sent yet. That is inherent and says
+# nothing about the package.
+#
+# With --no-verify it packages all 29 instead of 5, and packaging is where
+# the mistakes this would otherwise find at publish time live: a path
+# dependency with no version, a missing description or license, a file
+# excluded by accident. The compile check is not lost, only deferred -- the
+# real run gets it for free, because by the time wave 2 goes up wave 1 is
+# on the registry.
+#
+# Wave 1 was additionally verified in full (compile included) on
+# 2026-12-03: pkix-aia, pkix-dnssec-anchor, pkix-identity, pkix-net-guard
+# and pkix-path all passed `cargo publish --dry-run` with verification on.
 #
 # WHY A SCRIPT. Twenty-nine crates whose dependencies must already be on
 # crates.io when each one goes up. Hand-typing that order is how a release
@@ -172,8 +192,9 @@ for wave in "$WAVE_1" "$WAVE_2" "$WAVE_3" "$WAVE_4" "$WAVE_5"; do
         esac
         case "$MODE" in
             plan)    say "  would publish $crate $lv (registry has ${pv})" ;;
-            dry-run) say "  dry-run   $crate $lv"
-                     cargo publish -p "$crate" --dry-run || fail "$crate: dry-run failed" ;;
+            dry-run) say "  package   $crate $lv"
+                     cargo publish -p "$crate" --dry-run --no-verify \
+                         || fail "$crate: packaging failed" ;;
             publish) say "  publish   $crate $lv (registry has ${pv})"
                      cargo publish -p "$crate" || fail "$crate: publish failed -- re-run to resume" ;;
         esac
