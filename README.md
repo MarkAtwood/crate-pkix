@@ -352,12 +352,24 @@ layer underneath.
 
 | Priority | Workstream | What it unblocks |
 |----------|-----------|-----------------|
-| **P1** | **Algorithm coverage** — RSA-PSS, Ed25519, P-521, legacy SHA-1 | Real-world chain validation (Let's Encrypt ISRG Root X2, government PKIs, modern CAs) |
-| **P1** | **OS trust store integration** — `pkix-truststore-system` for Linux, macOS, Windows | The #1 adopter question: "how do I use the system trust store?" |
-| **P1** | **Online revocation hardening** — cache eviction, stale-response fixes, async footguns | Production deployment with CRL/OCSP fetching that actually works |
-| **P1** | **Rust TLS ecosystem integration** — `pkix-rustls-provider`, ring backend, reqwest/hyper examples | Lets the existing Rust TLS stack use PKIX as the certificate verifier |
-| **P1** | **CT correctness** — precert entry type, re-encoder bit-exactness, diagnostic errors | CT-mandatory deployments (browsers, monitors) |
+| **P1** | **Rust TLS ecosystem integration** — `pkix-rustls`, ring backend, reqwest/hyper examples | Lets the existing Rust TLS stack use PKIX as the certificate verifier |
 | **P2** | **Documentation** — getting started guide, cookbook, migration guides from rustls-webpki and openssl | 30-minutes-to-working adoption experience |
+
+Three of the five workstreams this table opened with have landed, and
+are listed under what the workspace implements rather than here:
+algorithm coverage (`PKIX-77k9.1`), online revocation hardening
+(`PKIX-77k9.3`) and CT correctness (`PKIX-77k9.5`).
+
+**OS trust store integration is off the critical path.** It was here as
+"the #1 adopter question", and the portable bundle and directory reader
+answers that question on Linux, the BSDs, illumos, Android and in
+containers, which is where most Rust deployments run. The native
+backends that remain serve a narrower audience than the framing implied:
+on Windows, macOS and iOS a consumer doing web-PKI TLS wants the
+platform's own verifier rather than its anchors, for reasons the
+`pkix-truststore-system` documentation sets out. The crate works and is
+maintained -- `PKIX-77k9.2` keeps the open questions -- it is simply not
+what stands between this workspace and adoption.
 
 ### Future work
 
@@ -373,7 +385,7 @@ layer underneath.
 
 Contributions are welcome. The critical-path items above are tracked as
 beads epic `PKIX-77k9` in the repository's issue tracker. The ecosystem
-integration work (`pkix-rustls-provider`) may involve upstream PRs to
+integration work (`pkix-rustls`) may involve upstream PRs to
 other projects — we are happy to collaborate.
 
 ## Interoperability
