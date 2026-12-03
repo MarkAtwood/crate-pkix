@@ -76,26 +76,27 @@
 //! ## "Belongs to the lint layer" is now also where it is
 //!
 //! Stated plainly, because the sentence above is easy to read as a
-//! promise that something else here catches these: **it does, for 32 of
-//! the 33.** Each of those 32 has an owning lint in `pkix-lint` or
-//! `pkix-lint-cabf` that fires on it, out of an implemented catalogue of
-//! 26 lints.
+//! promise that something else here catches these: **it does, for all
+//! 33.** Each has an owning lint in `pkix-lint` or `pkix-lint-cabf` that
+//! fires on it, out of an implemented catalogue of 27 lints.
 //!
-//! THE THIRTY-THIRD HAS NO OWNING LINT, and is named here rather than
-//! rounded away. `webpki::explicit-curve` is an EC key conveyed as an
-//! X9.62 `SpecifiedECDomain` instead of a `namedCurve` OID, which CA/B
-//! Forum BR 7.1.3.1.2 forbids and RFC 5480 §2.1.1 permits. This crate
-//! reads it deliberately, and no lint in `pkix-lint-cabf` implements the
-//! `namedCurve` requirement -- so for that one rule, "belongs to the
-//! lint layer" currently means nothing checks it. `PKIX-mxj4` is the
-//! lint that makes the claim whole again.
+//! The thirty-third was added last, and the order is worth recording.
+//! `webpki::explicit-curve` is an EC key conveyed as an X9.62
+//! `SpecifiedECDomain` instead of a `namedCurve` OID -- which CA/B Forum
+//! BR 7.1.3.1.2 forbids and RFC 5480 §2.1.1 permits, so this crate reads
+//! it deliberately and the refusal belongs to the forum layer. For a
+//! while nothing there implemented it: the entry was classified as the
+//! lint layer's while `pkix-lint-cabf` had no `namedCurve` check, making
+//! "belongs to the lint layer" mean nothing checked it. `PKIX-mxj4`
+//! wrote `cabf.br.tls.spki.ec_named_curve`, and Mark's call was to write
+//! it before the release rather than ship the gap.
 //!
-//! It was 32 of 32 until the entry was classified, and the honest
-//! reading of that is not that something regressed: the row had been a
-//! ground-truth disagreement with no ledger entry since this crate
-//! gained `specifiedCurve` support, because a committed baseline was not
-//! regenerated when the behaviour changed. Classifying it is what made
-//! the gap visible, and the count moved because the denominator did.
+//! The count read 32 of 32 before that entry existed at all, which looks
+//! like a regression and is not one. The row had been a ground-truth
+//! disagreement with no ledger entry ever since this crate gained
+//! `specifiedCurve` support, because a committed baseline was not
+//! regenerated when the behaviour changed. Classifying it moved the
+//! denominator; writing the lint moved the numerator back.
 //!
 //! It was 4 of 32 when the claim was first measured, under `PKIX-x2gx`.
 //! 27 entries named a rule no lint here implemented and 1 named a lint

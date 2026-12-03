@@ -1346,6 +1346,7 @@ fn all_lints_holds_the_whole_bundle() {
             "cabf.br.tls.san.criticality",
             "cabf.br.tls.san.required",
             "cabf.br.tls.signature.sha1_prohibited",
+            "cabf.br.tls.spki.ec_named_curve",
             "cabf.br.tls.spki.rsa_key_size",
             "cabf.br.tls.validity.max",
         ]
@@ -2035,5 +2036,95 @@ mod crl_signature_match {
             Rfc5280CrlSignatureAlgorithmMatchLint.id(),
             "rfc5280.crl.signature.algorithm_match"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// cabf.br.tls.spki.ec_named_curve -- TLS BR §7.1.3.1.2
+//
+// Fixtures: tests/fixtures/ec-named-curve/, the two certificates of
+// x509-limbo's `webpki::explicit-curve` testcase, extracted verbatim from
+// third_party/x509-limbo/limbo.json rather than generated here. That is
+// deliberate: the testcase is the reason this lint exists (PKIX-mxj4), and a
+// hand-made fixture would prove only that the lint catches what I built it
+// to catch. Both certificates in that chain convey their EC key as an X9.62
+// SpecifiedECDomain.
+//
+// Oracle: the corpus's own `expected_result: FAILURE` and its citation of
+// BR 7.1.3.1.2, "The parameters MUST use the namedCurve encoding".
+// Independently confirmed with:
+//   openssl x509 -in root.der -inform DER -noout -text
+// which prints the field, prime, generator and order inline under
+// "Public-Key: (256 bit)" instead of "ASN1 OID: prime256v1".
+// ---------------------------------------------------------------------------
+
+mod ec_named_curve {
+    use super::{Certificate, Lint as _, LintResult, SubjectKind};
+    use der::Decode as _;
+    use pkix_lint_cabf::cabf_tls_br::EcNamedCurveLint;
+
+    fn limbo(name: &str) -> Certificate {
+        Certificate::from_der(match name {
+            "root" => &include_bytes!("fixtures/ec-named-curve/root.der")[..],
+            "leaf" => &include_bytes!("fixtures/ec-named-curve/leaf.der")[..],
+            other => panic!("no such fixture: {other}"),
+        })
+        .expect("x509-limbo fixture is valid DER")
+    }
+
+    fn check(cert: &Certificate) -> LintResult {
+        EcNamedCurveLint.check_cert(cert, SubjectKind::Any, 1_735_689_600)
+    }
+
+    /// The rule, on the certificates the corpus actually ships.
+    #[test]
+    fn specified_curve_is_an_error_on_both_certificates_of_the_limbo_chain() {
+        for name in ["root", "leaf"] {
+            let result = check(&limbo(name));
+            match &result {
+                LintResult::Error(e) | LintResult::Warn(e) => assert!(
+                    e.contains("specifiedCurve"),
+                    "{name}: the message must name the encoding so an operator \
+                     knows what to change; got {e:?}"
+                ),
+                other => {
+                    panic!("{name}: an inline-parameters EC key must be an error, got {other:?}")
+                }
+            }
+        }
+    }
+
+    /// The control, and the one that matters most: an ordinary P-256
+    /// certificate must pass. A lint that errored on every EC key would
+    /// satisfy the test above and condemn the entire web PKI.
+    #[test]
+    fn a_named_curve_ec_key_passes() {
+        let cert = load_cert!("leaf-p256-365d-san-eku.der");
+        assert_eq!(
+            check(&cert),
+            LintResult::Pass,
+            "a P-256 key spelled as a namedCurve OID is exactly what the BR asks for"
+        );
+    }
+
+    /// An RSA certificate is not this lint's business.
+    ///
+    /// Without this, the lint could return an error for every non-EC key
+    /// and both tests above would still pass.
+    #[test]
+    fn a_non_ec_key_is_not_applicable() {
+        let cert = load_cert!("leaf-rsa2048-365d-san-eku.der");
+        assert_eq!(check(&cert), LintResult::NotApplicable);
+    }
+
+    /// Metadata, checked because a lint's id and citation are the parts an
+    /// operator deviates from by name and are therefore API.
+    #[test]
+    fn metadata_matches_the_br_section() {
+        let lint = EcNamedCurveLint;
+        assert_eq!(lint.id(), "cabf.br.tls.spki.ec_named_curve");
+        assert_eq!(lint.citation(), "CA/B Forum TLS BR \u{a7}7.1.3.1.2");
+        assert_eq!(lint.spec_section_id(), Some("cabf-tls-br-7.1.3.1.2"));
+        assert_eq!(lint.applies_to(), SubjectKind::Any);
     }
 }

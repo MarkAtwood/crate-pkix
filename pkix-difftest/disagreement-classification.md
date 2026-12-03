@@ -135,7 +135,7 @@ RFC 5280 4.2.1.10 places nameConstraints in CA certificates, and 6.1.3's name-co
 
 ### scope: an EC key spelled with explicit domain parameters
 
-Both certificates convey their EC key as an X9.62 SpecifiedECDomain -- field, coefficients, generator and order inline -- instead of a namedCurve OID. The corpus expects failure and cites CABF BR 7.1.3.1.2, "The parameters MUST use the namedCurve encoding", not RFC 5280: RFC 5480 2.1.1 permits both spellings. So this is a forum profile rule, and `pkix-path` reads specifiedCurve deliberately, recovering the curve from the parameters. NO LINT OWNS THIS YET, and the coverage table below says so rather than leaving it to be assumed. pkix-lint-cabf has no namedCurve check, so for this one requirement "out of scope" currently means nothing checks it, which makes the framework-not-policy argument an IOU instead of a division of labour. PKIX-mxj4 is the lint that settles it. The row is also newly RECORDED rather than newly created. `pkix-path` gained specifiedCurve support in 9f91e734 and COMPARISON.md was refreshed, but baseline-limbo.json was not regenerated, so the ledger never saw it. It surfaced when PKIX-mg8u forced a regeneration -- a committed baseline left unregenerated after a behaviour change is a recorded number standing in for a measurement nobody retook.
+Both certificates convey their EC key as an X9.62 SpecifiedECDomain -- field, coefficients, generator and order inline -- instead of a namedCurve OID. The corpus expects failure and cites CABF BR 7.1.3.1.2, "The parameters MUST use the namedCurve encoding", not RFC 5280: RFC 5480 2.1.1 permits both spellings. So this is a forum profile rule, and `pkix-path` reads specifiedCurve deliberately, recovering the curve from the parameters. `cabf.br.tls.spki.ec_named_curve` owns it, and fires on both certificates of the chain. It did not when this entry was first classified: pkix-lint-cabf had no namedCurve check, so for this one requirement "out of scope" meant nothing checked it, and the framework-not-policy argument was an IOU rather than a division of labour. PKIX-mxj4 is that lint, written before the release went out rather than after, so the claim the other 32 entries make is true of all 33. The row is also newly RECORDED rather than newly created. `pkix-path` gained specifiedCurve support in 9f91e734 and COMPARISON.md was refreshed, but baseline-limbo.json was not regenerated, so the ledger never saw it. It surfaced when PKIX-mg8u forced a regeneration -- a committed baseline left unregenerated after a behaviour change is a recorded number standing in for a measurement nobody retook.
 
 - `webpki::explicit-curve`
 
@@ -225,7 +225,7 @@ document or the reachability wrong; `OWNING_LINT` in
 `classify-disagreements.py` records each correction next to the
 entry it applies to.
 
-**32 of 33 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
+**33 of 33 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
 
 | entry | owning lint | status |
 |---|---|---|
@@ -256,12 +256,12 @@ entry it applies to.
 | `webpki::cn::punycode-not-in-san` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::cn::utf8-vs-punycode-mismatch` | `cabf.br.tls.cn.matches_san` | fires |
 | `webpki::ee-basicconstraints-ca` | `cabf.br.tls.bc.subscriber_ca_flag` | fires |
+| `webpki::explicit-curve` | `cabf.br.tls.spki.ec_named_curve` | fires |
 | `webpki::forbidden-rsa-not-divisible-by-8-in-root` | `cabf.br.tls.spki.rsa_key_size` | fires |
 | `webpki::forbidden-weak-rsa-key-in-root` | `cabf.br.tls.spki.rsa_key_size` | fires |
 | `webpki::malformed-aia` | `rfc5280.cert.extensions.syntax` | fires |
 | `webpki::nc::intermediate-permitted-excluded-subtrees-both-null` | `rfc5280.cert.nc.non_empty` | fires |
 | `webpki::san::san-critical-with-nonempty-subject` | `cabf.br.tls.san.criticality` | fires |
-| `webpki::explicit-curve` | — | **no owner named** |
 
 ### The two ways to read 32 of 32, only one of which is this one
 

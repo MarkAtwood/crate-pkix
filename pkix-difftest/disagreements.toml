@@ -140,13 +140,15 @@ standing alone.
 # arithmetic here was not redone. Re-derive with
 # `classify-disagreements.py` before trusting any number in this file.
 #
-# ALL BUT ONE OF THE SCOPE ENTRIES names an owning lint that
-# `lint-coverage.json` records actually firing. The exception is
-# `webpki::explicit-curve`: the CABF namedCurve
-# requirement left path validation and no lint picked it up, so for that
-# one row "out of scope" currently means "nothing checks it". PKIX-mxj4
-# is the lint that makes the claim true. Everything else here is a
-# division of labour that has been verified to exist.
+# EVERY SCOPE ENTRY names an owning lint that `lint-coverage.json`
+# records actually firing -- 33 of 33. That was 32 of 33 for part of
+# 2026-12-03: `webpki::explicit-curve` had been classified as the lint
+# layer's while no lint implemented the CABF namedCurve requirement, so
+# for one row "out of scope" meant "nothing checks it". PKIX-mxj4 wrote
+# `cabf.br.tls.spki.ec_named_curve` and closed it before the release
+# rather than after. The whole file is now a division of labour that has
+# been verified to exist, which is the only state in which the claim
+# above is worth making.
 #
 # THE NUMBER WENT 35 -> 40 -> 38 IN ONE SITTING, and the arithmetic
 # matters more than the total. PKIX-ady7.3 replaced the loader's blanket

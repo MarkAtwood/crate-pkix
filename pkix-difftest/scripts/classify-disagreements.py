@@ -192,12 +192,14 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         `pkix-path` reads specifiedCurve deliberately, recovering the
         curve from the parameters.
 
-        NO LINT OWNS THIS YET, and the coverage table below says so
-        rather than leaving it to be assumed. pkix-lint-cabf has no
-        namedCurve check, so for this one requirement "out of scope"
-        currently means nothing checks it, which makes the
-        framework-not-policy argument an IOU instead of a division of
-        labour. PKIX-mxj4 is the lint that settles it.
+`cabf.br.tls.spki.ec_named_curve` owns it, and fires on both
+        certificates of the chain. It did not when this entry was first
+        classified: pkix-lint-cabf had no namedCurve check, so for this
+        one requirement "out of scope" meant nothing checked it, and the
+        framework-not-policy argument was an IOU rather than a division
+        of labour. PKIX-mxj4 is that lint, written before the release
+        went out rather than after, so the claim the other 32 entries
+        make is true of all 33.
 
         The row is also newly RECORDED rather than newly created.
         `pkix-path` gained specifiedCurve support in 9f91e734 and
@@ -519,6 +521,11 @@ OWNING_LINT: dict[str, str] = {
     "webpki::cn::punycode-not-in-san": "cabf.br.tls.cn.matches_san",
     "webpki::cn::utf8-vs-punycode-mismatch": "cabf.br.tls.cn.matches_san",
     # CA/B Forum 6.1.5 key floor.
+    # TLS BR 7.1.3.1.2: the parameters MUST use the namedCurve encoding.
+    # The lint arrived under PKIX-mxj4, which existed because this entry
+    # was classified as the lint layer's while no lint implemented the
+    # rule -- the one scope entry that ever named no owner.
+    "webpki::explicit-curve": "cabf.br.tls.spki.ec_named_curve",
     "webpki::forbidden-weak-rsa-key-in-root": "cabf.br.tls.spki.rsa_key_size",
     "webpki::forbidden-rsa-not-divisible-by-8-in-root": "cabf.br.tls.spki.rsa_key_size",
     # RFC 5280 4.2.1.1 / 4.2.1.2: AKI and SKI must appear.
@@ -654,6 +661,7 @@ IMPLEMENTED_LINTS = frozenset(
         "cabf.br.tls.bc.subscriber_ca_flag",
         "cabf.br.tls.cn.matches_san",
         "cabf.br.tls.eku.server_auth",
+        "cabf.br.tls.spki.ec_named_curve",
         "cabf.br.tls.spki.rsa_key_size",
         "cabf.br.tls.san.criticality",
         "cabf.br.tls.san.required",

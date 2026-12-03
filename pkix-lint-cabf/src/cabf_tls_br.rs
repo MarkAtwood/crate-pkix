@@ -14,6 +14,7 @@
 //! | [`cabf.br.tls.validity.max`](ValidityMaxLint) | [TLS BR §6.3.2](https://github.com/cabforum/servercert/blob/main/docs/BR.md#632-certificate-operational-periods-and-key-pair-usage-periods) (SC-081) | Error | Leaf |
 //! | [`cabf.br.tls.signature.sha1_prohibited`](Sha1ProhibitedLint) | [TLS BR §7.1.3](https://github.com/cabforum/servercert/blob/main/docs/BR.md#713-algorithm-object-identifiers) | Error | Any |
 //! | [`cabf.br.tls.spki.rsa_key_size`](RsaKeySizeLint) | [TLS BR §6.1.5](https://github.com/cabforum/servercert/blob/main/docs/BR.md#615-key-sizes) | Error | Any |
+//! | [`cabf.br.tls.spki.ec_named_curve`](EcNamedCurveLint) | [TLS BR §7.1.3.1.2](https://github.com/cabforum/servercert/blob/main/docs/BR.md#71312-ecdsa) | Error | Any |
 //! | [`cabf.br.tls.san.required`](SanRequiredLint) | [TLS BR §7.1.2.7.12](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name) | Error | Leaf |
 //! | [`cabf.br.tls.san.criticality`](SanCriticalityLint) | [TLS BR §7.1.2.7.12](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712712-subscriber-certificate-subject-alternative-name) | Error | Leaf |
 //! | [`cabf.br.tls.eku.server_auth`](EkuServerAuthLint) | [TLS BR §7.1.2.7.10](https://github.com/cabforum/servercert/blob/main/docs/BR.md#712710-subscriber-certificate-extended-key-usage) | Error | Leaf |
@@ -86,6 +87,10 @@ const ECDSA_WITH_SHA1: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.
 /// RSA encryption SPKI algorithm OID — RFC 3279 §2.3.1.
 /// Used to detect RSA keys in `SubjectPublicKeyInfo`.
 const RSA_ENCRYPTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1");
+
+/// `id-ecPublicKey` (RFC 5480 §2.1.1), the algorithm identifier TLS BR
+/// §7.1.3.1.2 requires an ECDSA key to use.
+const ID_EC_PUBLIC_KEY: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
 
 /// `SubjectAltName` extension OID — RFC 5280 §4.2.1.6.
 const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
@@ -1480,6 +1485,133 @@ impl Lint for BcSubscriberCaFlagLint {
 // LintProfile impl
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Lint 11 — cabf.br.tls.spki.ec_named_curve
+// ---------------------------------------------------------------------------
+
+/// An ECDSA key must convey its curve as a `namedCurve` OID, not as
+/// inline domain parameters.
+///
+/// TLS BR §7.1.3.1.2, in full:
+///
+/// > The CA SHALL indicate an ECDSA key using the id-ecPublicKey
+/// > (OID: 1.2.840.10045.2.1) algorithm identifier. The parameters MUST
+/// > use the namedCurve encoding.
+///
+/// Non-EC keys return `NotApplicable`.
+///
+/// # What the encoding choice is
+///
+/// RFC 5480 §2.1.1 gives the `parameters` field of an `id-ecPublicKey`
+/// `AlgorithmIdentifier` as
+///
+/// ```text
+/// ECParameters ::= CHOICE {
+///   namedCurve         OBJECT IDENTIFIER,
+///   implicitCurve      NULL,
+///   specifiedCurve     SpecifiedECDomain }
+/// ```
+///
+/// so the three arms are distinguishable by tag alone: `OBJECT
+/// IDENTIFIER` is the permitted one, `SEQUENCE` is `specifiedCurve`
+/// carrying the field, coefficients, generator and order inline, and
+/// `NULL` is `implicitCurve`, which says the parameters are to be found
+/// somewhere else entirely. The last two are the same key as the first
+/// when spelled the long way, and the forum forbids both.
+///
+/// Absent parameters are also a violation: a key that states no curve
+/// has not used the `namedCurve` encoding either, and nothing downstream
+/// can tell which curve was meant.
+///
+/// # Why this is a forum lint and not an RFC 5280 one
+///
+/// RFC 5480 §2.1.1 *permits* all three encodings, and `pkix-path` reads
+/// `specifiedCurve` deliberately -- it recovers the curve from the
+/// parameters and validates the chain, because the key is the same key.
+/// Refusing it is the CA/B Forum's rule about how a certificate must be
+/// issued, not a question about whether a path is valid, which is the
+/// framework-not-policy line this workspace draws everywhere.
+///
+/// # Provenance
+///
+/// That line was drawn and then nothing picked the rule up. x509-limbo's
+/// `webpki::explicit-curve` expects failure and cites this section;
+/// `pkix-path` passes it, which is correct and was classified as
+/// belonging to the lint layer -- while no lint here implemented the
+/// requirement, so for this one rule "out of scope" meant unchecked.
+/// `PKIX-mxj4` is that gap, and this lint is its close. The gap was
+/// itself only visible because a committed baseline finally got
+/// regenerated; see `pkix-difftest/disagreements.toml`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct EcNamedCurveLint;
+
+impl Lint for EcNamedCurveLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.spki.ec_named_curve"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.1.3.1.2"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        // Every certificate in the chain: §7.1.3.1.2 is addressed to the
+        // CA about the keys it certifies, and a root conveying its own
+        // key the long way is the shape x509-limbo's testcase uses.
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "ECDSA keys must use the namedCurve parameter encoding"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-tls-br-7.1.3.1.2")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let spki = cert.tbs_certificate().subject_public_key_info();
+
+        if spki.algorithm.oid != ID_EC_PUBLIC_KEY {
+            return LintResult::NotApplicable;
+        }
+
+        let Some(parameters) = spki.algorithm.parameters.as_ref() else {
+            return LintResult::error(
+                "ECDSA key states no curve parameters; TLS BR §7.1.3.1.2 \
+                 requires the namedCurve encoding",
+            );
+        };
+
+        // The CHOICE arms are distinguishable by tag; see the type docs.
+        use der::Tagged as _;
+        match parameters.tag() {
+            der::Tag::ObjectIdentifier => LintResult::Pass,
+            der::Tag::Sequence => LintResult::error(
+                "ECDSA key conveys its curve as specifiedCurve (inline domain \
+                 parameters); TLS BR §7.1.3.1.2 requires the namedCurve encoding",
+            ),
+            der::Tag::Null => LintResult::error(
+                "ECDSA key conveys its curve as implicitCurve; TLS BR §7.1.3.1.2 \
+                 requires the namedCurve encoding",
+            ),
+            other => LintResult::error(format!(
+                "ECDSA key parameters are neither a namedCurve OID nor a \
+                 recognised ECParameters alternative (ASN.1 tag {other}); \
+                 TLS BR §7.1.3.1.2 requires the namedCurve encoding"
+            )),
+        }
+    }
+}
+
 /// Build the canonical list of CABF TLS BR lints.
 ///
 /// Returns a fresh `Vec<Box<dyn Lint>>` on each call — the caller owns the lints.
@@ -1511,6 +1643,7 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
         Box::new(AkiRootProfileLint),
         Box::new(SanCriticalityLint),
         Box::new(BcSubscriberCaFlagLint),
+        Box::new(EcNamedCurveLint),
         // BR §7.2, Scope::Crl.
         Box::new(CabfCrlVersionLint),
         Box::new(CabfCrlExtensionCriticalityLint),

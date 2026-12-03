@@ -62,6 +62,7 @@ const EXPECTED_IDS: &[&str] = &[
     "cabf.br.tls.san.criticality",
     "cabf.br.tls.san.required",
     "cabf.br.tls.signature.sha1_prohibited",
+    "cabf.br.tls.spki.ec_named_curve",
     "cabf.br.tls.spki.rsa_key_size",
     "cabf.br.tls.validity.max",
     "rfc5280.cert.extensions.syntax",

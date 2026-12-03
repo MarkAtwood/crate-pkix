@@ -980,6 +980,30 @@
       "subject_kind": "IntermediateCa"
     }
   ],
+  "webpki::explicit-curve": [
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.spki.ec_named_curve",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [
+        {
+          "id": "cabf.br.tls.spki.ec_named_curve",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
   "webpki::forbidden-rsa-not-divisible-by-8-in-root": [
     {
       "findings": [
