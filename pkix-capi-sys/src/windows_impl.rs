@@ -414,6 +414,34 @@ pub struct RevocationProbe {
     /// `CertVerifyRevocation`'s `dwReason`, meaningful when the
     /// certificate was found revoked.
     pub verify_reason: u32,
+    /// `dwError` from a second `CertVerifyRevocation` call differing from
+    /// the first in exactly one respect: the path certificates are
+    /// offered in `CERT_REVOCATION_PARA::rgCertStore`.
+    ///
+    /// `CERT_REVOCATION_PARA` documents `rgCertStore` as the stores
+    /// *searched for issuer certificates*, and says that when it is not
+    /// set the *default* stores are searched -- which on a test runner
+    /// hold no corpus certificates at all. `verify_error` above leaves it
+    /// unset, so for any chain where the provider needs a certificate
+    /// other than `pIssuerCert` to make sense of the CRL -- an indirect
+    /// CRL's `cRLIssuer`, a separate CRL-signing certificate, a
+    /// self-issued CRL signer -- it has been asked a question it cannot
+    /// answer from what it was given.
+    ///
+    /// So a certificate where this is 0 and `verify_error` is
+    /// `CRYPT_E_NO_REVOCATION_CHECK` was never `CryptoAPI`'s to explain:
+    /// the configuration was ours. PKIX-yv70 exists to find out how many
+    /// of the 54 such certificates that is.
+    pub verify_error_with_stores: u32,
+    /// `CERT_REVOCATION_STATUS::dwFreshnessTime` from the first call,
+    /// when the provider set `fHasFreshnessTime`.
+    ///
+    /// Free data from a call already being made, kept because CRL
+    /// freshness against the pinned `pftTimeToUse` is the next candidate
+    /// in line after the configuration one. Note what it is: whether the
+    /// provider *reported* a freshness time, not evidence that freshness
+    /// is why anything was refused.
+    pub freshness_time: Option<u32>,
 }
 
 /// Names a `CertVerifyRevocation` `dwError`, so a report says why.
@@ -428,6 +456,70 @@ pub fn describe_revocation_error(err: u32) -> &'static str {
         0x8009_2014 => "CRYPT_E_NOT_IN_REVOCATION_DATABASE",
         _ => "unnamed",
     }
+}
+
+/// Ask the default revocation provider about one or more certificates.
+///
+/// Split out so the same call can be made repeatedly with `para` or
+/// `flags` differing in exactly one respect, which is the only way to
+/// attribute a `CRYPT_E_NO_REVOCATION_CHECK` to the configuration
+/// rather than to the provider. Returns the whole status, because
+/// `dwIndex` matters for a chain-shaped call and the freshness fields
+/// matter for whichever question comes next.
+///
+/// `CERT_VERIFY_CACHE_ONLY_BASED_REVOCATION` is deliberately never
+/// passed: it would make the probe hermetic but would also be a second
+/// variable, and the baseline these are compared against was measured
+/// without it.
+fn verify_revocation(
+    contexts: &[*const core::ffi::c_void],
+    flags: u32,
+    para: &capi::CERT_REVOCATION_PARA,
+) -> capi::CERT_REVOCATION_STATUS {
+    let mut status = capi::CERT_REVOCATION_STATUS {
+        cbSize: REV_STATUS_SIZE,
+        ..Default::default()
+    };
+    let count = u32::try_from(contexts.len()).unwrap_or(u32::MAX);
+
+    // SAFETY: `contexts` holds live certificate contexts and its length
+    // is passed alongside it; `para` and `status` live across the call
+    // and both carry their own cbSize. The return value is ignored
+    // deliberately -- a FALSE return is how "revoked" and "could not
+    // check" are both reported, and status.dwError is what
+    // distinguishes them.
+    unsafe {
+        capi::CertVerifyRevocation(
+            capi::X509_ASN_ENCODING,
+            capi::CERT_CONTEXT_REVOCATION_TYPE,
+            count,
+            contexts.as_ptr(),
+            flags,
+            std::ptr::from_ref(para),
+            std::ptr::from_mut(&mut status),
+        );
+    }
+    status
+}
+
+/// One chain's revocation probe, asked the way the engine plausibly
+/// asks it.
+///
+/// [`probe_revocation`] puts one certificate at a time to the provider.
+/// `CertVerifyRevocation` also takes a whole chain at once, with
+/// `CERT_VERIFY_REV_CHAIN_FLAG` saying that the contexts are a chain
+/// leaf-first, and that is the shape `CertGetCertificateChain` is likely
+/// to use internally. A `CRYPT_E_NO_REVOCATION_CHECK` that disappears
+/// under this shape was never the provider's answer about the corpus; it
+/// was an answer about how this crate asked. PKIX-yv70.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChainProbe {
+    /// `CertVerifyRevocation`'s `dwError` for the chain as a whole.
+    pub error: u32,
+    /// `dwReason`, meaningful when a certificate was found revoked.
+    pub reason: u32,
+    /// `dwIndex`: the context the provider stopped on, leaf = 0.
+    pub stopped_at: u32,
 }
 
 /// Probe each certificate's revocation status directly, bypassing the
@@ -451,8 +543,11 @@ pub fn describe_revocation_error(err: u32) -> &'static str {
 ///   `CertGetCertificateChain`, or in that API.
 /// - `crl_found_for_cert` true, `verify_error`
 ///   `CRYPT_E_NO_REVOCATION_CHECK`: the search matches the CRL to this
-///   certificate and the provider will not apply it. Two parts of
-///   `CryptoAPI` disagreeing.
+///   certificate and the provider will not apply it. Read
+///   `verify_error_with_stores` before concluding anything from this
+///   pair -- it is 0 whenever the provider only needed a certificate
+///   this crate had not offered it, which makes the row ours and not
+///   `CryptoAPI`'s.
 /// - `crl_found_for_cert` false while `crl_found_by_issuer` is true: a
 ///   CRL from the issuer is present and `CryptoAPI` does not consider it
 ///   applicable here. For a chain whose CRLs carry no scoping that is
@@ -474,6 +569,9 @@ pub fn probe_revocation(
     let store = Store::memory(chain)?;
     store.add_crls(crls)?;
     let mut ft = filetime(at_unix);
+    // Taken once: both paras below share it, and re-borrowing `ft`
+    // while these raw pointers are live would be the wrong shape.
+    let ft_ptr = ft.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
 
     let mut out = Vec::new();
     for index in 0..chain.len().saturating_sub(1) {
@@ -545,37 +643,27 @@ pub fn probe_revocation(
             }
         }
 
+        // Probe D, twice, differing only in rgCertStore. See
+        // RevocationProbe::verify_error_with_stores for why that field
+        // is the one that decides whether these chains are ours.
         let para = capi::CERT_REVOCATION_PARA {
             cbSize: REV_PARA_SIZE,
             pIssuerCert: issuer.0,
             cCertStore: 0,
             rgCertStore: std::ptr::null_mut(),
             hCrlStore: store.0,
-            pftTimeToUse: ft.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut),
-        };
-        let mut status = capi::CERT_REVOCATION_STATUS {
-            cbSize: REV_STATUS_SIZE,
-            ..Default::default()
+            pftTimeToUse: ft_ptr,
         };
         let contexts: [*const core::ffi::c_void; 1] = [subject.0.cast::<core::ffi::c_void>()];
+        let status = verify_revocation(&contexts, 0, &para);
 
-        // SAFETY: `contexts` holds one live certificate context and its
-        // length is passed as 1; `para` and `status` live across the
-        // call and both carry their own cbSize. The return value is
-        // ignored deliberately -- a FALSE return is how "revoked" and
-        // "could not check" are both reported, and status.dwError is
-        // what distinguishes them.
-        unsafe {
-            capi::CertVerifyRevocation(
-                capi::X509_ASN_ENCODING,
-                capi::CERT_CONTEXT_REVOCATION_TYPE,
-                1,
-                contexts.as_ptr(),
-                0,
-                std::ptr::from_ref(&para),
-                std::ptr::from_mut(&mut status),
-            );
-        }
+        let mut stores: [capi::HCERTSTORE; 1] = [store.0];
+        let para_with_stores = capi::CERT_REVOCATION_PARA {
+            cCertStore: 1,
+            rgCertStore: stores.as_mut_ptr(),
+            ..para
+        };
+        let with_stores = verify_revocation(&contexts, 0, &para_with_stores);
 
         out.push(RevocationProbe {
             index,
@@ -583,9 +671,83 @@ pub fn probe_revocation(
             crl_found_for_cert: !found_for.is_null(),
             verify_error: status.dwError,
             verify_reason: status.dwReason,
+            verify_error_with_stores: with_stores.dwError,
+            freshness_time: (status.fHasFreshnessTime != 0).then_some(status.dwFreshnessTime),
         });
     }
     Ok(out)
+}
+
+/// Put the whole chain to the provider in one call, the way the engine
+/// plausibly does.
+///
+/// `chain` is leaf-first and includes the anchor. Every certificate but
+/// the anchor goes in as a context, the anchor goes in as `pIssuerCert`,
+/// the store holding the path and the CRLs is offered both as
+/// `rgCertStore` and as `hCrlStore`, and `CERT_VERIFY_REV_CHAIN_FLAG`
+/// tells the provider that the contexts are a chain, leaf first.
+///
+/// This is the second half of the configuration question
+/// [`RevocationProbe::verify_error_with_stores`] opens. One certificate
+/// at a time with no issuer stores is the configuration this crate has
+/// been using; a whole chain with stores is the one
+/// `CertGetCertificateChain` is likely to use internally. If the 54
+/// `CRYPT_E_NO_REVOCATION_CHECK` certificates come back determinate
+/// here, they were never a statement about the corpus.
+///
+/// Returns `None` for a chain with nothing to ask about, meaning fewer
+/// than two certificates.
+///
+/// # Errors
+///
+/// When a store cannot be opened, or a certificate in `chain` is one
+/// `CryptoAPI` will not decode.
+pub fn probe_revocation_as_chain(
+    chain: &[Vec<u8>],
+    crls: &[Vec<u8>],
+    at_unix: Option<u64>,
+) -> io::Result<Option<ChainProbe>> {
+    if chain.len() < 2 {
+        return Ok(None);
+    }
+    let store = Store::memory(chain)?;
+    store.add_crls(crls)?;
+    let mut ft = filetime(at_unix);
+    let ft_ptr = ft.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
+
+    let ctxs = chain
+        .iter()
+        .map(|der| CertCtx::new(der))
+        .collect::<io::Result<Vec<_>>>()?;
+    // The length was checked above; this is the same guard again as a
+    // let-else so the function holds no panic at all.
+    let Some((anchor, rest)) = ctxs.split_last() else {
+        return Ok(None);
+    };
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let contexts = rest
+        .iter()
+        .map(|c| c.0.cast_const().cast::<core::ffi::c_void>())
+        .collect::<Vec<_>>();
+
+    let mut stores: [capi::HCERTSTORE; 1] = [store.0];
+    let para = capi::CERT_REVOCATION_PARA {
+        cbSize: REV_PARA_SIZE,
+        pIssuerCert: anchor.0,
+        cCertStore: 1,
+        rgCertStore: stores.as_mut_ptr(),
+        hCrlStore: store.0,
+        pftTimeToUse: ft_ptr,
+    };
+    let status = verify_revocation(&contexts, capi::CERT_VERIFY_REV_CHAIN_FLAG, &para);
+
+    Ok(Some(ChainProbe {
+        error: status.dwError,
+        reason: status.dwReason,
+        stopped_at: status.dwIndex,
+    }))
 }
 
 /// Ask the chain engine about one chain.

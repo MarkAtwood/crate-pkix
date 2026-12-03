@@ -35,7 +35,10 @@
 
 use std::io;
 
-use pkix_capi_sys::{ChainOutcome, describe_revocation_error, probe_revocation, verify_chain};
+use pkix_capi_sys::{
+    ChainOutcome, describe_revocation_error, probe_revocation, probe_revocation_as_chain,
+    verify_chain,
+};
 
 /// Set to `1` to print a line per chain naming the CRL counts and the
 /// verdict. Off by default: 248 lines is what an experiment wants and
@@ -119,13 +122,15 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             Ok(probes) => {
                 for probe in probes {
                     eprintln!(
-                        "capi-probe:   [{}] for_cert={} by_issuer={} verify={:#010x} {} reason={} :: {}",
+                        "capi-probe:   [{}] for_cert={} by_issuer={} verify={:#010x} {} reason={} stores={:#010x} {} :: {}",
                         probe.index,
                         probe.crl_found_for_cert,
                         probe.crl_found_by_issuer,
                         probe.verify_error,
                         describe_revocation_error(probe.verify_error),
                         probe.verify_reason,
+                        probe.verify_error_with_stores,
+                        describe_revocation_error(probe.verify_error_with_stores),
                         chain.label,
                     );
                 }
@@ -133,6 +138,26 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             // A probe that cannot run is diagnostic output failing, not
             // a verdict: say so and leave the verdict alone.
             Err(e) => eprintln!("capi-probe:   UNAVAILABLE ({e}) :: {}", chain.label),
+        }
+
+        // And the same question asked the way the engine plausibly asks
+        // it: the whole chain in one call, with the path offered as
+        // issuer stores. A CRYPT_E_NO_REVOCATION_CHECK above that comes
+        // back determinate here was never CryptoAPI's answer about the
+        // corpus.
+        match probe_revocation_as_chain(&chain.certs_der, &chain.crls, chain.validation_time_unix) {
+            Ok(Some(probe)) => eprintln!(
+                "capi-chain:   error={:#010x} {} reason={} stopped_at={} :: {}",
+                probe.error,
+                describe_revocation_error(probe.error),
+                probe.reason,
+                probe.stopped_at,
+                chain.label,
+            ),
+            // Too short to ask about; the per-certificate lines above
+            // already say everything there is to say.
+            Ok(None) => {}
+            Err(e) => eprintln!("capi-chain:   UNAVAILABLE ({e}) :: {}", chain.label),
         }
     }
 
