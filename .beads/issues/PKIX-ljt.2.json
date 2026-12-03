@@ -2,18 +2,22 @@
   "id": "PKIX-ljt.2",
   "title": "pkix-truststore-system: OS-native trust store loading",
   "description": "macOS, Windows, iOS, Android. Currently a stub. Old tracker: PKIX-8h87",
-  "status": "open",
+  "notes": "2026-12-03: not a stub, and has not been for some time. Closing.\n\nThis bead was filed 2026-06-15 saying \"macOS, Windows, iOS, Android.\nCurrently a stub.\" The crate is at 0.5.0 with three working backends:\nthe portable bundle and directory reader, the macOS Keychain backend,\nand the Windows ROOT backend. The two native ones are compiled and run\non macos-latest and windows-latest on every change to the crate, and the\nWindows DISALLOWED subtraction is verified by a runner that writes a deny\nentry, checks exactly one anchor disappears, and removes it again\n(PKIX-29w8).\n\niOS and Android: out of scope as of today, by Mark's decision, and\nrecorded in the crate docs as a decision rather than a gap. iOS could\nnot have worked as filed -- apple.rs reads SecTrustSettings and that\nmodule is cfg(target_os = \"macos\") in security-framework itself, so an\niOS build selecting it did not compile at all.\n\nTHIS BEAD'S REAL COST was downstream, which is the reason for writing\nany of this down. The workspace README listed \"OS-native trust store\nloading (pkix-truststore-system, stub only)\" under \"Not yet\nimplemented\", and that claim traces straight to this bead. Anyone\nsizing up the workspace read that the crate did not exist. Corrected in\nthe same commit.\n\nThe crate's own README was worse. It still said \"The Windows backend\ndoes not consult the DISALLOWED store, so an administrator's explicit\ndistrust is not subtracted\" -- a false claim about a security property,\nin the direction of understating what the crate does, five commits after\nit was fixed and verified. Also corrected.\n\nWhat remains on the crate is tracked where it belongs: PKIX-77k9.2.1 has\nthe Apple System/Admin/User ordering question and the unmeasurable\nanchor counts, and PKIX-eou0 has the deduplication question.",
+  "status": "closed",
   "priority": 3,
   "issue_type": "feature",
-  "created_by": "Mark Atwood",
   "created_at": "2026-06-15T17:54:44Z",
-  "updated_at": "2026-06-15T17:54:44Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-03T16:55:40.739057203Z",
+  "closed_at": "2026-12-03T16:55:40.739057203Z",
+  "close_reason": "Not a stub: portable, macOS Keychain and Windows ROOT backends all work and the native two are CI-verified on real runners. iOS and Android are out of scope by decision as of 2026-12-03. Remaining questions live on PKIX-77k9.2.1 and PKIX-eou0.",
   "dependencies": [
     {
+      "issue_id": "",
       "depends_on_id": "PKIX-ljt",
-      "dep_type": "parent_child",
-      "created_by": "Mark Atwood",
-      "created_at": "2026-06-15T10:54:43Z"
+      "type": "",
+      "created_at": "2026-06-15T10:54:43Z",
+      "created_by": "Mark Atwood"
     }
   ]
 }

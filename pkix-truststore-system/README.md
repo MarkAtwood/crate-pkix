@@ -12,6 +12,41 @@ let anchors = pkix_truststore_system::from_system()?;
 # Ok::<(), pkix_truststore_system::Error>(())
 ```
 
+## On Windows, macOS and iOS, consider the platform's own verifier
+
+For the most common reason to want the native backends, they are the wrong
+tool. If the job is web-PKI TLS on one of those platforms — validating a
+server certificate the way the rest of the machine would — then what you
+want is the platform's *verifier*, not its anchors: SChannel and CryptoAPI
+on Windows, `SecTrust` on Apple platforms. Handing this crate's anchors to a
+Rust verifier gets you the operating system's root set, incompletely, with
+none of the operating system's policy.
+
+Windows enumeration is permanently incomplete, because the `ROOT` store is a
+cache of the roots the machine has needed rather than the set Windows
+trusts; Apple records trust per certificate, per domain *and per purpose*,
+so flattening it to a list of anchors drops the purpose; and iOS cannot be
+enumerated at all, which is why it has no native backend here.
+
+### So when is this crate the right answer
+
+Only the first of these is about anchors.
+
+- **Not web-PKI TLS.** A platform verifier answers one question: is this a
+  good server-auth chain for the web PKI, by my policy, now. S/MIME,
+  attribute certificates, DANE-TA, mDL trust bundles, eUICC roots and
+  document signing are not that question and it will not answer them.
+- **You need to know why.** An operating system returns a verdict you
+  cannot audit. If a refusal has to be explained, or lints and profiles
+  have to run over the result, a platform verifier structurally cannot do
+  it.
+- **Validation at a pinned time.** `pkix-path` takes the moment to evaluate
+  against. No platform verifier offers that.
+
+On Linux, the BSDs, illumos, Android and inside containers none of this
+applies: there is no platform verifier to prefer, the store is a file, and
+the portable reader is simply the right answer.
+
 ## Portable first, per-OS second
 
 `SSL_CERT_FILE` and `SSL_CERT_DIR` are consulted first. They are the OpenSSL
@@ -56,16 +91,31 @@ The macOS and Windows backends are compiled and run on `macos-latest` and
 `Source::Native` and returns a non-empty anchor set on both, read through
 Keychain trust settings and through CryptoAPI's `ROOT` store respectively.
 
+Both native backends subtract what the platform records as explicitly
+distrusted — the `DISALLOWED` store on Windows, a `Deny` trust setting on
+macOS — and report how many they removed as `LoadReport::distrusted`, so an
+operator can see a deny list took effect instead of inferring it from a
+total. The Windows subtraction is verified on a runner that writes a deny
+entry, checks exactly one anchor disappears, and removes it again.
+
 What that does not establish:
 
-- iOS and Android are unverified. iOS shares this crate's Apple path but not
-  its entitlements, and no runner exists for either.
-- The Windows backend does not consult the `DISALLOWED` store, so an
-  administrator's explicit distrust is not subtracted. The Apple backend does
-  honour `Deny`.
 - Anchor sets are unmeasured. A runner's trust store is not a user's, so no
-  claim is made about how many anchors either backend returns, in what order,
-  or which it rejects.
+  claim is made about how many anchors either backend returns, in what
+  order, or which it rejects.
+
+Two limits are settled rather than pending:
+
+- **Windows auto-update roots are a ceiling, not a task.** Modern Windows
+  ships a small root set and pulls the rest on demand, so a root never yet
+  needed on this machine is absent from the store and a chain Windows itself
+  would complete can fail here. There is no supported way to trigger that
+  fetch from outside CryptoAPI's own chain engine. It fails closed.
+- **iOS and Android have no native backend, by decision.** The Apple
+  backend reads `SecTrustSettings`, which is macOS-only in the dependency
+  itself, and iOS exposes no equivalent API to port it to. Android's trust
+  is a certificate directory, which the portable reader already handles.
+  Both take the portable path.
 
 ## License
 

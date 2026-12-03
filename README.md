@@ -278,10 +278,20 @@ as **PKIX-vb4o**.
 - TLSRPT report compression (RFC 8460 §5.2, a SHOULD) — needs a gzip
   dependency; `ReportFilename` already distinguishes `json` from `json.gz`
 - Composite post-quantum + classical signature verification (`pkix-composite`, stub only)
-- OS-native trust store loading (`pkix-truststore-system`, stub only)
 - PKCS#11 / HSM trust store adapter (`pkix-truststore-pkcs11`, stub only)
 
-Stub crates are tracked as epic **PKIX-ljt** (4 items).
+Stub crates are tracked as epic **PKIX-ljt**.
+
+`pkix-truststore-system` was on that list and is not a stub: the portable
+bundle and directory reader, the macOS Keychain backend and the Windows
+`ROOT` backend all work, and the two native ones are compiled and run on
+`macos-latest` and `windows-latest` on every change to the crate. Its
+limits are now stated rather than pending — Windows enumeration is
+permanently incomplete because the OS fetches roots on demand, and iOS
+and Android have no native backend by decision. Read the crate's
+"consider the platform's own verifier" section before reaching for it on
+Windows, macOS or iOS: for web-PKI TLS there, the platform's verifier is
+the right tool and this crate is not.
 
 ### Review debt
 

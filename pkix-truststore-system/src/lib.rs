@@ -9,6 +9,56 @@
 //! # Ok::<(), pkix_truststore_system::Error>(())
 //! ```
 //!
+//! # On Windows, macOS and iOS, consider the platform's own verifier
+//!
+//! Read this before adopting the native backends, because for the most
+//! common reason to want them they are the wrong tool.
+//!
+//! If the job is web-PKI TLS on one of those platforms -- validating a
+//! server certificate the way the rest of the machine would -- then what
+//! you want is the platform's verifier, not its anchors. `SChannel` and
+//! CryptoAPI on Windows, `SecTrust` on Apple platforms. Handing this
+//! crate's anchors to a Rust verifier gets you a hybrid that is worse
+//! than either pure option: the operating system's root set,
+//! incompletely, with none of the operating system's policy.
+//!
+//! Three reasons, each of them a measured property of those platforms
+//! and not a guess:
+//!
+//! - **Windows enumeration is permanently incomplete.** The `ROOT`
+//!   store is a cache of the roots this machine has needed, not the set
+//!   Windows trusts. See "Ceiling: Windows auto-update roots" below.
+//! - **Apple trust is a table, not a list.** `SecTrustSettings` records
+//!   a decision per certificate, per domain *and per purpose*. Reducing
+//!   it to a list of anchors drops the purpose dimension, so a root
+//!   trusted for S/MIME and not for TLS arrives indistinguishable from
+//!   one trusted for both.
+//! - **iOS cannot be enumerated at all**, which is why it has no native
+//!   backend here. See "Scope" below.
+//!
+//! # So when is this crate the right answer
+//!
+//! Three cases, and note that only the first is about anchors.
+//!
+//! - **Not web-PKI TLS.** A platform verifier answers one question: is
+//!   this a good server-auth chain for the web PKI, by my policy, now.
+//!   S/MIME, attribute certificates, DANE-TA, mDL trust bundles, eUICC
+//!   roots and document signing are not that question, and it will not
+//!   answer them. The machine's roots may still be the right starting
+//!   set.
+//! - **You need to know why.** An operating system hands back a verdict
+//!   you cannot audit. If a refusal has to be explained, or lints and
+//!   profiles have to run over the result, the platform verifier
+//!   structurally cannot do it -- that is the same reason Windows
+//!   cannot be asked for its effective anchor set.
+//! - **Validation at a pinned time.** `pkix-path` takes the moment to
+//!   evaluate against, which is what makes a fixed-window test corpus
+//!   reproducible. No platform verifier offers it.
+//!
+//! On Linux, the BSDs, illumos, Android and inside containers none of
+//! this applies: there is no platform verifier to prefer, the store is
+//! a file, and the portable reader below is simply the right answer.
+//!
 //! # Design: portable first, per-OS second
 //!
 //! Nothing in this workspace is nailed to an operating system, and this
