@@ -4,11 +4,28 @@
 //! validation against a fixed anchor, which is where the guards against
 //! superlinear work live. Signature checking is stubbed out so the
 //! fuzzer can get that far; see `pkix_fuzz`'s module documentation.
+//!
+//! The input is read as a *concatenation* of certificates rather than
+//! as one, so the chain can hold several. At one certificate it could
+//! not reach `check_inputs`' pairwise duplicate scan at all -- the
+//! inner loop starts at `i + 1` -- which is half the reason this target
+//! exists.
+//!
+//! Concatenation rather than splitting the buffer, because the corpus
+//! is seeded with whole certificates: cutting one in half leaves
+//! neither side decodable, and the seeds stop earning their keep.
+//! Measured, on this corpus: splitting dropped coverage from 2614 to
+//! 1661. Appending a second certificate is also a mutation libFuzzer
+//! can discover, while reassembling two halves of a split is not.
+//!
+//! `validate_path`'s chain-length bound stays out of reach either way
+//! -- it trips above `max_chain_certs`, which no plausible mutation of
+//! a seed will build -- so this target does not claim it.
 #![no_main]
 
 use std::sync::OnceLock;
 
-use der::Decode as _;
+use der::{Decode as _, Reader as _, SliceReader};
 use libfuzzer_sys::fuzz_target;
 use pkix_fuzz::{AcceptAll, NOW};
 use pkix_path::{ValidationPolicy, validate_path};
@@ -29,10 +46,32 @@ fn anchors() -> &'static [TrustAnchor] {
     })
 }
 
+/// How many certificates to take from one input.
+///
+/// `max_chain_certs` is far above anything a mutated seed reaches, so
+/// this is a bound on the fuzzer's own time rather than a reflection of
+/// the validator's limit: a pathological input should not spend the
+/// budget decoding.
+const MAX_CERTS: usize = 8;
+
 fuzz_target!(|data: &[u8]| {
-    let Ok(cert) = Certificate::from_der(data) else {
+    let Ok(mut reader) = SliceReader::new(data) else {
         return;
     };
+
+    let mut chain = Vec::new();
+    while !reader.is_finished() && chain.len() < MAX_CERTS {
+        match Certificate::decode(&mut reader) {
+            Ok(cert) => chain.push(cert),
+            // Trailing bytes that are not a certificate are ordinary:
+            // take what was read and validate that.
+            Err(_) => break,
+        }
+    }
+    if chain.is_empty() {
+        return;
+    }
+
     let policy = ValidationPolicy::new(NOW);
-    let _ = validate_path(&[cert], anchors(), &policy, &AcceptAll);
+    let _ = validate_path(&chain, anchors(), &policy, &AcceptAll);
 });

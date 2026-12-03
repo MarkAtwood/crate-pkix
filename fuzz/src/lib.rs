@@ -5,8 +5,11 @@
 //! A fuzzer will never stumble on a valid signature, so a target that
 //! gates on real cryptography spends its whole budget being rejected at
 //! the signature check and never reaches the code the DoS guards in
-//! `pkix-path` were written for -- the pairwise duplicate scan, the
-//! per-RDN AVA cap, the chain-length bound. [`AcceptAll`] returns
+//! `pkix-path` were written for -- the pairwise duplicate scan and the
+//! per-RDN AVA cap. (Not the chain-length bound: it trips above
+//! `max_chain_certs`, which no mutation of a seeded certificate will
+//! reach, and `cert_parse` says so rather than implying otherwise.)
+//! [`AcceptAll`] returns
 //! `Ok(())` without looking at anything, which is wrong for validation
 //! and right for coverage.
 //!

@@ -54,6 +54,38 @@ def seed_copies(target: str, patterns: list[str]) -> int:
     return n
 
 
+def seed_chains() -> int:
+    """Concatenated end-entity + CA pairs for `cert_parse`.
+
+    The target reads its input as a concatenation of certificates, and
+    a one-certificate chain cannot reach `check_inputs`' pairwise
+    duplicate scan. Seeding the two-certificate shape means that code
+    is exercised from the first iteration rather than only once the
+    mutator happens to append one certificate to another.
+    """
+    certs = ROOT / "pkix-path/tests/pkits/certs"
+    out = CORPUS / "cert_parse"
+    out.mkdir(parents=True, exist_ok=True)
+    pairs = [
+        ("ValidCertificatePathTest1EE.crt", "GoodCACert.crt"),
+        ("InvalidNameChainingTest1EE.crt", "GoodCACert.crt"),
+        ("ValidCertificatePathTest1EE.crt", "TrustAnchorRootCertificate.crt"),
+        # A chain holding the same certificate twice: the duplicate scan
+        # is the point, so give it a duplicate.
+        ("GoodCACert.crt", "GoodCACert.crt"),
+    ]
+    made = 0
+    for leaf, issuer in pairs:
+        a, b = certs / leaf, certs / issuer
+        if not (a.is_file() and b.is_file()):
+            continue
+        (out / f"chain-{made:02d}-{a.stem}-{b.stem}").write_bytes(
+            a.read_bytes() + b.read_bytes()
+        )
+        made += 1
+    return made
+
+
 def seed_name_pairs() -> tuple[int, int]:
     """Build knob+issuer+subject buffers. Needs `cryptography`."""
     try:
@@ -91,6 +123,8 @@ def seed_name_pairs() -> tuple[int, int]:
 def main() -> int:
     for target, patterns in COPIED.items():
         print(f"  {target:12} {seed_copies(target, patterns):4} seeds")
+
+    print(f"  {'cert_parse':12} {seed_chains():4} concatenated chains")
 
     made, exact = seed_name_pairs()
     if made < 0:

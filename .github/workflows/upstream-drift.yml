@@ -88,8 +88,12 @@ jobs:
           set -euo pipefail
           title="spec drift: a specification this workspace implements has moved"
 
+          # Shared by both jobs here, each creating it with `|| true`,
+          # so on a fresh repository whichever runs first wins. The
+          # description has to cover both, or the winner silently
+          # decides what the shared label appears to mean.
           gh label create spec-drift \
-            --description "An RFC this workspace implements was obsoleted or updated" \
+            --description "A specification this workspace implements or cites has moved" \
             --color 1D76DB 2>/dev/null || true
 
           {
@@ -185,8 +189,12 @@ jobs:
           set -euo pipefail
           title="spec drift: a CA/B Forum section this workspace cites is gone"
 
+          # Shared by both jobs here, each creating it with `|| true`,
+          # so on a fresh repository whichever runs first wins. The
+          # description has to cover both, or the winner silently
+          # decides what the shared label appears to mean.
           gh label create spec-drift \
-            --description "An RFC this workspace implements was obsoleted or updated" \
+            --description "A specification this workspace implements or cites has moved" \
             --color 1D76DB 2>/dev/null || true
 
           {

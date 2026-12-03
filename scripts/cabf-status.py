@@ -57,14 +57,21 @@ BR_URL = "https://raw.githubusercontent.com/cabforum/servercert/main/docs/BR.md"
 #: failure to look.
 OK, FINDING, UNAVAILABLE = 0, 1, 2
 
-#: Both citation forms this workspace uses. `cabf-tls-br-7.1.2.7.8` is
-#: the `spec_section_id` shape, machine-readable and the one an
-#: operator deviates by. `TLS BR §7.2.1` is the prose shape, used in
-#: rustdoc and in the Markdown, and it reaches sections no lint has an
-#: id for -- the CRL profile in §7.2 is cited in prose only. Watching
-#: one form and not the other would leave those unguarded.
+#: Every citation form this workspace uses.
+#:
+#: `spec_section_id` is written two ways, and both are live:
+#: `cabf-tls-br-7.1.2.7.8` on most lints and `cabf-br-tls-7.2.1` on the
+#: five CRL-profile ones. Matching only the first spelling left those
+#: five invisible to this check, which is the failure it exists to
+#: prevent, so both orderings are matched rather than one being
+#: declared canonical by a script nobody reads.
+#:
+#: `TLS BR §7.1` is the prose shape, used in rustdoc and Markdown,
+#: and it reaches sections no lint has an id for -- §3.2.2.9 and
+#: §7.1.4.2 among them.
 CITATION = re.compile(
-    r"cabf-tls-br-(\d+(?:\.\d+)*)|TLS BR\s*\u00a7\s*(\d+(?:\.\d+)*)"
+    r"cabf-(?:tls-br|br-tls)-(\d+(?:\.\d+)*)"
+    r"|TLS BR\s*\u00a7\s*(\d+(?:\.\d+)*)"
 )
 
 #: A BR heading: one to six hashes, the section number, the title.

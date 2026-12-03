@@ -17,7 +17,6 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 der             = { version = "0.8", default-features = false, features = ["alloc", "oid"] }
 x509-cert       = { version = "0.3", default-features = false }
-spki            = { version = "0.8", default-features = false, features = ["alloc"] }
 pkix-path       = { path = "../pkix-path" }
 pkix-truststore = { path = "../pkix-truststore" }
 pkix-revocation = { path = "../pkix-revocation", features = ["crl", "ocsp"] }
