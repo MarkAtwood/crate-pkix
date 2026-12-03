@@ -208,6 +208,33 @@ members = [
 # anchor_path_len.rs and two generated-chain tests where pkix-path and
 # OpenSSL now agree and previously did not. PKIX-zr0n, Mark's ruling.
 
+# pkix-truststore-system 0.5.0, the first bump after the 2026-12-03
+# release. Minor: LoadReport gains a public `distrusted` field, which is
+# additive because the struct is #[non_exhaustive].
+#
+# The Windows backend now subtracts the DISALLOWED store. It read ROOT
+# from both hives and nothing else, so a root an administrator distrusted
+# without removing was still returned as a trust anchor -- the one gap in
+# that backend that was a defect rather than a platform limit, and the
+# reason its module said a deployment relying on DISALLOWED should not use
+# it yet. Shipped at 0.4.0 with the gap documented, on Mark's ruling, and
+# closed immediately after. PKIX-29w8.
+#
+# Certificates are compared by whole DER rather than by subject: a
+# distinguished name identifies several different certificates across the
+# vendored stores this workspace tests against, so subtracting by name
+# would remove one nobody distrusted.
+#
+# `distrusted` is reported rather than folded into `skipped`, because
+# skipped means this crate failed to handle an entry while distrusted
+# means it handled one exactly right. The Apple backend already excluded
+# Deny settings and now counts them the same way, so the field means the
+# same thing on both platforms.
+#
+# Auto-update roots remain missing and are a ceiling rather than a task:
+# Windows fetches roots on demand through its own chain engine and there
+# is no supported way to trigger that from outside it.
+
 # Dec-2026 pkix-ct wave. pkix-ct 0.5.0 and pkix-ct-google 0.2.0. The
 # review of pkix-ct's public API (PKIX-ppbr, 40 findings) added
 # CtLogList::{remove, clear, contains_log_id, try_extend, set_window} and
@@ -378,7 +405,7 @@ pkix-truststore       = { path = "pkix-truststore",       version = "0.5.0" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.0" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.0" }
-pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.4.0" }
+pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.5.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }
 pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" }
 pkix-policy-zlint       = { path = "pkix-policy-zlint",       version = "0.3.0" }

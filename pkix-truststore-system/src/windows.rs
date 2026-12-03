@@ -13,8 +13,8 @@
 //!
 //! # What it reads
 //!
-//! The `ROOT` system store, from both the local-machine and
-//! current-user hives. Windows presents trust as the union of the two:
+//! The `ROOT` system store minus the `DISALLOWED` store, from both the
+//! local-machine and current-user hives. Windows presents trust as the union of the two:
 //! the machine store holds what Microsoft ships and what an
 //! administrator or Group Policy installed, the user store holds what
 //! the logged-in user added. A client that read only one would disagree
@@ -23,16 +23,9 @@
 //! # What it does not do
 //!
 //! Windows has no equivalent of reading a flat trusted-root list and
-//! being done. Two real gaps are worth naming rather than hiding:
+//! being done. The `DISALLOWED` store is now subtracted (PKIX-29w8); one
+//! real gap is left, and it is structural rather than unfinished:
 //!
-//! - **The `DISALLOWED` store is not consulted.** Windows records
-//!   explicitly distrusted certificates separately, and this backend
-//!   does not subtract them, so a root an administrator distrusted
-//!   without removing would still be returned. That is the same class
-//!   of mistake the Apple backend avoids by honouring `Deny`, and it is
-//!   unimplemented here only because it needs a second store read whose
-//!   behaviour I cannot observe. A deployment that relies on
-//!   `DISALLOWED` should not use this backend yet.
 //! - **Auto-update roots are not fetched.** Modern Windows ships a
 //!   small root set and pulls the rest on demand when a chain needs
 //!   them. A root that has never been needed on this machine is not in
@@ -54,7 +47,36 @@ use crate::Found;
 pub(crate) fn load() -> Option<Found> {
     let mut anchors = Vec::new();
     let mut skipped = 0usize;
+    let mut distrusted = 0usize;
     let mut any_store_opened = false;
+
+    // The deny list first, because a root has to be checked against it
+    // before it becomes an anchor.
+    //
+    // Compared by whole DER rather than by subject: a distinguished name
+    // identifies several different certificates across the vendored
+    // stores this workspace tests against, so subtracting by name would
+    // remove a certificate nobody distrusted. Exact bytes are the only
+    // identity Windows and this crate are certain to agree on.
+    //
+    // Both hives, for the same reason `ROOT` reads both: an administrator
+    // distrusts machine-wide and a user distrusts for themselves, and
+    // honouring one and not the other would be arbitrary. A hive that
+    // will not open contributes nothing rather than failing the load --
+    // `DISALLOWED` is frequently absent or empty, which is not an error.
+    let denied: std::collections::HashSet<Vec<u8>> = [
+        CertStore::open_local_machine("Disallowed"),
+        CertStore::open_current_user("Disallowed"),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|store| {
+        store
+            .certs()
+            .map(|cert| cert.to_der().to_vec())
+            .collect::<Vec<_>>()
+    })
+    .collect();
 
     // Machine store first, then user: same ordering rationale as the
     // Apple backend, and it puts the administrator-controlled set ahead
@@ -67,7 +89,16 @@ pub(crate) fn load() -> Option<Found> {
     for store in stores.into_iter().flatten() {
         any_store_opened = true;
         for cert in store.certs() {
-            match pkix_truststore::from_der(cert.to_der()) {
+            let der = cert.to_der();
+            if denied.contains(der) {
+                // Explicitly distrusted. Excluded, and counted apart
+                // from `skipped`: this entry was handled correctly, and
+                // conflating the two would hide a working deny list
+                // among parse failures.
+                distrusted += 1;
+                continue;
+            }
+            match pkix_truststore::from_der(der) {
                 Ok(anchor) => anchors.push(anchor),
                 Err(_) => skipped += 1,
             }
@@ -77,5 +108,9 @@ pub(crate) fn load() -> Option<Found> {
     if !any_store_opened {
         return None;
     }
-    Some(Found { anchors, skipped })
+    Some(Found {
+        anchors,
+        skipped,
+        distrusted,
+    })
 }

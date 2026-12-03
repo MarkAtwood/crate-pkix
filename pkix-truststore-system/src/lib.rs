@@ -93,14 +93,17 @@
 //!   passing one: the suite prints why it skipped and the runner log is
 //!   read for those lines.
 //!
+//! Both platform backends subtract what the platform records as
+//! explicitly distrusted -- the `DISALLOWED` store on Windows, a `Deny`
+//! trust setting on macOS -- and report how many they removed as
+//! [`LoadReport::distrusted`], so an operator can see a deny list took
+//! effect instead of inferring it from a total.
+//!
 //! What is still not established:
 //!
 //! - **iOS and Android are unverified.** iOS shares this crate's Apple
 //!   path but not its entitlements, and no runner exists for either, so
 //!   neither has been compiled or run.
-//! - **The Windows backend does not consult the `DISALLOWED` store**, so
-//!   an administrator's explicit distrust is not subtracted. That is
-//!   documented in its module. The Apple backend does honour `Deny`.
 //! - **Anchor sets are unmeasured.** A runner's trust store is not a
 //!   user's, so no claim is made about how many anchors either backend
 //!   returns, in what order, or which it rejects — only that the call
@@ -280,6 +283,22 @@ pub struct LoadReport {
     /// a certificate that is not a CA. Worth logging once at startup;
     /// worth investigating if it is most of the store.
     pub skipped: usize,
+    /// How many certificates the platform records as explicitly
+    /// distrusted, and which were therefore left out of the anchors.
+    ///
+    /// Distinct from [`skipped`](Self::skipped) on purpose, and the
+    /// distinction is the point: a skipped entry is one this crate failed
+    /// to handle, while a distrusted one was handled exactly right. An
+    /// operator who put a root on the deny list wants to see that it took
+    /// effect, and a count of zero where they expected one is the signal
+    /// that it did not.
+    ///
+    /// The platforms spell it differently and mean the same thing:
+    /// Windows keeps a `DISALLOWED` store beside `ROOT`, and macOS
+    /// records a `Deny` trust setting against the certificate in the
+    /// Keychain. Both are subtracted, and both land here. Always zero for
+    /// a file-based load, which has no deny list to consult.
+    pub distrusted: usize,
 }
 
 /// Errors from loading a platform trust store.
@@ -521,6 +540,7 @@ fn native_store() -> Option<(Found, NativeStore)> {
 pub(crate) struct Found {
     pub(crate) anchors: Vec<TrustAnchor>,
     pub(crate) skipped: usize,
+    pub(crate) distrusted: usize,
 }
 
 fn finish(source: Source, found: Found) -> Result<(Vec<TrustAnchor>, LoadReport)> {
@@ -533,6 +553,7 @@ fn finish(source: Source, found: Found) -> Result<(Vec<TrustAnchor>, LoadReport)
     let report = LoadReport {
         source,
         loaded: found.anchors.len(),
+        distrusted: found.distrusted,
         skipped: found.skipped,
     };
     Ok((found.anchors, report))
@@ -600,7 +621,12 @@ fn anchors_from_pem(bytes: &[u8]) -> Found {
             Err(_) => skipped += 1,
         }
     }
-    Found { anchors, skipped }
+    Found {
+        anchors,
+        skipped,
+        // A PEM bundle carries no deny list.
+        distrusted: 0,
+    }
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -644,7 +670,12 @@ fn read_cert_dir(dir: &Path) -> std::io::Result<Found> {
             }
         }
     }
-    Ok(Found { anchors, skipped })
+    Ok(Found {
+        anchors,
+        skipped,
+        // A certificate directory carries no deny list.
+        distrusted: 0,
+    })
 }
 
 const _: fn() = || {

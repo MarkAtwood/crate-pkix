@@ -51,6 +51,7 @@ use crate::Found;
 pub(crate) fn load() -> Option<Found> {
     let mut anchors = Vec::new();
     let mut skipped = 0usize;
+    let mut distrusted = 0usize;
     let mut any_domain_read = false;
 
     // Deliberately System first, then Admin, then User: a later domain
@@ -80,6 +81,9 @@ pub(crate) fn load() -> Option<Found> {
                 // Explicitly distrusted by the operator. Excluded, and
                 // not counted as skipped: skipping is for entries we
                 // failed to handle, and this one was handled correctly.
+                // Counted separately so the exclusion is visible -- an
+                // operator who set Deny wants to see it took effect.
+                distrusted += 1;
                 continue;
             }
 
@@ -93,5 +97,9 @@ pub(crate) fn load() -> Option<Found> {
     if !any_domain_read {
         return None;
     }
-    Some(Found { anchors, skipped })
+    Some(Found {
+        anchors,
+        skipped,
+        distrusted,
+    })
 }

@@ -88,3 +88,23 @@ jobs:
         # make: if SSL_CERT_FILE is set on a runner, from_system never
         # consults the platform store and the native-backend test skips.
         run: cargo test -p pkix-truststore-system --all-features -- --nocapture
+
+      - name: Prove the Windows DISALLOWED store is subtracted
+        if: runner.os == 'Windows'
+        # tests/windows_disallowed.rs distrusts a certificate that is
+        # already in ROOT, checks it stops being returned as an anchor,
+        # and deletes the deny entry again -- including when an assertion
+        # fails, so a root is never left on a deny list. It refuses to run
+        # without this variable, because a test that edited a developer's
+        # certificate stores because they typed `cargo test` would be a
+        # worse bug than the one it guards. This is the only place the
+        # variable is set.
+        #
+        # CurrentUser needs no administrator, and the certificate it
+        # distrusts is one the machine already trusts, so nothing new is
+        # trusted at any point.
+        env:
+          PKIX_ALLOW_CERT_STORE_WRITES: "1"
+        run: |
+          cargo test -p pkix-truststore-system --all-features \
+            --test windows_disallowed -- --nocapture --test-threads=1
