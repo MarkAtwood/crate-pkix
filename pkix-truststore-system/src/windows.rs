@@ -14,7 +14,9 @@
 //! # What it reads
 //!
 //! The `ROOT` system store minus the `DISALLOWED` store, from both the
-//! local-machine and current-user hives. Windows presents trust as the union of the two:
+//! local-machine and current-user hives, deduplicated by whole DER --
+//! `CurrentUser\ROOT` is a virtual store presenting the machine roots as
+//! well, so the two hives overlap almost entirely. Windows presents trust as the union of the two:
 //! the machine store holds what Microsoft ships and what an
 //! administrator or Group Policy installed, the user store holds what
 //! the logged-in user added. A client that read only one would disagree
@@ -86,10 +88,27 @@ pub(crate) fn load() -> Option<Found> {
         CertStore::open_current_user("ROOT"),
     ];
 
+    // Seen-set, because the two hives overlap. `CurrentUser\ROOT` on
+    // Windows is a virtual store that already presents the machine roots
+    // alongside anything the user added, so reading both hives offers
+    // nearly every root twice. Emitting it twice would be waste rather
+    // than a security problem -- the same anchor matching twice changes
+    // no verdict -- but it doubles the anchor set a consumer holds, and
+    // it made the count meaningless as a thing to notice a regression
+    // against. Found by the DISALLOWED test: distrusting one certificate
+    // removed two anchors (PKIX-29w8).
+    //
+    // Keyed on whole DER, the same identity the deny list uses.
+    let mut seen: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
+
     for store in stores.into_iter().flatten() {
         any_store_opened = true;
         for cert in store.certs() {
             let der = cert.to_der();
+            if !seen.insert(der.to_vec()) {
+                // Already taken from the other hive.
+                continue;
+            }
             if denied.contains(der) {
                 // Explicitly distrusted. Excluded, and counted apart
                 // from `skipped`: this entry was handled correctly, and

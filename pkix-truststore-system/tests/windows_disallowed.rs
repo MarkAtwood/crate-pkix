@@ -115,6 +115,41 @@ fn a_distrusted_root_is_not_returned_as_an_anchor() {
     );
 }
 
+/// No certificate is returned twice.
+///
+/// `CurrentUser\ROOT` is a virtual store that presents the machine roots
+/// as well as the user's, so reading both hives offers nearly every root
+/// twice. The backend deduplicates by whole DER; without that the anchor
+/// set is about double its true size, which is how this was found --
+/// distrusting one certificate removed two anchors.
+///
+/// Compared by subject and public key rather than by DER, because a
+/// `TrustAnchor` does not retain the bytes it came from. That pair is
+/// what an anchor is for matching purposes, so a duplicate of it is a
+/// duplicate anchor whatever the encoding.
+#[test]
+fn no_anchor_is_returned_twice() {
+    let (anchors, _) = from_system_with_report().expect("the platform store should load");
+    let mut seen = std::collections::HashSet::new();
+    let mut dupes = 0usize;
+    for a in &anchors {
+        let key = (
+            format!("{:?}", a.subject),
+            format!("{:?}", a.subject_public_key_info),
+        );
+        if !seen.insert(key) {
+            dupes += 1;
+        }
+    }
+    assert_eq!(
+        dupes,
+        0,
+        "{dupes} of {} anchors are repeats; the two ROOT hives overlap and \
+         must be deduplicated",
+        anchors.len()
+    );
+}
+
 /// The control. With nothing added, the two loads agree.
 ///
 /// Without this, the test above would pass on a backend whose anchor
