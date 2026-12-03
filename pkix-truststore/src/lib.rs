@@ -666,7 +666,8 @@ fn strip_bom(bytes: &[u8]) -> &[u8] {
 /// failing the whole load would mean three non-conforming roots make
 /// Debian's other 144 unavailable, which is a worse answer than either
 /// accepting them or naming them.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub struct LoadedAnchors {
     /// The anchors that are usable, in input order.
@@ -723,7 +724,8 @@ impl LoadedAnchors {
 }
 
 /// One candidate certificate that could not become a trust anchor.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub struct DeviantAnchor {
     /// 0-based position in the input sequence.

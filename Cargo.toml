@@ -75,14 +75,27 @@ members = [
 # PKIX-7xdt has the gate. It is behind `gates.sh --release-ready` because
 # both of its checks only speak when a manifest or a version moves.
 
-# pkix-truststore 0.4.1. Patch: the public API and the serde wire form
-# are both unchanged. io_error_kind_serde now drives serialization and
-# deserialization from one const table instead of writing
-# format!("{kind:?}") out and matching a hand-written list of the same 20
-# names back in. The old pair agreed only because std's Debug on
-# ErrorKind happens to emit the variant name, which nothing guarantees;
-# a round-trip test over every entry now makes them agree by
-# construction. PKIX-tit4.28 has the reasoning Mark ruled on.
+# pkix-truststore 0.5.0, and pkix-truststore-system 0.4.0 after it.
+#
+# Two changes, and the second is why this is a minor rather than the
+# patch it was first recorded as. io_error_kind_serde now drives
+# serialization and deserialization from one const table instead of
+# writing format!("{kind:?}") out and matching a hand-written list of the
+# same 20 names back in; the old pair agreed only because std's Debug on
+# ErrorKind happens to emit the variant name, which nothing guarantees,
+# and a round-trip test over every entry now makes them agree by
+# construction. That half is invisible to a caller. PKIX-tit4.28.
+#
+# LoadedAnchors and DeviantAnchor gain PartialEq + Eq and the serde
+# derives. Non-negotiable #6 makes the first a MUST for a public result
+# type and the second a SHOULD, and LoadedAnchors is exactly what
+# from_pem and from_der_iter return -- so every anchor inside one could
+# be compared and cached while the thing holding them could not. Adding
+# trait impls to public types is additive API, which this workspace
+# treats as a minor. PKIX-ug5q.
+#
+# pkix-truststore-system follows because it depends on pkix-truststore
+# through this table, the same rule the Nov-2026 wave applied.
 
 # Dec-2026 date-handling wave. Six crates had grown their own copy of
 # Howard Hinnant's calendar algorithms -- three parsers, three formatters
@@ -311,11 +324,11 @@ pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.2" }
 pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.3.0" }
 pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
 pkix-chain            = { path = "pkix-chain",            version = "0.11.0" }
-pkix-truststore       = { path = "pkix-truststore",       version = "0.4.1" }
+pkix-truststore       = { path = "pkix-truststore",       version = "0.5.0" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.0" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.0" }
-pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.3.0" }
+pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.4.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }
 pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" }
 pkix-policy-zlint       = { path = "pkix-policy-zlint",       version = "0.3.0" }

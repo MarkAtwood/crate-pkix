@@ -187,3 +187,51 @@ fn an_unknown_error_kind_degrades_to_other_with_its_message_kept() {
     assert_eq!(back.kind, io::ErrorKind::Other);
     assert_eq!(back.message, "quota exceeded while reading the bundle");
 }
+
+/// `LoadedAnchors` is what `from_pem` and `from_der_iter` return, so it is
+/// the result type AGENTS.md non-negotiable #6 is about.
+///
+/// It derived only `Clone, Debug` until PKIX-ug5q: every anchor inside one
+/// could be compared and serialized while the thing holding them could not,
+/// which made the rule hold for the parts and not for the whole.
+#[test]
+fn loaded_anchors_compares_and_round_trips_as_a_whole() {
+    let pem = std::fs::read("tests/fixtures/ccadb-included-roots.pem")
+        .expect("the vendored CCADB bundle");
+    let loaded = pkix_truststore::from_pem(&pem).expect("a usable bundle");
+    assert!(
+        !loaded.anchors.is_empty(),
+        "the fixture should carry anchors"
+    );
+
+    // PartialEq + Eq, the MUST half of #6.
+    let same = pkix_truststore::from_pem(&pem).expect("a usable bundle");
+    assert_eq!(loaded, same, "two loads of one bundle are the same result");
+
+    // serde, the SHOULD half. The whole result, not a field of it.
+    let json = serde_json::to_string(&loaded).expect("serialize LoadedAnchors");
+    let back: pkix_truststore::LoadedAnchors =
+        serde_json::from_str(&json).expect("deserialize LoadedAnchors");
+    assert_eq!(loaded, back, "a cached result is the result");
+    assert_eq!(back.anchors.len(), loaded.anchors.len());
+    assert_eq!(back.rejected.len(), loaded.rejected.len());
+    assert_eq!(back.deviations.len(), loaded.deviations.len());
+}
+
+/// The deviation list is the half a caller logs, so it has to survive the
+/// trip with its index and defect intact rather than merely in the count.
+#[test]
+fn a_deviation_keeps_its_index_and_defect_across_serde() {
+    let pem = std::fs::read("tests/fixtures/ccadb-included-roots.pem")
+        .expect("the vendored CCADB bundle");
+    let loaded = pkix_truststore::from_pem(&pem).expect("a usable bundle");
+
+    let json = serde_json::to_string(&loaded.deviations).expect("serialize");
+    let back: Vec<pkix_truststore::DeviantAnchor> =
+        serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(back, loaded.deviations);
+    for (a, b) in loaded.deviations.iter().zip(&back) {
+        assert_eq!(a.index, b.index);
+        assert_eq!(a.defect, b.defect);
+    }
+}
