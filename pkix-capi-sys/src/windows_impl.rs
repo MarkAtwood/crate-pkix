@@ -226,6 +226,16 @@ fn describe(status: u32) -> String {
         (capi::CERT_TRUST_IS_PARTIAL_CHAIN, "partial chain"),
         (capi::CERT_TRUST_IS_EXPLICIT_DISTRUST, "explicit distrust"),
         (capi::CERT_TRUST_IS_OFFLINE_REVOCATION, "revocation offline"),
+        // 0x40, and the most common thing this oracle says on PKITS: 19
+        // of its first 25 disagreements were this bit, unnamed and
+        // reported as bare hex. windows-sys binds two constants to 64,
+        // CERT_TRUST_NO_OCSP_FAILOVER_TO_CRL and this one, because the
+        // Windows headers reuse the value across flag groups; in
+        // dwErrorStatus it means this one.
+        (
+            capi::CERT_TRUST_REVOCATION_STATUS_UNKNOWN,
+            "revocation status unknown",
+        ),
     ];
     let mut parts: Vec<&str> = Vec::new();
     let mut remaining = status;
@@ -235,10 +245,16 @@ fn describe(status: u32) -> String {
             remaining &= !bit;
         }
     }
-    if remaining != 0 {
-        return format!("capi: {} (and {remaining:#010x})", parts.join(", "));
+    // Formatted so an all-unnamed status does not read as an empty
+    // reason. The first run printed `capi:  (and 0x00000040)` fourteen
+    // times, which looks like a harness bug rather than a bit this crate
+    // has not been taught to name.
+    match (parts.is_empty(), remaining) {
+        (true, 0) => "capi: rejected, no status bits set".to_owned(),
+        (true, bits) => format!("capi: unnamed status {bits:#010x}"),
+        (false, 0) => format!("capi: {}", parts.join(", ")),
+        (false, bits) => format!("capi: {} and unnamed {bits:#010x}", parts.join(", ")),
     }
-    format!("capi: {}", parts.join(", "))
 }
 
 /// What the chain engine concluded.
