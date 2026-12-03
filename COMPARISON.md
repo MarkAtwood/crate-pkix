@@ -185,8 +185,8 @@ GitHub-hosted `windows-latest` runner.
 
 **It is not in the tables above and deliberately gets no agreement
 percentage.** Its figures come from one CI run rather than from a
-fresh local one, and 15 of its 25 disagreements are an unexplained
-revocation gap, so a percentage would imply more than is known.
+fresh local one, so a percentage would imply a reproducibility the
+other columns have and this one does not.
 Run `47068012160`, 2026-12-03:
 
 | | n |
@@ -317,30 +317,81 @@ closed. This section is the record instead. Anyone who wants to
 carry it upstream has the evidence here and the re-derivation
 commands below.
 
-### Fifteen remain unexplained
+### The other fifteen are a CRL signer and scope gap
 
 capi reports revocation status unknown on 60 of
 213 chains. Most are agreements -- the chain fails for other
-reasons too -- and 19 are disagreements, of which the 4 above are
-understood. The other 15 are 12 from section 4.14
+reasons too -- and 19 are disagreements, of which 4 are the
+name-comparison finding above. The other 15 are 12 from section 4.14
 (`distributionPoint`, `onlySomeReasons`, IDP with `indirectCRL`,
-`cRLIssuer`), plus `4.4.19`, `4.5.4` and `4.5.6`.
+`cRLIssuer`), plus `4.4.19`, `4.5.4` and `4.5.6`. They are an
+ordinary feature gap of the kind the `webpki` column above is full
+of, and the first thing to say about them is what they are not.
 
-All 15 have a byte-exact CRL available, so retrieval by name is not
-the cause, and the probe separates them from the four above: 54
-certificates corpus-wide answer `ISSUED_FOR` **yes** and still get
-`CRYPT_E_NO_REVOCATION_CHECK` from the provider, spread over eleven
-sections and concentrated in 4.14 with 16. That is a different shape
-from the 4.3 finding and is not claimed here as anything yet; it may
-well be freshness or delta-CRL handling, or this crate calling
-`CertVerifyRevocation` in a configuration the engine does not use.
-The concentration is the clue: 31 of section 4.14's 35
-chains report unknown, while all 38 of section 4.13's
-name-constraints chains are determinate. That points at
-distribution-point and indirect-CRL handling rather than at lookup,
-which would be an ordinary feature gap of the kind the `webpki`
-column above is full of -- but it is not established. PKIX-yv70
-carries the open question and the experiment that would settle it.
+**It is not how this crate calls `CertVerifyRevocation`.** That was
+the candidate worth killing first, because it was the one that would
+have made these rows ours. `CERT_REVOCATION_PARA` documents
+`rgCertStore` as the stores *searched for issuer certificates*, and
+says that when it is unset the *default* stores are searched -- which
+on a runner hold no corpus certificates. The probe had been passing
+`cCertStore` 0 since it was written. Two axes were tried:
+
+| configuration change | certificates whose answer changed |
+|---|---:|
+| path certificates offered in `rgCertStore` | **0** of 539 |
+| whole chain in one call, `CERT_VERIFY_REV_CHAIN_FLAG` | **0** of 213 chains |
+
+Not one row moved, corpus-wide, under either. The chain-shaped call
+agrees with the per-certificate calls on all 213 chains: the 127 with
+every certificate determinate return 0, and the 62 holding a
+`CRYPT_E_NO_REVOCATION_CHECK` return exactly that.
+
+**And it is not CRL freshness**, which the corpus answers without
+another experiment. `4.4.11 Invalid Old CRL nextUpdate` and `4.4.12
+Invalid pre2000 CRL nextUpdate` are the vectors built to be stale,
+and on those the provider returns `CRYPT_E_REVOCATION_OFFLINE`, not
+`NO_REVOCATION_CHECK`. CryptoAPI has a distinct code for *I need
+fresher information than I can get* and uses it, so the chains
+getting the other code are not being refused for staleness.
+
+**What they are.** Every one of the 15 fails at the end-entity and
+only there; in all 15 the CA one position up is determined without
+trouble. They sort into three shapes:
+
+*Three where the CRL is signed by a sibling certificate.* On
+`4.4.19`, `4.5.4` and `4.5.6` two certificates share the CRL
+issuer's DN byte-exactly, and the CRL's signature verifies under the
+second one's key, not under the path CA's -- verified locally with
+`cryptography`, not inferred from the vector names. So the lookup
+finds the CRL, `ISSUED_FOR` says it applies, and verifying it with
+`pIssuerCert`'s key fails. The `rgCertStore` result above turns from
+a null into evidence here: the provider was handed the store holding
+the certificate that does verify the CRL and declined anyway, so it
+verifies with `pIssuerCert`'s key and does not search for an
+alternative signer by key identifier. `pkix-revocation`'s
+`signer_discovery` does exactly that search, which is why
+`pkix-path` passes these three.
+
+*Four where no CRL is found for the end-entity at all.* On
+`4.14.24`, `4.14.25`, `4.14.30` and `4.14.33` both `ISSUED_BY` and
+`ISSUED_FOR` come back empty, which is correct arithmetic on the
+names: these are indirect CRLs issued under a `cRLIssuer` name that
+matches neither the certificate's issuer nor the CA's subject.
+CryptoAPI's CRL lookup does not follow `cRLIssuer` from the
+distribution point to get there.
+
+*Eight where a scoped CRL is found and declined.* The rest carry an
+`IssuingDistributionPoint`, an `onlySomeReasons` restriction, or
+both. `ISSUED_FOR` matches them to the certificate and the provider
+will not conclude from them.
+
+Five of the 15 answer `CRYPT_E_REVOCATION_OFFLINE` rather than
+`NO_REVOCATION_CHECK` -- `4.14.7`, `4.14.18`, `4.14.28`, `4.14.30`
+and `4.14.33` -- which says the provider went looking for
+information it could not reach, consistent with it declining the
+supplied CRL and falling back to the distribution point URL on a
+runner with no route to it. Why those five and not the other ten is
+not established, and is the residue PKIX-yv70 keeps.
 
 ### How this oracle is run
 

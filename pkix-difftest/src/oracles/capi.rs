@@ -122,7 +122,7 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             Ok(probes) => {
                 for probe in probes {
                     eprintln!(
-                        "capi-probe:   [{}] for_cert={} by_issuer={} verify={:#010x} {} reason={} stores={:#010x} {} :: {}",
+                        "capi-probe:   [{}] for_cert={} by_issuer={} verify={:#010x} {} reason={} stores={:#010x} {} fresh={:?} :: {}",
                         probe.index,
                         probe.crl_found_for_cert,
                         probe.crl_found_by_issuer,
@@ -131,6 +131,7 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
                         probe.verify_reason,
                         probe.verify_error_with_stores,
                         describe_revocation_error(probe.verify_error_with_stores),
+                        probe.freshness_time,
                         chain.label,
                     );
                 }
