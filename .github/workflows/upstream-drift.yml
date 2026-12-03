@@ -38,6 +38,7 @@ on:
     paths:
       - "scripts/rfc-status.py"
       - "scripts/rfc-manifest.toml"
+      - "scripts/cabf-status.py"
       - ".github/workflows/upstream-drift.yml"
       - ".gitmodules"
   workflow_dispatch:
@@ -142,6 +143,90 @@ jobs:
         if: steps.check.outputs.code == '1'
         run: |
           echo "::error::a specification this workspace implements has moved"
+          exit 1
+
+  cabf-drift:
+    name: forum sections we cite still exist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check cited sections against the Baseline Requirements
+        id: check
+        # Same three outcomes as the RFC job above, kept apart for the
+        # same reason: raising an issue because GitHub was unreachable
+        # would train everyone to ignore the issues.
+        run: |
+          set +e
+          python3 -I scripts/cabf-status.py --check 2>&1 | tee check.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+          if [ "$code" = "2" ]; then
+            echo "::warning::could not read the Baseline Requirements; nothing reported"
+          fi
+
+      - name: Raise or update an issue
+        if: steps.check.outputs.code == '1' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="spec drift: a CA/B Forum section this workspace cites is gone"
+
+          gh label create spec-drift \
+            --description "An RFC this workspace implements was obsoleted or updated" \
+            --color 1D76DB 2>/dev/null || true
+
+          {
+            echo "\`scripts/cabf-status.py\` found a Baseline Requirements"
+            echo "section cited in this tree that the document no longer has."
+            echo
+            echo "The usual cause is a renumbering ballot. 7.1.3 has already"
+            echo "split into 7.1.3.1 and 7.1.3.2 once."
+            echo
+            echo "**Fix the citation and the lint together.** A"
+            echo "\`Lint::spec_section_id\` is the string an operator deviates"
+            echo "from by name, so a lint left citing a section that is gone"
+            echo "keeps firing with a reference nobody can follow. Where the"
+            echo "requirement moved, repoint it; where the requirement was"
+            echo "withdrawn, the lint itself is the question, not its citation."
+            echo
+            echo "[Run log]($RUN_URL)"
+            echo
+            echo '```'
+            head -c 40000 check.log
+            echo '```'
+          } >body.md
+
+          existing=$(gh issue list --state open --label spec-drift \
+            --search "$title in:title" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")] | .[0].number // empty")
+
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+            echo "commented on #$existing"
+          else
+            gh issue create --title "$title" \
+              --label spec-drift --body-file body.md
+          fi
+
+      - name: Fail if a cited section is gone
+        # After the issue, so the issue is filed even when the job fails.
+        if: steps.check.outputs.code == '1'
+        run: |
+          echo "::error::a CA/B Forum section this workspace cites is gone"
           exit 1
 
   corpus-pin-drift:
