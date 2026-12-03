@@ -126,14 +126,19 @@ standing alone.
 # ---------------------------------------------------------------------------
 
 [corpus.limbo]
-# x509-limbo Tier-2, 9,759 chains, 38 ground-truth disagreements, all 38
+# x509-limbo Tier-2, 9,759 chains, 37 ground-truth disagreements, all 37
 # classified in classify-disagreements.py, where each rationale sits next
 # to the group it justifies. The budget is zero and must stay there: a
 # new disagreement now fails this gate until someone says what it is.
 #
 # 33 are scope -- rules this workspace leaves to pkix-lint and
-# pkix-lint-cabf -- 3 are the harness's own configuration, and 2 are
-# corpus expectations disputed on the record.
+# pkix-lint-cabf -- 2 are the harness's own configuration, and 2 are
+# corpus expectations disputed on the record. Counted from the generated
+# per-entry table rather than from this comment, because this comment
+# said 38 and "3 harness" for a while after the real figures were 37 and
+# 2: the empty-GeneralSubtrees fix (PKIX-mg8u) removed one entry and the
+# arithmetic here was not redone. Re-derive with
+# `classify-disagreements.py` before trusting any number in this file.
 #
 # ALL BUT ONE OF THE SCOPE ENTRIES names an owning lint that
 # `lint-coverage.json` records actually firing. The exception is

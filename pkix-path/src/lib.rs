@@ -76,10 +76,26 @@
 //! ## "Belongs to the lint layer" is now also where it is
 //!
 //! Stated plainly, because the sentence above is easy to read as a
-//! promise that something else here catches these: **it now does, for
-//! all 32.** Each of the 32 disagreements classified this way has an
-//! owning lint in `pkix-lint` or `pkix-lint-cabf` that fires on it, out
-//! of an implemented catalogue of 26 lints.
+//! promise that something else here catches these: **it does, for 32 of
+//! the 33.** Each of those 32 has an owning lint in `pkix-lint` or
+//! `pkix-lint-cabf` that fires on it, out of an implemented catalogue of
+//! 26 lints.
+//!
+//! THE THIRTY-THIRD HAS NO OWNING LINT, and is named here rather than
+//! rounded away. `webpki::explicit-curve` is an EC key conveyed as an
+//! X9.62 `SpecifiedECDomain` instead of a `namedCurve` OID, which CA/B
+//! Forum BR 7.1.3.1.2 forbids and RFC 5480 §2.1.1 permits. This crate
+//! reads it deliberately, and no lint in `pkix-lint-cabf` implements the
+//! `namedCurve` requirement -- so for that one rule, "belongs to the
+//! lint layer" currently means nothing checks it. `PKIX-mxj4` is the
+//! lint that makes the claim whole again.
+//!
+//! It was 32 of 32 until the entry was classified, and the honest
+//! reading of that is not that something regressed: the row had been a
+//! ground-truth disagreement with no ledger entry since this crate
+//! gained `specifiedCurve` support, because a committed baseline was not
+//! regenerated when the behaviour changed. Classifying it is what made
+//! the gap visible, and the count moved because the denominator did.
 //!
 //! It was 4 of 32 when the claim was first measured, under `PKIX-x2gx`.
 //! 27 entries named a rule no lint here implemented and 1 named a lint
@@ -101,8 +117,8 @@
 //! the wrong owning document or called a check unreachable that is not;
 //! the corrections are recorded next to the entries they apply to.
 //!
-//! This is measured, not asserted. Of the 35 chains where this crate
-//! currently disagrees with x509-limbo's expected result, 32 are this —
+//! This is measured, not asserted. Of the 37 chains where this crate
+//! currently disagrees with x509-limbo's expected result, 33 are this —
 //! CA/B Forum BR 7.1.4.3 (9), 6.1.5 key sizes (2), RFC 5280 §4.2.1.1 and
 //! §4.2.1.2 `authorityKeyIdentifier` and `subjectKeyIdentifier` (4),
 //! §4.2.1.6 `subjectAltName` shape (2), §4.2.1.10 `nameConstraints` in an
