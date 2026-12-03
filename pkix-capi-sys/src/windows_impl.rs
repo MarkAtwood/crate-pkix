@@ -293,6 +293,227 @@ pub struct ChainReport {
     pub crls_accepted: usize,
 }
 
+/// `at_unix` as a Windows `FILETIME`, which counts 100ns ticks from
+/// 1601-01-01.
+fn filetime(at_unix: Option<u64>) -> Option<FILETIME> {
+    at_unix.map(|secs| {
+        let ticks = EPOCH_TICKS.saturating_add(secs.saturating_mul(10_000_000));
+        FILETIME {
+            dwLowDateTime: u32::try_from(ticks & 0xFFFF_FFFF).unwrap_or(u32::MAX),
+            dwHighDateTime: u32::try_from(ticks >> 32).unwrap_or(u32::MAX),
+        }
+    })
+}
+
+/// `cbSize` for `CERT_REVOCATION_PARA`. See [`ENGINE_CONFIG_SIZE`].
+const REV_PARA_SIZE: u32 = {
+    let n = size_of::<capi::CERT_REVOCATION_PARA>();
+    assert!(
+        n <= u32::MAX as usize,
+        "struct larger than its own size field"
+    );
+    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    {
+        n as u32
+    }
+};
+
+/// `cbSize` for `CERT_REVOCATION_STATUS`. See [`ENGINE_CONFIG_SIZE`].
+const REV_STATUS_SIZE: u32 = {
+    let n = size_of::<capi::CERT_REVOCATION_STATUS>();
+    assert!(
+        n <= u32::MAX as usize,
+        "struct larger than its own size field"
+    );
+    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    {
+        n as u32
+    }
+};
+
+/// A certificate context that frees itself.
+struct CertCtx(*mut capi::CERT_CONTEXT);
+
+impl CertCtx {
+    /// # Errors
+    ///
+    /// When `der` is over 4 GiB, or `CryptoAPI` will not decode it.
+    fn new(der: &[u8]) -> io::Result<Self> {
+        let len = u32::try_from(der.len())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "certificate over 4 GiB"))?;
+        // SAFETY: `der` is live across the call. A null return is the
+        // documented failure and is checked.
+        let ctx = unsafe {
+            capi::CertCreateCertificateContext(capi::X509_ASN_ENCODING, der.as_ptr(), len)
+        };
+        if ctx.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(ctx))
+    }
+}
+
+impl Drop for CertCtx {
+    fn drop(&mut self) {
+        // SAFETY: self.0 came from CertCreateCertificateContext and is
+        // freed once.
+        unsafe {
+            capi::CertFreeCertificateContext(self.0);
+        }
+    }
+}
+
+/// One certificate's revocation probe.
+///
+/// `verify_chain` asks the chain engine, which answers about the chain
+/// as a whole and reports only `CERT_TRUST_*` bits. That is not enough
+/// to tell "the engine never searched the store it was given" from "the
+/// engine searched and could not match a CRL", and those are different
+/// faults with different owners. PKIX-yv70.
+///
+/// So this asks the two questions directly, per certificate, bypassing
+/// the engine entirely.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevocationProbe {
+    /// Position in the chain, leaf = 0.
+    pub index: usize,
+    /// Whether `CertFindCRLInStore` with `CRL_FIND_ISSUED_BY` and the
+    /// issuer certificate found a CRL. This is `CryptoAPI`'s own CRL
+    /// search, matching the CRL's issuer against the issuer
+    /// certificate's subject.
+    pub crl_found_by_issuer: bool,
+    /// `CertVerifyRevocation`'s `dwError`: 0 when the default revocation
+    /// provider reached a determination. This is the provider the chain
+    /// engine itself uses, called here with the CRL store passed
+    /// explicitly through `CERT_REVOCATION_PARA::hCrlStore` -- which is
+    /// the thing `CertGetCertificateChain` offers no way to set.
+    pub verify_error: u32,
+    /// `CertVerifyRevocation`'s `dwReason`, meaningful when the
+    /// certificate was found revoked.
+    pub verify_reason: u32,
+}
+
+/// Names a `CertVerifyRevocation` `dwError`, so a report says why.
+#[must_use]
+pub fn describe_revocation_error(err: u32) -> &'static str {
+    match err {
+        0 => "determined: not revoked",
+        0x8009_2010 => "CRYPT_E_REVOKED",
+        0x8009_2011 => "CRYPT_E_NO_REVOCATION_DLL",
+        0x8009_2012 => "CRYPT_E_NO_REVOCATION_CHECK",
+        0x8009_2013 => "CRYPT_E_REVOCATION_OFFLINE",
+        0x8009_2014 => "CRYPT_E_NOT_IN_REVOCATION_DATABASE",
+        _ => "unnamed",
+    }
+}
+
+/// Probe each certificate's revocation status directly, bypassing the
+/// chain engine.
+///
+/// `chain` is leaf-first and includes the anchor; each certificate is
+/// probed against the next as its issuer, so the anchor itself is not
+/// probed. `crls` and every certificate go into one store, which is
+/// handed to the provider explicitly.
+///
+/// The 2x2 this exists to resolve, for a chain the engine reported as
+/// `revocation status unknown`:
+///
+/// - `crl_found_by_issuer` true and `verify_error` 0: the CRL is in the
+///   store, findable, and usable -- so the engine had everything it
+///   needed and did not use it. The fault is in how this crate drives
+///   `CertGetCertificateChain`, or in that API.
+/// - `crl_found_by_issuer` true, `verify_error`
+///   `CRYPT_E_NO_REVOCATION_CHECK`: the search finds the CRL and the
+///   provider will not apply it. Two parts of `CryptoAPI` disagreeing.
+/// - `crl_found_by_issuer` false: `CryptoAPI`'s own search cannot match
+///   the CRL to the issuer certificate, which is the name-comparison
+///   reading.
+///
+/// # Errors
+///
+/// When a store cannot be opened, or a certificate in `chain` is one
+/// `CryptoAPI` will not decode. A CRL it will not decode is skipped,
+/// as in [`verify_chain`], and an unfindable CRL is a result rather
+/// than an error -- it is the question being asked.
+pub fn probe_revocation(
+    chain: &[Vec<u8>],
+    crls: &[Vec<u8>],
+    at_unix: Option<u64>,
+) -> io::Result<Vec<RevocationProbe>> {
+    let store = Store::memory(chain)?;
+    store.add_crls(crls)?;
+    let mut ft = filetime(at_unix);
+
+    let mut out = Vec::new();
+    for index in 0..chain.len().saturating_sub(1) {
+        let subject = CertCtx::new(&chain[index])?;
+        let issuer = CertCtx::new(&chain[index + 1])?;
+
+        // SAFETY: the store handle is live, and `issuer.0` came from
+        // CertCreateCertificateContext and outlives the call. A null
+        // return means not found, which is the answer being sought
+        // rather than an error. The returned context, when non-null, is
+        // freed immediately below.
+        let found = unsafe {
+            capi::CertFindCRLInStore(
+                store.0,
+                capi::X509_ASN_ENCODING,
+                0,
+                capi::CRL_FIND_ISSUED_BY,
+                issuer.0.cast::<core::ffi::c_void>(),
+                std::ptr::null(),
+            )
+        };
+        if !found.is_null() {
+            // SAFETY: `found` is non-null and came from
+            // CertFindCRLInStore, so it is ours to free exactly once.
+            unsafe {
+                capi::CertFreeCRLContext(found);
+            }
+        }
+
+        let para = capi::CERT_REVOCATION_PARA {
+            cbSize: REV_PARA_SIZE,
+            pIssuerCert: issuer.0,
+            cCertStore: 0,
+            rgCertStore: std::ptr::null_mut(),
+            hCrlStore: store.0,
+            pftTimeToUse: ft.as_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut),
+        };
+        let mut status = capi::CERT_REVOCATION_STATUS {
+            cbSize: REV_STATUS_SIZE,
+            ..Default::default()
+        };
+        let contexts: [*const core::ffi::c_void; 1] = [subject.0.cast::<core::ffi::c_void>()];
+
+        // SAFETY: `contexts` holds one live certificate context and its
+        // length is passed as 1; `para` and `status` live across the
+        // call and both carry their own cbSize. The return value is
+        // ignored deliberately -- a FALSE return is how "revoked" and
+        // "could not check" are both reported, and status.dwError is
+        // what distinguishes them.
+        unsafe {
+            capi::CertVerifyRevocation(
+                capi::X509_ASN_ENCODING,
+                capi::CERT_CONTEXT_REVOCATION_TYPE,
+                1,
+                contexts.as_ptr(),
+                0,
+                std::ptr::from_ref(&para),
+                std::ptr::from_mut(&mut status),
+            );
+        }
+
+        out.push(RevocationProbe {
+            index,
+            crl_found_by_issuer: !found.is_null(),
+            verify_error: status.dwError,
+            verify_reason: status.dwReason,
+        });
+    }
+    Ok(out)
+}
+
 /// Ask the chain engine about one chain.
 ///
 /// `anchors` are the only roots trusted, through `hExclusiveRoot`.
@@ -341,14 +562,7 @@ pub fn verify_chain(
         ..Default::default()
     };
 
-    // `FILETIME` counts 100ns ticks from 1601-01-01.
-    let filetime = at_unix.map(|secs| {
-        let ticks = EPOCH_TICKS.saturating_add(secs.saturating_mul(10_000_000));
-        FILETIME {
-            dwLowDateTime: u32::try_from(ticks & 0xFFFF_FFFF).unwrap_or(u32::MAX),
-            dwHighDateTime: u32::try_from(ticks >> 32).unwrap_or(u32::MAX),
-        }
-    });
+    let filetime = filetime(at_unix);
 
     // Revocation, from the store and nowhere else.
     //

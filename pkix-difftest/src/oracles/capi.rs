@@ -35,7 +35,7 @@
 
 use std::io;
 
-use pkix_capi_sys::{ChainOutcome, verify_chain};
+use pkix_capi_sys::{ChainOutcome, describe_revocation_error, probe_revocation, verify_chain};
 
 /// Set to `1` to print a line per chain naming the CRL counts and the
 /// verdict. Off by default: 248 lines is what an experiment wants and
@@ -104,6 +104,35 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             additional.len(),
             chain.label,
         );
+
+        // The engine reports CERT_TRUST_* bits for the chain as a whole,
+        // which cannot distinguish "never searched the store it was
+        // given" from "searched and could not match a CRL". Those are
+        // different faults with different owners, so ask the two
+        // questions directly, per certificate, bypassing the engine.
+        // PKIX-yv70.
+        //
+        // chain.certs_der is leaf-first and its last element is the
+        // anchor, which is what probe_revocation wants: each
+        // certificate is probed against the next as its issuer.
+        match probe_revocation(&chain.certs_der, &chain.crls, chain.validation_time_unix) {
+            Ok(probes) => {
+                for probe in probes {
+                    eprintln!(
+                        "capi-probe:   [{}] crl_found_by_issuer={} verify={:#010x} {} reason={} :: {}",
+                        probe.index,
+                        probe.crl_found_by_issuer,
+                        probe.verify_error,
+                        describe_revocation_error(probe.verify_error),
+                        probe.verify_reason,
+                        chain.label,
+                    );
+                }
+            }
+            // A probe that cannot run is diagnostic output failing, not
+            // a verdict: say so and leave the verdict alone.
+            Err(e) => eprintln!("capi-probe:   UNAVAILABLE ({e}) :: {}", chain.label),
+        }
     }
 
     Ok(match report.outcome {
