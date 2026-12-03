@@ -381,7 +381,18 @@ pub struct RevocationProbe {
     /// issuer certificate found a CRL. This is `CryptoAPI`'s own CRL
     /// search, matching the CRL's issuer against the issuer
     /// certificate's subject.
+    ///
+    /// A weak predicate, deliberately kept beside the strong one below:
+    /// it says *some* CRL from that issuer is in the store, not that it
+    /// is the one applicable to this certificate. A chain whose CRLs are
+    /// scoped by distribution point or revocation reason can satisfy
+    /// this and still have no usable CRL.
     pub crl_found_by_issuer: bool,
+    /// Whether `CertFindCRLInStore` with `CRL_FIND_ISSUED_FOR` and both
+    /// certificates found a CRL. This is `CryptoAPI` matching a CRL to
+    /// *this* certificate, which is the question revocation actually
+    /// asks, so it is the one to read.
+    pub crl_found_for_cert: bool,
     /// `CertVerifyRevocation`'s `dwError`: 0 when the default revocation
     /// provider reached a determination. This is the provider the chain
     /// engine itself uses, called here with the CRL store passed
@@ -418,16 +429,24 @@ pub fn describe_revocation_error(err: u32) -> &'static str {
 /// The 2x2 this exists to resolve, for a chain the engine reported as
 /// `revocation status unknown`:
 ///
-/// - `crl_found_by_issuer` true and `verify_error` 0: the CRL is in the
-///   store, findable, and usable -- so the engine had everything it
+/// Read `crl_found_for_cert`, not `crl_found_by_issuer`: the first asks
+/// whether a CRL applies to this certificate, the second only whether
+/// one came from its issuer.
+///
+/// - `crl_found_for_cert` true and `verify_error` 0: the CRL is in the
+///   store, applicable, and usable -- so the engine had everything it
 ///   needed and did not use it. The fault is in how this crate drives
 ///   `CertGetCertificateChain`, or in that API.
-/// - `crl_found_by_issuer` true, `verify_error`
-///   `CRYPT_E_NO_REVOCATION_CHECK`: the search finds the CRL and the
-///   provider will not apply it. Two parts of `CryptoAPI` disagreeing.
-/// - `crl_found_by_issuer` false: `CryptoAPI`'s own search cannot match
-///   the CRL to the issuer certificate, which is the name-comparison
-///   reading.
+/// - `crl_found_for_cert` true, `verify_error`
+///   `CRYPT_E_NO_REVOCATION_CHECK`: the search matches the CRL to this
+///   certificate and the provider will not apply it. Two parts of
+///   `CryptoAPI` disagreeing.
+/// - `crl_found_for_cert` false while `crl_found_by_issuer` is true: a
+///   CRL from the issuer is present and `CryptoAPI` does not consider it
+///   applicable here. For a chain whose CRLs carry no scoping that is
+///   the name-comparison reading; for one scoped by distribution point
+///   or revocation reason it is ordinary scope handling, and the two are
+///   told apart by which corpus section the chain is in.
 ///
 /// # Errors
 ///
@@ -472,6 +491,33 @@ pub fn probe_revocation(
             }
         }
 
+        // Probe C: the strong form. CRL_FIND_ISSUED_FOR asks CryptoAPI
+        // whether a CRL in the store applies to THIS certificate,
+        // rather than merely coming from its issuer.
+        let for_para = capi::CRL_FIND_ISSUED_FOR_PARA {
+            pSubjectCert: subject.0,
+            pIssuerCert: issuer.0,
+        };
+        // SAFETY: the store handle is live and `for_para` borrows two
+        // contexts that outlive the call. A null return means not
+        // found, which is an answer; a non-null one is freed below.
+        let found_for = unsafe {
+            capi::CertFindCRLInStore(
+                store.0,
+                capi::X509_ASN_ENCODING,
+                0,
+                capi::CRL_FIND_ISSUED_FOR,
+                std::ptr::from_ref(&for_para).cast::<core::ffi::c_void>(),
+                std::ptr::null(),
+            )
+        };
+        if !found_for.is_null() {
+            // SAFETY: non-null and from CertFindCRLInStore, freed once.
+            unsafe {
+                capi::CertFreeCRLContext(found_for);
+            }
+        }
+
         let para = capi::CERT_REVOCATION_PARA {
             cbSize: REV_PARA_SIZE,
             pIssuerCert: issuer.0,
@@ -507,6 +553,7 @@ pub fn probe_revocation(
         out.push(RevocationProbe {
             index,
             crl_found_by_issuer: !found.is_null(),
+            crl_found_for_cert: !found_for.is_null(),
             verify_error: status.dwError,
             verify_reason: status.dwReason,
         });

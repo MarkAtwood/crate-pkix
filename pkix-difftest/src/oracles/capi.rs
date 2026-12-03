@@ -119,8 +119,9 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             Ok(probes) => {
                 for probe in probes {
                     eprintln!(
-                        "capi-probe:   [{}] crl_found_by_issuer={} verify={:#010x} {} reason={} :: {}",
+                        "capi-probe:   [{}] for_cert={} by_issuer={} verify={:#010x} {} reason={} :: {}",
                         probe.index,
+                        probe.crl_found_for_cert,
                         probe.crl_found_by_issuer,
                         probe.verify_error,
                         describe_revocation_error(probe.verify_error),
