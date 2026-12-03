@@ -147,6 +147,49 @@ libraries being deliberately different rather than one being wrong.
 | 1 | a revocation pkix-path missed | agreement on substance | webpki read a revocation pkix-path did not |
 | 1 | DER strictness | webpki, deliberately | DER strictness |
 
+### One cause no corpus can show
+
+Everything above is a corpus result between `pkix-path` and
+`webpki`. This one is neither, and it is recorded here because the
+alternative is that it goes unrecorded anywhere.
+
+RFC 5280 section 4.1.2.5: *The validity period for a certificate is
+the period of time from notBefore through notAfter, inclusive.* At
+the exact instant of a certificate's `notAfter`, OpenSSL 3.0.13
+reports it expired. `pkix-path`, pyca/cryptography and `webpki` all
+accept it. Three to one, and the specification says *inclusive*.
+
+The mechanism is `X509_cmp_time`, whose return value reserves 0 for
+a parse error and so has no way to say *equal*: equality comes back
+as -1, *earlier*. `check_cert_time` reads that as expired on the
+`notAfter` comparison and as acceptable on the `notBefore` one,
+which is why the difference is asymmetric -- `notBefore` equal to
+the validation time agrees across all four verifiers. It applies at
+every chain position: leaf, intermediate and root.
+
+Confirmed outside the harness, with the `openssl` CLI directly:
+
+```text
+attime 1781006399 (-1): leaf.pem: OK
+attime 1781006400 (+0): error 10 at 0 depth lookup: certificate has expired
+attime 1781006401 (+1): error 10 at 0 depth lookup: certificate has expired
+```
+
+**Why it is not in a table above.** Two reasons, and both are about
+this document's shape rather than about OpenSSL. The tables compare
+`pkix-path` with `webpki`; OpenSSL is one of the harness's oracles
+but is not tabulated here. And no corpus vector lands on the
+boundary -- the window is one second wide, while PKITS and
+x509-limbo both state validity in days -- so this cause has no
+corpus row to appear in. Its source is a generated chain, from the
+property-based harness at PKIX-mg8u, which is the first cause in
+this document to come from one.
+
+It is pinned by
+`pkix-difftest/tests/chaingen.rs::openssl_treats_the_final_instant_of_validity_as_expired`,
+which asserts both sides, so a change in either is noticed rather
+than silently adopted.
+
 ## What `webpki` declines, counted
 
 The reason PKITS is the corpus where the two diverge most, stated as

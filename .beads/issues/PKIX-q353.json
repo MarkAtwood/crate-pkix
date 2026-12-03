@@ -3,13 +3,15 @@
   "title": "COMPARISON.md does not record OpenSSL's exclusive notAfter boundary",
   "description": "RFC 5280 section 4.1.2.5: \"The validity period for a certificate is the period of time from notBefore through notAfter, inclusive.\"\n\nAt the exact instant of a certificate's notAfter, OpenSSL 3.0.13 reports `certificate has expired`. pkix-path, pyca/cryptography and rustls-webpki all accept it. Three to one, and the RFC is explicit, so pkix-path is right.\n\nConfirmed outside the harness, with the openssl CLI directly:\n\n    attime 1781006399 (-1): leaf.pem: OK\n    attime 1781006400 (+0): error 10 at 0 depth lookup: certificate has expired\n    attime 1781006401 (+1): error 10 at 0 depth lookup: certificate has expired\n\nThe mechanism is X509_cmp_time, whose return value reserves 0 for a parse error and therefore has no way to say \"equal\": equality comes back as -1, \"earlier\". check_cert_time reads that as expired on the notAfter comparison and as acceptable on the notBefore one, which is why the difference is asymmetric -- notBefore == now agrees across all four oracles. It applies at every chain position: leaf, intermediate and root.\n\nNot a pkix-path change. The ask is that COMPARISON.md name the difference, the same as every other cause in that table. It cannot be generated from a corpus run, because no corpus vector lands on the boundary -- the window is one second wide and PKITS and x509-limbo both state validity in days. So this is the first cause in that document whose source is a generated chain rather than a corpus, and the table has no column for that yet.\n\nPinned meanwhile by pkix-difftest/tests/chaingen.rs::openssl_treats_the_final_instant_of_validity_as_expired, which asserts both sides so a change in either is noticed.",
   "notes": "Found by the generated-chain harness (PKIX-mg8u) on its first run, 2026-12-03.",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "issue_type": "bug",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-03T01:38:26.117598561Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-03T01:38:26.117598561Z",
+  "updated_at": "2026-12-03T21:12:21.326313761Z",
+  "closed_at": "2026-12-03T21:12:21.326313761Z",
+  "close_reason": "COMPARISON.md now records it, in a subsection of the by-cause section titled 'One cause no corpus can show'. States the RFC 5280 4.1.2.5 'inclusive' wording, the three-to-one split, the X509_cmp_time mechanism and why it is asymmetric, the openssl CLI confirmation at -1/+0/+1 seconds, and why it is in no table above: the tables compare pkix-path with webpki and OpenSSL is not tabulated there, and no corpus vector lands on a one-second window. Names the chaingen.rs test that pins both sides.",
   "dependencies": [
     {
       "issue_id": "PKIX-q353",
