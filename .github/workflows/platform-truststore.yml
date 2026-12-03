@@ -159,6 +159,19 @@ jobs:
       - name: Cache cargo registry and target
         uses: Swatinem/rust-cache@v2
 
+      - name: Lint the CryptoAPI bindings
+        # Same blind spot as the platform backend job above, same crate
+        # class: windows_impl.rs is the only unsafe in this workspace and
+        # no Linux clippy run sees a line of it.
+        #
+        # pkix-capi-sys only, not pkix-difftest with the oracle feature:
+        # that pulls default features whose cross-compile cannot be
+        # verified from Linux, and a CI step nobody can reproduce before
+        # pushing is how this job went red in the first place.
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo clippy -p pkix-capi-sys --all-features --all-targets
+
       - name: Build the harness with the capi oracle
         run: cargo build -p pkix-difftest --release --features capi-oracle
 

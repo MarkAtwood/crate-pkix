@@ -34,10 +34,10 @@ const OPT_IN: &str = "PKIX_ALLOW_CERT_STORE_WRITES";
 /// Best-effort and deliberately quiet about a miss: it runs from a
 /// failure path, where the assertion that failed is the news.
 fn undeny(der: &[u8]) {
-    if let Ok(store) = CertStore::open_current_user("Disallowed") {
-        if let Some(found) = store.certs().find(|c| c.to_der() == der) {
-            let _ = found.delete();
-        }
+    if let Ok(store) = CertStore::open_current_user("Disallowed")
+        && let Some(found) = store.certs().find(|c| c.to_der() == der)
+    {
+        let _ = found.delete();
     }
 }
 
