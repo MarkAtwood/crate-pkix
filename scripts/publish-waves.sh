@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# publish-waves.sh -- publish the drifted crates to crates.io in dependency order.
+#
+#   scripts/publish-waves.sh --plan      # print the order, touch nothing
+#   scripts/publish-waves.sh --dry-run   # cargo publish --dry-run, per crate
+#   scripts/publish-waves.sh             # publish for real, one wave at a time
+#
+# WHY A SCRIPT. Twenty-nine crates whose dependencies must already be on
+# crates.io when each one goes up. Hand-typing that order is how a release
+# gets published half-done, and a half-published wave cannot be taken back:
+# this workspace does not yank, it builds forward. The order below is not
+# hand-maintained -- it is the topological order of the workspace's own
+# non-dev dependency edges, recomputed by --plan against cargo metadata and
+# checked against this list, so a manifest change that reorders the waves
+# fails here instead of failing against the registry.
+#
+# RESUMABLE. Every crate is skipped when its target version is already on
+# crates.io, so a run interrupted in wave 3 can simply be run again. That is
+# the property that matters most: the failure mode this script exists to
+# prevent is someone deciding, mid-release, whether it is safe to re-run.
+#
+# AUTHENTICATION IS THE OPERATOR'S. Nothing here reads or writes a token;
+# `cargo publish` uses the credentials already configured for the registry.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+
+MODE="publish"
+case "${1-}" in
+    --plan)    MODE="plan" ;;
+    --dry-run) MODE="dry-run" ;;
+    "")        ;;
+    *) printf 'usage: %s [--plan|--dry-run]\n' "$0" >&2; exit 2 ;;
+esac
+
+# Dependency waves. Crates within a wave have no dependency on each other
+# and may go up in any order; a wave must complete before the next starts.
+WAVE_1="pkix-aia pkix-ct-google pkix-dnssec-anchor pkix-identity pkix-net-guard pkix-path"
+WAVE_2="pkix-ac pkix-aia-http pkix-chain-simple pkix-ct pkix-dane pkix-lint pkix-mta-sts pkix-path-builder pkix-revocation pkix-truststore"
+WAVE_3="pkix-dane-resolver pkix-lint-cabf pkix-mta-sts-http pkix-mta-sts-resolver pkix-profiles pkix-revocation-http pkix-truststore-system pkix-zlint-bridge"
+WAVE_4="pkix-chain pkix-policy-zlint pkix-profiles-cabf"
+WAVE_5="pkix-rustls pkix-tlsrpt"
+
+# pkix-lint-cabf is in wave 3 and pkix-profiles-cabf in wave 4, which is the
+# one ordering that is not obvious: they depend on each other. The runtime
+# edge is one-way (profiles-cabf -> lint-cabf); the reverse is a dev-only
+# path dependency deliberately left without a version so `cargo publish`
+# strips it rather than forming a cycle. pkix-lint-cabf/Cargo.toml says so
+# at the declaration.
+
+say()  { printf '%s\n' "$*"; }
+fail() { printf 'publish-waves: %s\n' "$*" >&2; exit 1; }
+
+local_version() {
+    cargo metadata --format-version 1 --no-deps 2>/dev/null \
+        | python3 -I -c "
+import json,sys
+want = sys.argv[1]
+for p in json.load(sys.stdin)['packages']:
+    if p['name'] == want:
+        print(p['version']); break
+" "$1"
+}
+
+published_version() {
+    python3 -I -c "
+import json, sys, urllib.request, urllib.error
+req = urllib.request.Request('https://crates.io/api/v1/crates/' + sys.argv[1],
+                             headers={'User-Agent': 'pkix-publish-waves'})
+try:
+    with urllib.request.urlopen(req, timeout=30) as r:
+        print(json.load(r)['crate']['max_version'])
+except urllib.error.HTTPError as e:
+    print('NONE' if e.code == 404 else 'UNREACHABLE')
+except Exception:
+    print('UNREACHABLE')
+" "$1"
+}
+
+# The order is derived, not trusted. A manifest change that moves a crate
+# between waves has to fail here rather than against the registry, where
+# half the set is already up.
+verify_order() {
+    # The declared waves go in as one argument, pipe-separated, because the
+    # Python script itself arrives on stdin via the heredoc.
+    python3 -I - "$WAVE_1|$WAVE_2|$WAVE_3|$WAVE_4|$WAVE_5" <<'PYEOF'
+import collections, json, subprocess, sys
+
+waves = [w.split() for w in sys.argv[1].split("|")]
+declared = [c for w in waves for c in w]
+
+md = json.loads(subprocess.run(
+    ["cargo", "metadata", "--format-version", "1", "--all-features"],
+    capture_output=True, text=True, check=True).stdout)
+members = set(md["workspace_members"])
+names = {p["name"] for p in md["packages"] if p["id"] in members}
+deps = collections.defaultdict(set)
+for p in md["packages"]:
+    if p["id"] not in members:
+        continue
+    for d in p["dependencies"]:
+        if d["kind"] == "dev":          # stripped at publish time
+            continue
+        if d["name"] in names and d["name"] != p["name"]:
+            deps[p["name"]].add(d["name"])
+
+unknown = sorted(set(declared) - names)
+if unknown:
+    sys.exit(f"publish-waves: not workspace members: {unknown}")
+
+dup = sorted(c for c, n in collections.Counter(declared).items() if n > 1)
+if dup:
+    sys.exit(f"publish-waves: duplicated in the wave lists: {dup}")
+
+remaining, computed = set(declared), []
+while remaining:
+    ready = sorted(c for c in remaining if not (deps[c] & remaining))
+    if not ready:
+        sys.exit(f"publish-waves: dependency cycle among {sorted(remaining)}")
+    computed.append(ready)
+    remaining -= set(ready)
+
+if [sorted(w) for w in waves] != computed:
+    print("publish-waves: the declared waves no longer match the manifests.",
+          file=sys.stderr)
+    for n, (d, c) in enumerate(zip([sorted(w) for w in waves], computed), 1):
+        if d != c:
+            print(f"  wave {n} declared: {d}", file=sys.stderr)
+            print(f"  wave {n} computed: {c}", file=sys.stderr)
+    if len(waves) != len(computed):
+        print(f"  wave count declared {len(waves)}, computed {len(computed)}",
+              file=sys.stderr)
+    sys.exit(1)
+print(f"order verified against cargo metadata: {len(declared)} crates, {len(waves)} waves")
+PYEOF
+}
+
+[ "$MODE" = "plan" ] || {
+    [ -z "$(git status --porcelain)" ] || fail "working tree is dirty; publish from a committed tree"
+    branch="$(git rev-parse --abbrev-ref HEAD)"
+    [ "$branch" = "main" ] || fail "on branch '$branch', expected main"
+}
+
+verify_order || fail "wave order does not match the manifests"
+
+wave_number=0
+for wave in "$WAVE_1" "$WAVE_2" "$WAVE_3" "$WAVE_4" "$WAVE_5"; do
+    wave_number=$((wave_number + 1))
+    say ""
+    say "=== wave $wave_number"
+    for crate in $wave; do
+        lv="$(local_version "$crate")"
+        [ -n "$lv" ] || fail "$crate: no version in cargo metadata"
+        pv="$(published_version "$crate")"
+        case "$pv" in
+            UNREACHABLE) fail "$crate: crates.io did not answer; stopping rather than guessing" ;;
+            "$lv")       say "  skip      $crate $lv (already published)"; continue ;;
+        esac
+        case "$MODE" in
+            plan)    say "  would publish $crate $lv (registry has ${pv})" ;;
+            dry-run) say "  dry-run   $crate $lv"
+                     cargo publish -p "$crate" --dry-run || fail "$crate: dry-run failed" ;;
+            publish) say "  publish   $crate $lv (registry has ${pv})"
+                     cargo publish -p "$crate" || fail "$crate: publish failed -- re-run to resume" ;;
+        esac
+    done
+done
+
+say ""
+case "$MODE" in
+    plan)    say "plan only; nothing was published" ;;
+    dry-run) say "dry-run complete; nothing was published" ;;
+    publish) say "all waves published" ;;
+esac
