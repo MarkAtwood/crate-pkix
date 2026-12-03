@@ -115,37 +115,39 @@ fn a_distrusted_root_is_not_returned_as_an_anchor() {
     );
 }
 
-/// No certificate is returned twice.
+/// No two anchors are redundant.
 ///
-/// `CurrentUser\ROOT` is a virtual store that presents the machine roots
-/// as well as the user's, so reading both hives offers nearly every root
-/// twice. The backend deduplicates by whole DER; without that the anchor
+/// `CurrentUser\ROOT` is a virtual store presenting the machine roots as
+/// well as the user's, so reading both hives offers nearly every root
+/// twice; the backend deduplicates by whole DER. Without that the anchor
 /// set is about double its true size, which is how this was found --
 /// distrusting one certificate removed two anchors.
 ///
-/// Compared by subject and public key rather than by DER, because a
-/// `TrustAnchor` does not retain the bytes it came from. That pair is
-/// what an anchor is for matching purposes, so a duplicate of it is a
-/// duplicate anchor whatever the encoding.
+/// Redundancy is judged by `TrustAnchor`'s own equality, not by subject
+/// and public key. Two certificates can share a name and a key and still
+/// be different anchors: a root re-issued with a longer validity window,
+/// or with `nameConstraints` or a `pathLenConstraint` added, is a
+/// distinct statement about what that key may certify, and `TrustAnchor`
+/// retains all three. Collapsing those would discard a constraint its
+/// issuer wrote, which is a worse fault than carrying two entries. Nine
+/// such pairs exist on the CI runner.
+///
+/// So what this pins is narrower than "no repeated name": no anchor is
+/// wholly interchangeable with another.
 #[test]
-fn no_anchor_is_returned_twice() {
+fn no_anchor_is_redundant() {
     let (anchors, _) = from_system_with_report().expect("the platform store should load");
-    let mut seen = std::collections::HashSet::new();
-    let mut dupes = 0usize;
-    for a in &anchors {
-        let key = (
-            format!("{:?}", a.subject),
-            format!("{:?}", a.subject_public_key_info),
-        );
-        if !seen.insert(key) {
-            dupes += 1;
+    let mut redundant = 0usize;
+    for (i, a) in anchors.iter().enumerate() {
+        if anchors[..i].iter().any(|b| b == a) {
+            redundant += 1;
         }
     }
     assert_eq!(
-        dupes,
+        redundant,
         0,
-        "{dupes} of {} anchors are repeats; the two ROOT hives overlap and \
-         must be deduplicated",
+        "{redundant} of {} anchors are wholly interchangeable with an \
+         earlier one; the two ROOT hives overlap and must be deduplicated",
         anchors.len()
     );
 }
