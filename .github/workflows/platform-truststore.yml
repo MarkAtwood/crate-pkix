@@ -105,6 +105,8 @@ jobs:
         # trusted at any point.
         env:
           PKIX_ALLOW_CERT_STORE_WRITES: "1"
-        run: |
-          cargo test -p pkix-truststore-system --all-features \
-            --test windows_disallowed -- --nocapture --test-threads=1
+        # One line on purpose: this step runs under PowerShell, where a
+        # trailing backslash is not a line continuation, so a wrapped
+        # command is parsed as `--test` standing alone and fails with
+        # "Missing expression after unary operator '--'".
+        run: cargo test -p pkix-truststore-system --all-features --test windows_disallowed -- --nocapture --test-threads=1
