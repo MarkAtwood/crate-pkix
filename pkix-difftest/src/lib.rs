@@ -106,6 +106,18 @@ pub enum OracleName {
     ///
     /// [`Webpki`]: Self::Webpki
     Certval,
+    /// The Windows `CryptoAPI` chain engine, in-process (PKIX-nmya).
+    /// Requires the `capi-oracle` feature and a Windows target; the
+    /// variant exists unconditionally for the same reason as
+    /// [`Webpki`].
+    ///
+    /// The only oracle here of a lineage independent of the other
+    /// five: OpenSSL is its own, pyca is the Python ecosystem, and
+    /// `webpki` and `certval` are both Rust. Microsoft wrote this one
+    /// from the specification.
+    ///
+    /// [`Webpki`]: Self::Webpki
+    Capi,
 }
 
 impl OracleName {
@@ -134,6 +146,16 @@ impl OracleName {
             // abstains, so until PKIX-ypit the policy vectors were
             // checked against nobody.
             Self::PkixPath | Self::Certval => true,
+            // capi comes closest of the four without qualifying: its
+            // CERT_CHAIN_PARA carries a RequestedIssuancePolicy, which
+            // is a set of acceptable policy OIDs and therefore most of
+            // a user-initial-policy-set. There is still no way to say
+            // initial-explicit-policy, initial-policy-mapping-inhibit
+            // or initial-any-policy-inhibit, and PKITS varies all four,
+            // so an answer under the defaults would be scored against a
+            // vector that asked for something else. It abstains until
+            // that partial mapping is worked out and written down
+            // (PKIX-nmya).
             // webpki implements no certificate policy processing at
             // all -- no policy tree, no policy mapping, no
             // inhibitAnyPolicy -- and takes no initial-policy-set. That
@@ -142,7 +164,7 @@ impl OracleName {
             // here for the same reason the other two do, and the
             // comparison table says so rather than scoring 249 PKITS
             // vectors against it.
-            Self::OpenSsl | Self::Pyca | Self::Webpki => false,
+            Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Capi => false,
         }
     }
 
@@ -173,8 +195,12 @@ impl OracleName {
             // pyca abstain on every one. PKIX-ady7.2.
             Self::PkixPath | Self::Webpki => true,
             // `certval`'s validate_path applies name constraints, which
-            // is not the question `expected_peer_names` asks.
-            Self::OpenSsl | Self::Pyca | Self::Certval => false,
+            // is not the question `expected_peer_names` asks. CAPI2
+            // checks a name through CertVerifyCertificateChainPolicy
+            // with CERT_CHAIN_POLICY_SSL, which is a second call this
+            // oracle does not make: CertGetCertificateChain alone
+            // validates the path and says nothing about identity.
+            Self::OpenSsl | Self::Pyca | Self::Certval | Self::Capi => false,
         }
     }
 
@@ -215,7 +241,13 @@ impl OracleName {
             // there has not been checked against `required_leaf_ekus`
             // here, and claiming it unverified is how an oracle gets a
             // false column.
-            Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Certval => false,
+            // CAPI2 takes a purpose through CERT_CHAIN_PARA's
+            // RequestedUsage, so it is wirable, but the same objection
+            // as openssl applies: deciding what a usage match means as
+            // a vote on `required_leaf_ekus` is a separate decision
+            // from running the engine, and this oracle does not pass
+            // one. PKIX-nmya.
+            Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Certval | Self::Capi => false,
         }
     }
 
@@ -241,6 +273,15 @@ impl OracleName {
     pub fn honours_revocation(self) -> bool {
         match self {
             Self::PkixPath | Self::OpenSsl | Self::Pyca | Self::Webpki | Self::Certval => true,
+            // Deliberately off. The capi oracle passes no
+            // CERT_CHAIN_REVOCATION_CHECK_* flag, so the engine does
+            // path validation and nothing else: the first comparison
+            // against a new lineage should be about one thing, and a
+            // revocation-checking engine would reach the network, which
+            // no oracle here does. Turning it on is a later decision
+            // with its own abstention arithmetic -- see
+            // `certval`'s note above for how that went last time.
+            Self::Capi => false,
         }
     }
 
@@ -252,6 +293,7 @@ impl OracleName {
             OracleName::Pyca => "pyca",
             OracleName::Webpki => "webpki",
             OracleName::Certval => "certval",
+            OracleName::Capi => "capi",
         }
     }
 }

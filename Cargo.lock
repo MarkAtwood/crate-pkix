@@ -1823,6 +1823,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkix-capi-sys"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "pkix-chain"
 version = "0.11.0"
 dependencies = [
@@ -1928,6 +1935,7 @@ dependencies = [
  "der",
  "p256",
  "pem-rfc7468",
+ "pkix-capi-sys",
  "pkix-chain",
  "pkix-identity",
  "pkix-lint",

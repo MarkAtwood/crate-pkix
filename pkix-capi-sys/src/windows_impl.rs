@@ -1,0 +1,312 @@
+//! The unsafe half: `crypt32` calls and the handles that own them.
+//!
+//! Every `unsafe` block in this workspace that is not inside a
+//! third-party crate is in this file. Each carries a SAFETY note stating
+//! why the pointers it passes are valid, because that is the only thing
+//! a reader can check.
+
+use std::io;
+
+use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::Security::Cryptography as capi;
+
+/// `cbSize` for `CERT_CHAIN_ENGINE_CONFIG`, as the API requires.
+///
+/// A const rather than a `try_from` at the call site: the value is fixed
+/// at compile time, so a fallible conversion there would be an error
+/// path that cannot be taken and a `# Panics` note for something no
+/// caller can cause. The assertion is const-evaluated, so an
+/// implausibly large struct fails the build instead.
+const ENGINE_CONFIG_SIZE: u32 = {
+    let n = size_of::<capi::CERT_CHAIN_ENGINE_CONFIG>();
+    assert!(
+        n <= u32::MAX as usize,
+        "struct larger than its own size field"
+    );
+    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    {
+        n as u32
+    }
+};
+
+/// `cbSize` for `CERT_CHAIN_PARA`. See [`ENGINE_CONFIG_SIZE`].
+const CHAIN_PARA_SIZE: u32 = {
+    let n = size_of::<capi::CERT_CHAIN_PARA>();
+    assert!(
+        n <= u32::MAX as usize,
+        "struct larger than its own size field"
+    );
+    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    {
+        n as u32
+    }
+};
+
+/// Unix epoch as a Windows `FILETIME` tick count: 100-nanosecond
+/// intervals from 1601-01-01 to 1970-01-01.
+const EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+
+/// A store handle that closes itself.
+///
+/// The engine borrows these for as long as it lives, so they are dropped
+/// after it, which the field order of [`Engine`] arranges.
+struct Store(capi::HCERTSTORE);
+
+impl Store {
+    /// An in-memory store holding `certs`.
+    fn memory(certs: &[Vec<u8>]) -> io::Result<Self> {
+        // SAFETY: CERT_STORE_PROV_MEMORY takes no provider argument and
+        // no initial contents, so every pointer passed is null by
+        // contract. A null return is the documented failure.
+        let handle = unsafe {
+            capi::CertOpenStore(
+                capi::CERT_STORE_PROV_MEMORY,
+                0,
+                // hCryptProv is a legacy provider HANDLE, typed as
+                // usize rather than a pointer: 0 means none.
+                0,
+                0,
+                std::ptr::null(),
+            )
+        };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let store = Self(handle);
+        for der in certs {
+            // SAFETY: `der` is a live slice for the duration of the
+            // call, and the store handle is the one just created.
+            // ADD_ALWAYS cannot fail on a duplicate, which a corpus
+            // bundle may well contain.
+            let ok = unsafe {
+                capi::CertAddEncodedCertificateToStore(
+                    store.0,
+                    capi::X509_ASN_ENCODING,
+                    der.as_ptr(),
+                    u32::try_from(der.len()).map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "certificate over 4 GiB")
+                    })?,
+                    capi::CERT_STORE_ADD_ALWAYS,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                // A certificate CryptoAPI will not even decode is not a
+                // verdict; it is this oracle being unable to be asked.
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(store)
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // SAFETY: self.0 came from CertOpenStore and is closed once.
+        unsafe {
+            capi::CertCloseStore(self.0, 0);
+        }
+    }
+}
+
+/// A chain engine trusting exactly the anchors it was built with.
+struct Engine {
+    handle: capi::HCERTCHAINENGINE,
+    // Declared after `handle` so it drops after it: the engine holds
+    // the store for its lifetime.
+    _roots: Store,
+}
+
+impl Engine {
+    fn exclusive(roots: Store) -> io::Result<Self> {
+        let config = capi::CERT_CHAIN_ENGINE_CONFIG {
+            cbSize: ENGINE_CONFIG_SIZE,
+            hExclusiveRoot: roots.0,
+            // CA flag so an exclusive root may itself be an intermediate
+            // CA, which several corpus testcases rely on.
+            dwExclusiveFlags: capi::CERT_CHAIN_EXCLUSIVE_ENABLE_CA_FLAG,
+            ..Default::default()
+        };
+        let mut handle: capi::HCERTCHAINENGINE = std::ptr::null_mut();
+        // SAFETY: `config` is initialised with its own size and lives
+        // across the call; `handle` is written only on success.
+        let ok = unsafe {
+            capi::CertCreateCertificateChainEngine(
+                std::ptr::from_ref(&config),
+                std::ptr::from_mut(&mut handle),
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            handle,
+            _roots: roots,
+        })
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // SAFETY: self.handle came from CertCreateCertificateChainEngine.
+        unsafe {
+            capi::CertFreeCertificateChainEngine(self.handle);
+        }
+    }
+}
+
+/// Names the bits `CryptoAPI` set, so a disagreement says why.
+///
+/// Only the ones a path-validation comparison can produce are named; an
+/// unnamed bit is reported in hex rather than guessed at, because a
+/// wrong name in a report is worse than a number.
+fn describe(status: u32) -> String {
+    const NAMED: &[(u32, &str)] = &[
+        (capi::CERT_TRUST_IS_NOT_TIME_VALID, "not time valid"),
+        (capi::CERT_TRUST_IS_NOT_TIME_NESTED, "validity not nested"),
+        (capi::CERT_TRUST_IS_REVOKED, "revoked"),
+        (capi::CERT_TRUST_IS_NOT_SIGNATURE_VALID, "signature invalid"),
+        (
+            capi::CERT_TRUST_IS_NOT_VALID_FOR_USAGE,
+            "not valid for usage",
+        ),
+        (capi::CERT_TRUST_IS_UNTRUSTED_ROOT, "untrusted root"),
+        (capi::CERT_TRUST_IS_CYCLIC, "cyclic"),
+        (capi::CERT_TRUST_INVALID_EXTENSION, "invalid extension"),
+        (
+            capi::CERT_TRUST_INVALID_POLICY_CONSTRAINTS,
+            "invalid policy constraints",
+        ),
+        (
+            capi::CERT_TRUST_INVALID_BASIC_CONSTRAINTS,
+            "invalid basic constraints",
+        ),
+        (
+            capi::CERT_TRUST_INVALID_NAME_CONSTRAINTS,
+            "invalid name constraints",
+        ),
+        (capi::CERT_TRUST_IS_PARTIAL_CHAIN, "partial chain"),
+        (capi::CERT_TRUST_IS_EXPLICIT_DISTRUST, "explicit distrust"),
+        (capi::CERT_TRUST_IS_OFFLINE_REVOCATION, "revocation offline"),
+    ];
+    let mut parts: Vec<&str> = Vec::new();
+    let mut remaining = status;
+    for (bit, name) in NAMED {
+        if status & bit != 0 {
+            parts.push(name);
+            remaining &= !bit;
+        }
+    }
+    if remaining != 0 {
+        return format!("capi: {} (and {remaining:#010x})", parts.join(", "));
+    }
+    format!("capi: {}", parts.join(", "))
+}
+
+/// What the chain engine concluded.
+///
+/// `Trusted` is `dwErrorStatus == CERT_TRUST_NO_ERROR`. Anything else is
+/// `Rejected`, carrying the bits it set, named where this crate knows
+/// the name and in hex where it does not -- a wrong name in a report is
+/// worse than a number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChainOutcome {
+    /// The engine found a chain to a supplied anchor and faulted nothing.
+    Trusted,
+    /// The engine faulted something. The string names the `CERT_TRUST_*`
+    /// bits, comma-separated.
+    Rejected(String),
+}
+
+/// Ask the chain engine about one chain.
+///
+/// `anchors` are the only roots trusted, through `hExclusiveRoot`.
+/// `additional` holds intermediates and any other certificate the engine
+/// may use for path building. `at_unix`, when given, pins the clock;
+/// `None` leaves the engine on the host's.
+///
+/// # Errors
+///
+/// When the engine could not be *asked*: a certificate `crypt32` will
+/// not decode, a store or engine that will not open, or
+/// `CertGetCertificateChain` failing outright. None of those is a
+/// verdict, and a caller must not record one as a rejection -- that
+/// would put a harness problem in a disagreement column.
+pub fn verify_chain(
+    leaf: &[u8],
+    additional: &[Vec<u8>],
+    anchors: &[Vec<u8>],
+    at_unix: Option<u64>,
+) -> io::Result<ChainOutcome> {
+    let engine = Engine::exclusive(Store::memory(anchors)?)?;
+    let extra = Store::memory(additional)?;
+
+    // SAFETY: `leaf` is a live slice across the call; a null return is
+    // the documented failure and is checked.
+    let leaf_ctx = unsafe {
+        capi::CertCreateCertificateContext(
+            capi::X509_ASN_ENCODING,
+            leaf.as_ptr(),
+            u32::try_from(leaf.len())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "leaf over 4 GiB"))?,
+        )
+    };
+    if leaf_ctx.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+
+    let para = capi::CERT_CHAIN_PARA {
+        cbSize: CHAIN_PARA_SIZE,
+        ..Default::default()
+    };
+
+    // `FILETIME` counts 100ns ticks from 1601-01-01.
+    let filetime = at_unix.map(|secs| {
+        let ticks = EPOCH_TICKS.saturating_add(secs.saturating_mul(10_000_000));
+        FILETIME {
+            dwLowDateTime: u32::try_from(ticks & 0xFFFF_FFFF).unwrap_or(u32::MAX),
+            dwHighDateTime: u32::try_from(ticks >> 32).unwrap_or(u32::MAX),
+        }
+    });
+
+    let mut ctx: *mut capi::CERT_CHAIN_CONTEXT = std::ptr::null_mut();
+    // SAFETY: every handle is live for the call, `para` and `filetime`
+    // outlive it, and `ctx` is written only on success. No revocation
+    // flag is passed, so the engine performs no network retrieval.
+    let ok = unsafe {
+        capi::CertGetCertificateChain(
+            engine.handle,
+            leaf_ctx,
+            filetime
+                .as_ref()
+                .map_or(std::ptr::null(), std::ptr::from_ref),
+            extra.0,
+            std::ptr::from_ref(&para),
+            0,
+            std::ptr::null(),
+            std::ptr::from_mut(&mut ctx),
+        )
+    };
+
+    let result = if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        // SAFETY: on success `ctx` is non-null and points at a
+        // CERT_CHAIN_CONTEXT the engine owns until freed below.
+        let status = unsafe { (*ctx).TrustStatus.dwErrorStatus };
+        Ok(if status == capi::CERT_TRUST_NO_ERROR {
+            ChainOutcome::Trusted
+        } else {
+            ChainOutcome::Rejected(describe(status))
+        })
+    };
+
+    if !ctx.is_null() {
+        // SAFETY: freeing the context obtained above, exactly once.
+        unsafe { capi::CertFreeCertificateChain(ctx) };
+    }
+    // SAFETY: freeing the leaf context obtained above, exactly once.
+    unsafe { capi::CertFreeCertificateContext(leaf_ctx) };
+
+    result
+}

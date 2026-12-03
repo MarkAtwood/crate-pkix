@@ -110,3 +110,56 @@ jobs:
         # command is parsed as `--test` standing alone and fails with
         # "Missing expression after unary operator '--'".
         run: cargo test -p pkix-truststore-system --all-features --test windows_disallowed -- --nocapture --test-threads=1
+
+  # ---------------------------------------------------------------------
+  # The CryptoAPI chain-engine oracle (PKIX-nmya).
+  #
+  # Windows-only and in its own job, because it answers a different
+  # question from the trust-store backends above: not "what does this
+  # machine trust" but "what does Windows think of this chain". The
+  # engine is built with hExclusiveRoot, so the anchors come from the
+  # corpus and the host's own trust store is never consulted.
+  #
+  # PKITS only. It is in-tree, so no submodule is needed, and it is the
+  # corpus where a fourth independent lineage is worth most: 249 vectors
+  # of policy trees, name constraints, basic constraints and CRLs.
+  # x509-limbo would need `submodules: true` and is mostly peer-name
+  # testcases, which this oracle abstains on.
+  #
+  # Reports rather than gates. Until every disagreement is classified
+  # there is no budget to hold it to, and a job that failed on the first
+  # unexplained row would be muted before anyone read it -- which is the
+  # failure mode disagreements.toml exists to prevent. The JSON is kept
+  # as an artifact so the classification can be done from real output.
+  # ---------------------------------------------------------------------
+  capi-oracle:
+    name: CryptoAPI chain engine vs pkix-path
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build the harness with the capi oracle
+        run: cargo build -p pkix-difftest --release --features capi-oracle
+
+      - name: Run PKITS through both
+        run: cargo run -p pkix-difftest --release --features capi-oracle -- run pkits pkix-path/tests/pkits --oracles pkix-path,capi --output-json capi-pkits.json
+
+      - name: Summarise
+        # The verdict-class counts and the first disagreements, in the
+        # log, so a reader does not have to download the artifact to see
+        # whether the oracle said anything.
+        run: python3 -I pkix-difftest/scripts/capi-summary.py capi-pkits.json
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capi-pkits
+          path: capi-pkits.json

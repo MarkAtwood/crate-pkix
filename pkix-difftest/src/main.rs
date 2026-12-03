@@ -597,6 +597,21 @@ fn run_oracle(name: OracleName, chain: &Chain) -> std::io::Result<Verdict> {
             std::io::ErrorKind::Unsupported,
             "the webpki oracle needs --features webpki-oracle",
         )),
+        #[cfg(all(windows, feature = "capi-oracle"))]
+        OracleName::Capi => oracles::capi::verify(chain),
+        // Two ways to be unavailable, reported apart because they call
+        // for different responses: the feature is off, or the target is
+        // not Windows and no flag can change that.
+        #[cfg(all(windows, not(feature = "capi-oracle")))]
+        OracleName::Capi => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the capi oracle needs --features capi-oracle",
+        )),
+        #[cfg(not(windows))]
+        OracleName::Capi => Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the capi oracle is the Windows chain engine and runs only on Windows",
+        )),
         #[cfg(feature = "certval-oracle")]
         OracleName::Certval => oracles::certval::verify(chain),
         #[cfg(not(feature = "certval-oracle"))]

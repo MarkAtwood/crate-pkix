@@ -31,6 +31,7 @@ members = [
     "pkix-truststore",
     "pkix-truststore-system",
     "pkix-truststore-pkcs11",
+    "pkix-capi-sys",
     "pkix-zlint-bridge",
     "pkix-policy-zlint",
     "pkix-aia",
@@ -408,6 +409,9 @@ pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.0" 
 pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.5.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }
 pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" }
+# Dev tooling, publish = false: the unsafe CryptoAPI wrapper the capi
+# oracle calls. See its manifest for why it is a crate of its own.
+pkix-capi-sys           = { path = "pkix-capi-sys" }
 pkix-policy-zlint       = { path = "pkix-policy-zlint",       version = "0.3.0" }
 pkix-aia                = { path = "pkix-aia",                version = "0.2.4" }
 pkix-aia-http           = { path = "pkix-aia-http",           version = "0.3.4" }

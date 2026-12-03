@@ -15,6 +15,12 @@
 //!   user-initial-policy-set, which is why it exists; it abstains on
 //!   revocation, peer identity and required EKU.
 
+//! - `capi`:     implemented (PKIX-nmya), behind the `capi-oracle`
+//!   feature and cfg(windows). The only oracle here whose lineage is
+//!   independent of the other five.
+
+#[cfg(all(windows, feature = "capi-oracle"))]
+pub mod capi;
 #[cfg(feature = "certval-oracle")]
 pub mod certval;
 pub mod openssl;

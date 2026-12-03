@@ -98,6 +98,19 @@ webpki-oracle = ["dep:webpki", "dep:pki-types"]
 # explicit list rather than default-features = false alone.
 certval-oracle = ["dep:certval"]
 
+# The Windows CryptoAPI chain-engine oracle (PKIX-nmya). Off by default
+# and additionally cfg(windows) in the source, so a Linux build neither
+# compiles it nor pays for the dependency.
+#
+# This is the only oracle here of a lineage independent of the other
+# five: OpenSSL is its own, pyca is the Python ecosystem, webpki and
+# certval are both Rust. CAPI2 was written by Microsoft from the
+# specification. Both defects found on 2026-12-03 came from OpenSSL
+# disagreeing -- the one oracle sharing no ancestry with this workspace
+# -- which is the argument for a fourth lineage over a fifth Rust
+# implementation.
+capi-oracle = ["dep:pkix-capi-sys"]
+
 [dependencies]
 # The certval oracle (PKIX-ypit), optional. See the certval-oracle
 # feature above for why the feature list is explicit: default-features
@@ -229,3 +242,16 @@ pkix-profiles-cabf = { workspace = true, optional = true }
 pkix-chain    = { workspace = true }
 pkix-profiles = { workspace = true }
 pkix-identity = { workspace = true }
+
+# CryptoAPI bindings for the capi-oracle feature. One windows-sys feature
+# covers it: CertGetCertificateChain, CertCreateCertificateChainEngine,
+# CERT_CHAIN_ENGINE_CONFIG, CERT_CHAIN_PARA, CERT_CHAIN_CONTEXT and the
+# CERT_TRUST_* status bits are all in Win32_Security_Cryptography, which
+# `schannel` already enables elsewhere in this workspace, plus
+# Win32_Foundation for FILETIME. Target-gated, so a Linux build resolves
+# nothing even with the feature on.
+[target.'cfg(windows)'.dependencies]
+# The unsafe CryptoAPI wrapper. Target-gated as well as optional, so a
+# Linux build resolves nothing even with the feature on, and so this
+# crate keeps #![forbid(unsafe_code)] -- see pkix-capi-sys's manifest.
+pkix-capi-sys = { workspace = true, optional = true }

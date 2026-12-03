@@ -1,0 +1,53 @@
+[package]
+name        = "pkix-capi-sys"
+description = "Minimal safe wrapper over the Windows CryptoAPI certificate chain engine (dev tooling for pkix-difftest, not for publication)"
+version     = "0.1.0"
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+authors.workspace      = true
+keywords    = ["x509", "windows", "cryptoapi", "pki", "certificate"]
+categories  = ["cryptography", "os::windows-apis"]
+publish     = false
+
+# WHY THIS CRATE EXISTS, which is a one-sentence answer and a longer
+# reason.
+#
+# The sentence: 35 crates in this workspace carry
+# `#![forbid(unsafe_code)]`, `forbid` cannot be relaxed by a module-level
+# `allow`, and a CryptoAPI chain-engine oracle is irreducibly unsafe FFI.
+#
+# The reason: the pattern already in use is that unsafe lives in
+# third-party crates -- `schannel`, `security-framework` -- while ours
+# forbid it. Putting the FFI in `pkix-difftest` would have meant
+# downgrading that crate to `deny`, which spends a workspace-wide
+# invariant on dev tooling and makes `forbid` stop meaning what it means
+# in the other 34. So the unsafe goes in a crate whose whole job is
+# unsafe, and every other crate keeps the stronger claim. Mark ruled this
+# way on 2026-12-03; PKIX-nmya has the alternative that was rejected.
+#
+# publish = false for the same reason as pkix-difftest: it exists to let
+# a differential harness ask Windows a question, and nothing a consumer
+# builds should depend on it.
+#
+# Everything here is cfg(windows). On any other target the crate is an
+# empty library that compiles, so the workspace's per-package build gate
+# has something to build rather than a conditional member to reason
+# about.
+
+[target.'cfg(windows)'.dependencies]
+# One windows-sys feature covers the whole surface:
+# CertGetCertificateChain, CertCreateCertificateChainEngine,
+# CERT_CHAIN_ENGINE_CONFIG, CERT_CHAIN_PARA, CERT_CHAIN_CONTEXT and the
+# CERT_TRUST_* status bits are all in Win32_Security_Cryptography, which
+# `schannel` already enables elsewhere here, plus Win32_Foundation for
+# FILETIME.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
