@@ -35,6 +35,14 @@
 //!   here. There is no supported way to trigger that fetch from outside
 //!   CryptoAPI's own chain engine.
 //!
+//!   This is a ceiling, not a task: the `ROOT` store is a cache of what
+//!   this machine has needed, the policy lives behind an API that
+//!   returns verdicts rather than inputs, and no amount of work here
+//!   reaches it. It is recorded in the crate documentation under
+//!   "Ceiling: Windows auto-update roots" so that it is not filed as
+//!   work again. It fails closed -- a chain can be refused for want of
+//!   a root, never accepted for one that should not be there.
+//!
 //! Both are reasons the portable bundle reader remains the fallback
 //! rather than being skipped on Windows.
 

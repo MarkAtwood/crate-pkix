@@ -60,8 +60,10 @@ serde = { workspace = true, optional = true, features = ["derive", "std"] }
 # same bug in pkix-chain, found the same way.
 pkix-truststore = { workspace = true, features = ["fs"] }
 
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 # Safe wrapper over Security.framework; keeps this crate free of `unsafe`.
+# macOS only, not iOS: the trust_settings module this crate needs is
+# itself cfg(target_os = "macos") upstream. See the crate docs' "Scope".
 security-framework = "3.7"
 
 [target.'cfg(target_os = "windows")'.dependencies]

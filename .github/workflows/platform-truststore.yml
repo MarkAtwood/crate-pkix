@@ -79,6 +79,20 @@ jobs:
       - name: Check the platform backend
         run: cargo check -p pkix-truststore-system --all-features --all-targets
 
+      - name: Lint the platform backend
+        # This step existed as `cargo check` alone until 2026-12-03, and
+        # that was a blind spot: apple.rs and windows.rs are the only
+        # code in the workspace no Linux clippy run ever sees, so the
+        # one place lints could rot silently was the one place nothing
+        # linted. It had -- native_store() carried a needless_return on
+        # the Windows target that nothing reported.
+        #
+        # RUSTFLAGS matches quality-gates.yml so a warning here fails
+        # here rather than arriving later.
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo clippy -p pkix-truststore-system --all-features --all-targets
+
       - name: Run the platform backend against the live trust store
         # --nocapture because several of these tests skip rather than fail
         # where the host cannot support them, and a skip prints to stderr

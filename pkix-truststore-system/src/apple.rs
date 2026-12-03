@@ -1,4 +1,4 @@
-//! Keychain backend for macOS and iOS.
+//! Keychain backend for macOS.
 //!
 //! # Verification
 //!
@@ -9,10 +9,13 @@
 //! order, and which it rejects is unmeasured — a runner's trust
 //! settings are not a user's.
 //!
-//! iOS is a different matter: it shares this file but not its
-//! entitlements, and no runner exists for it, so nothing here has been
-//! compiled or run for an iOS target. See the crate documentation's
-//! "Platform backend status" section.
+//! Not iOS. This file reads `SecTrustSettings`, and
+//! `security_framework::trust_settings` is `cfg(target_os = "macos")`
+//! in the dependency itself, so an iOS target selecting this backend
+//! would fail to compile rather than merely go unverified. iOS exposes
+//! no equivalent user-visible trust-settings API to port it to, so it
+//! takes the portable reader instead. See the crate documentation's
+//! "Scope" section.
 //!
 //! # What it reads
 //!

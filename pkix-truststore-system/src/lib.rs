@@ -101,17 +101,55 @@
 //!
 //! What is still not established:
 //!
-//! - **iOS and Android are unverified.** iOS shares this crate's Apple
-//!   path but not its entitlements, and no runner exists for either, so
-//!   neither has been compiled or run.
 //! - **Anchor sets are unmeasured.** A runner's trust store is not a
 //!   user's, so no claim is made about how many anchors either backend
 //!   returns, in what order, or which it rejects — only that the call
 //!   works and returns some.
 //!
-//! The portable reader runs on those targets too, so a consumer who
-//! wants to decide for themselves rather than rely on the platform can
-//! set [`SSL_CERT_FILE`] and get the file-based path on any OS.
+//! # Ceiling: Windows auto-update roots
+//!
+//! This one is not a gap waiting to be closed, and is recorded here so
+//! nobody plans to close it.
+//!
+//! Modern Windows ships a small root set and pulls the rest on demand
+//! when a chain needs one, so the `ROOT` store is a cache of the roots
+//! this machine has happened to need rather than the set Windows
+//! trusts. A root never yet needed is absent, and a chain Windows
+//! itself would complete can fail here. There is no supported way to
+//! trigger that fetch from outside CryptoAPI's own chain engine, which
+//! answers *is this chain good* and never *which roots do you trust*.
+//!
+//! So enumeration is permanently incomplete on Windows, in the
+//! direction that fails closed: a chain may be refused for want of a
+//! root, never accepted for one that should not be there. A consumer
+//! who needs the other answer wants the platform's own verifier, not a
+//! trust store.
+//!
+//! # Scope: macOS and Windows, not iOS or Android
+//!
+//! The native backends are for macOS and Windows. Neither iOS nor
+//! Android gets one, and that is a decision rather than an omission.
+//!
+//! - **iOS.** The Apple backend reads `SecTrustSettings`, which is
+//!   macOS-only: `security_framework::trust_settings` is itself
+//!   `cfg(target_os = "macos")`, so an iOS build selecting this
+//!   backend would not compile at all. iOS also exposes no equivalent
+//!   user-visible trust-settings API to port it to. An earlier version
+//!   of this crate did select it on iOS and described the result as
+//!   unverified, which understated it.
+//! - **Android.** Trust is exposed as a certificate directory, which
+//!   the portable reader already handles, so a native backend would add
+//!   nothing a Conscrypt binding could not do better.
+//!
+//! Both targets take the portable path: `SSL_CERT_FILE`,
+//! `SSL_CERT_DIR`, then the bundle and directory search. On iOS that
+//! finds nothing unless the application ships a bundle, which is the
+//! honest answer for a platform whose trust decisions are not
+//! enumerable from userspace.
+//!
+//! The portable reader runs on every target, so a consumer who wants to
+//! decide for themselves rather than rely on the platform can set
+//! [`SSL_CERT_FILE`] and get the file-based path on any OS.
 //!
 //! # Features
 //!
@@ -127,7 +165,7 @@
 // another OS's. That also puts them out of reach of every Linux build,
 // which is why they have a CI workflow of their own; see "Platform
 // backend status" above for what it does and does not establish.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 mod apple;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -234,7 +272,7 @@ pub enum Source {
 #[non_exhaustive]
 pub enum NativeStore {
     /// Keychain trust settings, across the System, Admin and User
-    /// domains (macOS, iOS).
+    /// domains (macOS).
     MacosKeychain,
     /// The CryptoAPI `ROOT` stores, local-machine and current-user
     /// (Windows).
@@ -524,16 +562,22 @@ pub fn from_cert_dir(path: impl AsRef<Path>) -> Result<(Vec<TrustAnchor>, LoadRe
 /// without Keychain entitlements, say — so that the file search still
 /// gets its turn rather than the load failing outright.
 fn native_store() -> Option<(Found, NativeStore)> {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    // Exactly one arm survives per target, so each is the tail
+    // expression of this function rather than a statement -- which is
+    // why none of them needs a `return`.
+    #[cfg(target_os = "macos")]
     {
-        return apple::load().map(|f| (f, NativeStore::MacosKeychain));
+        apple::load().map(|f| (f, NativeStore::MacosKeychain))
     }
     #[cfg(target_os = "windows")]
     {
-        return windows::load().map(|f| (f, NativeStore::WindowsRootStore));
+        windows::load().map(|f| (f, NativeStore::WindowsRootStore))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
-    None
+    // iOS lands here deliberately, not by omission: see "Scope" above.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        None
+    }
 }
 
 /// Anchors plus the count of entries that would not convert.
