@@ -51,8 +51,8 @@ esac
 
 # Dependency waves. Crates within a wave have no dependency on each other
 # and may go up in any order; a wave must complete before the next starts.
-WAVE_1="pkix-aia pkix-dnssec-anchor pkix-identity pkix-net-guard pkix-path"
-WAVE_2="pkix-ac pkix-aia-http pkix-chain-simple pkix-ct pkix-dane pkix-lint pkix-mta-sts pkix-path-builder pkix-revocation pkix-truststore"
+WAVE_1="pkix-aia pkix-dnssec-anchor pkix-identity pkix-net-guard pkix-path pkix-pkilint-bridge pkix-policy-pkilint pkix-truststore-pkcs11"
+WAVE_2="pkix-ac pkix-aia-http pkix-chain-simple pkix-composite pkix-ct pkix-dane pkix-lint pkix-mta-sts pkix-path-builder pkix-revocation pkix-truststore"
 WAVE_3="pkix-ct-google pkix-dane-resolver pkix-lint-cabf pkix-mta-sts-resolver pkix-profiles pkix-revocation-http pkix-truststore-system pkix-zlint-bridge"
 WAVE_4="pkix-chain pkix-mta-sts-http pkix-policy-zlint pkix-profiles-cabf"
 WAVE_5="pkix-rustls pkix-tlsrpt"
@@ -137,6 +137,31 @@ for p in md["packages"]:
 unknown = sorted(set(declared) - names)
 if unknown:
     sys.exit(f"publish-waves: not workspace members: {unknown}")
+
+# The check this script went without, and the one that matters most: the
+# lists above were verified for ORDER and never for COMPLETENESS, so a
+# publishable crate absent from every wave was simply never published and
+# nothing said so. Four were -- pkix-composite, pkix-pkilint-bridge,
+# pkix-policy-pkilint, pkix-truststore-pkcs11 -- and pkix-composite had a
+# bumped version waiting, so a release run would have left it claiming a
+# crates.io version whose code it does not match. That is exactly the
+# invariant scripts/check-registry-divergence.sh exists to defend, undone
+# by the script meant to resolve it.
+#
+# `publish` is None in cargo metadata for a publishable crate and [] for
+# one marked `publish = false`; the three dev-tooling crates are the
+# latter and are correctly absent.
+publishable = {
+    p["name"]
+    for p in md["packages"]
+    if p["id"] in members and p.get("publish") is None
+}
+undeclared = sorted(publishable - set(declared))
+if undeclared:
+    sys.exit(
+        "publish-waves: publishable but in no wave, so a release would "
+        f"silently skip them: {undeclared}"
+    )
 
 dup = sorted(c for c, n in collections.Counter(declared).items() if n > 1)
 if dup:
