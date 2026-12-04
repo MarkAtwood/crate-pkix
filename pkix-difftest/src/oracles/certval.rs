@@ -262,10 +262,34 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     //       combined (4.14.18, .19) and one distribution-point case
     //       (4.14.4).
     //
-    //       aux_certs_der already puts those signers in the CertSource
-    //       and it is not enough, so whatever is missing is in how the
-    //       CRL's signer is found rather than in whether it was
-    //       supplied. That is the open half of PKIX-ypit.3.
+    //       AND THEY ARE NOT THIS ADAPTER'S FAULT. aux_certs_der already
+    //       puts those signers in the CertSource, which an earlier round
+    //       of PKIX-ypit.3 established changes nothing, and reading
+    //       certval 0.2.0-rc.4 says why: CrlSourceFolders indexes a CRL
+    //       under keys taken from the CRL and looks it up under keys
+    //       taken from the CERTIFICATE.
+    //
+    //         dp_map      DER of the CRL's IssuingDistributionPoint
+    //                     distributionPoint, looked up by the DER of the
+    //                     certificate's CRLDistributionPoints entry
+    //         skid_map    the CRL's AKID keyIdentifier -- the CRL
+    //                     SIGNER's key id -- looked up by the
+    //                     certificate's AKID keyIdentifier, which is the
+    //                     certificate ISSUER's key id
+    //         issuer_map  the CRL's issuer name, looked up by the
+    //                     certificate's issuer name
+    //
+    //       skid_map and issuer_map are populated only when the CRL has
+    //       no IDP. So when the CRL's signer is not the certificate's
+    //       issuer, all three keys name a different entity and none can
+    //       match. certval's own RevocationStatusCache::get_status says
+    //       it outright: "A CRL verified by a different key than the one
+    //       that issued the certificate can therefore never answer for
+    //       it, no matter how its names line up."
+    //
+    //       So these eighteen are a limit of CrlSourceFolders, not of
+    //       this adapter and not of certval's path validation. Supplying
+    //       them would need a different CrlSource.
     //
     // Those 18 are OUR limitation and not certval's, which is why the
     // reason string says so: a divergence that can be explained is worth
@@ -280,10 +304,11 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
             reason: format!(
                 "certval: revocation status not determined on all {undetermined} \
                  candidate path(s) -- RFC 5280 §6.3 leaves the certificate \
-                 unvalidated. Where the corpus calls the chain valid this is \
-                 this adapter's limit and not certval's: it cannot supply a \
-                 CRL signed by a sibling of the path (cRLIssuer, IDP with \
-                 indirectCRL)."
+                 unvalidated. Where the corpus calls the chain valid, the cause \
+                 is CrlSourceFolders: it indexes a CRL under the CRL's own \
+                 IDP, AKID and issuer name but looks it up under the \
+                 certificate's, so a CRL whose signer is not the certificate's \
+                 issuer is unreachable by any of the three keys."
             ),
         });
     }
