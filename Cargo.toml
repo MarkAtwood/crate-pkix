@@ -45,6 +45,14 @@ members = [
 ]
 
 [workspace.package]
+# pkix-ct 0.5.1. Patch: three rustdoc counts in src/log_list.rs that each
+# say "measured, not assumed" and had stopped being either. Refreshing
+# the vendored Chrome log-list snapshot from version 85.72 to 99.0 moved
+# all three -- 35 entries to 89 on CtLog::url, the classic-against-tiled
+# usable split on OperatorJson::tiled_logs, and 267 timestamp strings to
+# 268 on LOG_LIST_TIMESTAMP. Every one re-measured against the new file.
+# No pub item moved, so pkix-ct-google does not cascade. PKIX-ykmd.
+
 # Dec-2026 AIA-recursion documentation wave. Three crates, all patch,
 # all found by scripts/check-registry-divergence.sh rather than by anyone
 # noticing. Third wave in a row for the PKIX-7xdt gate family, which is
@@ -414,7 +422,7 @@ pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.0" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.0" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
 pkix-lint             = { path = "pkix-lint",             version = "0.13.0" }
-pkix-ct               = { path = "pkix-ct",               version = "0.5.0" }
+pkix-ct               = { path = "pkix-ct",               version = "0.5.1" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.0" }
 pkix-ac               = { path = "pkix-ac",               version = "0.4.0" }

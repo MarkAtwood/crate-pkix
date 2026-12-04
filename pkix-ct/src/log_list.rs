@@ -133,8 +133,8 @@ pub struct CtLog {
     /// `https://ct.example/logs/ct/v1/get-proof-by-hash`. One of those
     /// reaches the log.
     ///
-    /// In practice the published list is uniform — all 35 entries of
-    /// the vendored Chrome v3 snapshot are `https` and all 35 end in
+    /// In practice the published list is uniform — all 89 entries of
+    /// the vendored Chrome v3 snapshot are `https` and all 89 end in
     /// `/` — so a caller joining paths naively will work against it
     /// today. That is an observation about one snapshot of one source,
     /// not a guarantee this type makes, and a caller accepting a log
@@ -435,8 +435,9 @@ mod google_schema {
         /// in a second array beside `logs`.
         ///
         /// Reading only `logs` dropped these silently, and by late 2026
-        /// that was most of the ecosystem: list version 98.14 held 26
-        /// classic logs against 63 tiled, and 17 usable against 33. A
+        /// that was most of the ecosystem: the vendored snapshot, list
+        /// version 99.0, holds 26 classic logs against 63 tiled, and 17
+        /// usable against 38. A
         /// caller then got `UnknownLog` for an SCT from a tiled log,
         /// which is the same answer a genuinely unknown log gives. See
         /// PKIX-vv3x.
@@ -744,7 +745,7 @@ mod google_schema {
     /// The one timestamp spelling the Google log list schema produces:
     /// `YYYY-MM-DDTHH:MM:SS[.fff]Z`, with `T` and `Z` upper case.
     ///
-    /// Measured, not assumed: all 267 timestamp strings in
+    /// Measured, not assumed: all 268 timestamp strings in
     /// `tests/fixtures/log_list_v3_snapshot.json` are
     /// `NNNN-NN-NNTNN:NN:NNZ` exactly -- no fractional part, no numeric
     /// offset, nothing in lower case, no space for `T`. The fractional
