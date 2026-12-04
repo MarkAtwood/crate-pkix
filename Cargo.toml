@@ -45,6 +45,33 @@ members = [
 ]
 
 [workspace.package]
+# The #[expect] conversion wave. Eight crates, all patch, none of them a
+# code change in any sense a caller can observe: b6b42a7d rewrote
+# `#[allow(lint)]` as `#[expect(lint)]` across the workspace and deleted
+# the eight suppressions that turned out to be dead. An attribute that
+# suppresses a lint is still part of a published crate's source, so all
+# eight crates were claiming a version whose tarball they no longer
+# matched.
+#
+# pkix-path 0.6.1, pkix-chain 0.11.1, pkix-ac 0.4.1, pkix-path-builder
+# 0.6.1, pkix-lint 0.13.1, pkix-chain-simple 0.6.1, pkix-revocation-http
+# 0.5.1, pkix-composite 0.2.1. All patch, so no dependent's requirement
+# moves. pkix-ac's diff also drops two `#[allow(missing_docs)]`, which
+# documents nothing new -- the variants beneath them had been documented
+# since, which is how the attributes were found to be dead.
+#
+# Caught by CI and not by the author, which is the point worth keeping.
+# scripts/gates.sh -q runs eleven gates and the tarball diff is not one
+# of them: it downloads 28 crates from crates.io, so it lives in its own
+# CI job and behind --release-ready locally. The eleven passed, the push
+# went out, and `published versions still match` went red on b1615412.
+# Fourth consecutive wave for the PKIX-7xdt family -- and the third
+# wave's own note, three commits earlier in this same file, says running
+# it before a release rather than after one is the lesson. It was not run
+# before this push either. Any commit touching several crates' sources
+# wants `bash scripts/check-registry-divergence.sh` before it, whatever
+# the eleven gates say.
+
 # pkix-ct 0.5.1. Patch: three rustdoc counts in src/log_list.rs that each
 # say "measured, not assumed" and had stopped being either. Refreshing
 # the vendored Chrome log-list snapshot from version 85.72 to 99.0 moved
@@ -416,23 +443,23 @@ strip         = true
 
 [workspace.dependencies]
 # Internal crates
-pkix-path             = { path = "pkix-path",             version = "0.6.0" }
+pkix-path             = { path = "pkix-path",             version = "0.6.1" }
 pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
-pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.0" }
-pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.0" }
+pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.1" }
+pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.1" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
-pkix-lint             = { path = "pkix-lint",             version = "0.13.0" }
+pkix-lint             = { path = "pkix-lint",             version = "0.13.1" }
 pkix-ct               = { path = "pkix-ct",               version = "0.5.1" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
-pkix-composite        = { path = "pkix-composite",        version = "0.2.0" }
-pkix-ac               = { path = "pkix-ac",               version = "0.4.0" }
+pkix-composite        = { path = "pkix-composite",        version = "0.2.1" }
+pkix-ac               = { path = "pkix-ac",               version = "0.4.1" }
 pkix-identity         = { path = "pkix-identity",         version = "0.4.0" }
 pkix-mta-sts          = { path = "pkix-mta-sts",          version = "0.1.1" }
 pkix-mta-sts-http     = { path = "pkix-mta-sts-http",     version = "0.1.2" }
 pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.2" }
 pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.3.0" }
 pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
-pkix-chain            = { path = "pkix-chain",            version = "0.11.0" }
+pkix-chain            = { path = "pkix-chain",            version = "0.11.1" }
 pkix-truststore       = { path = "pkix-truststore",       version = "0.5.0" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.0" }
