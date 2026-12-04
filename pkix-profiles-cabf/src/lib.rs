@@ -121,6 +121,33 @@
 //! [PKIX-amgn]: https://github.com/MarkAtwood/crate-pkix
 //! [`pkix-profiles`]: https://docs.rs/pkix-profiles
 //! [`Profile`]: https://docs.rs/pkix-path/latest/pkix_path/trait.Profile.html
+//!
+//! # The `now_unix` parameter
+//!
+//! Every profile and every `*_policy` alias in this crate takes
+//! `now_unix` and passes it to [`pkix_path::ValidationPolicy::new`],
+//! whose rustdoc is the canonical statement of what it means. In short:
+//! it is **the moment validity periods are evaluated at**, and it does
+//! **not** select which version of any rule set is in force. The rules
+//! applied are the ones this crate encodes today, whatever `now_unix`
+//! you pass.
+//!
+//! No profile here keys any rule on `now_unix`. Each one passes it
+//! through and sets its other fields unconditionally, so a past
+//! `now_unix` asks "were these certificates within their validity
+//! periods then", not "were they conforming by the rules of then".
+//!
+//! Rules that change on a date are a third thing again, and their dates
+//! are the rule's rather than the caller's clock's: CA/B Forum SC-081's
+//! validity cap steps down on fixed dates and is selected by the
+//! certificate's `notBefore`, because SC-081 fixes the cap at issuance
+//! for the certificate's whole life. Passing a relying party's clock
+//! there would reject certificates issued legitimately under an earlier
+//! cap.
+//!
+//! For a version-pinned historical judgement, use `pkix-policy-zlint`
+//! with a pinned lint set. This workspace evaluates against the current
+//! regime only, by design (PKIX-e3nl).
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
@@ -301,6 +328,10 @@ impl Profile for WebPkiProfile {
         "2.2.6"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // SC-081 validity cap enforcement is NOT set here; see struct-level doc.
@@ -440,6 +471,10 @@ impl Profile for SmimeProfile {
         "1.0.14"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // S/MIME BR §6.3.2 (table): Strict and Multipurpose generation maximum
@@ -560,6 +595,10 @@ impl Profile for SmimeIndividualValidated {
         "1.0.14"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         use pkix_path::DnAttrRule;
 
@@ -730,6 +769,10 @@ impl Profile for SmimeIndividualValidatedMultipurpose {
         "1.0.14"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         use pkix_path::DnAttrRule;
 
@@ -871,6 +914,10 @@ impl Profile for SmimeSponsorValidated {
         "1.0.14"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         use pkix_path::DnAttrRule;
 
@@ -1049,6 +1096,10 @@ impl Profile for SmimeSponsorValidatedMultipurpose {
         "1.0.14"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         use pkix_path::DnAttrRule;
 
@@ -1164,6 +1215,10 @@ impl Profile for CodeSigningProfile {
         "3.10.0"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // CS BR §6.3.2 (effective 2026-03-01): maximum 460 days for subscriber certificates.
@@ -1294,6 +1349,10 @@ pub const fn sc081_validity_cap(not_before_unix: u64) -> u64 {
 /// - CAA DNS records (network check; out of scope for `pkix-path`)
 /// - CT log SCTs (separate verification step; use `pkix-ct`)
 /// - OCSP/CRL revocation (use `pkix-revocation`)
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn web_pki_policy(now_unix: u64) -> ValidationPolicy {
     WebPkiProfile.policy(now_unix)
@@ -1339,6 +1398,10 @@ pub fn web_pki_policy(now_unix: u64) -> ValidationPolicy {
 /// Use a custom policy or chain with short-lived CA certificates to avoid this.
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn smime_policy(now_unix: u64) -> ValidationPolicy {
     SmimeProfile.policy(now_unix)
@@ -1376,6 +1439,10 @@ pub fn smime_policy(now_unix: u64) -> ValidationPolicy {
 /// just the leaf — same limitation as [`smime_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn smime_individual_policy(now_unix: u64) -> ValidationPolicy {
     SmimeIndividualValidated.policy(now_unix)
@@ -1426,6 +1493,10 @@ pub fn smime_individual_policy(now_unix: u64) -> ValidationPolicy {
 /// just the leaf — same limitation as [`smime_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn smime_individual_multipurpose_policy(now_unix: u64) -> ValidationPolicy {
     SmimeIndividualValidatedMultipurpose.policy(now_unix)
@@ -1463,6 +1534,10 @@ pub fn smime_individual_multipurpose_policy(now_unix: u64) -> ValidationPolicy {
 /// just the leaf — same limitation as [`smime_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn smime_sponsor_policy(now_unix: u64) -> ValidationPolicy {
     SmimeSponsorValidated.policy(now_unix)
@@ -1513,6 +1588,10 @@ pub fn smime_sponsor_policy(now_unix: u64) -> ValidationPolicy {
 /// just the leaf — same limitation as [`smime_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn smime_sponsor_multipurpose_policy(now_unix: u64) -> ValidationPolicy {
     SmimeSponsorValidatedMultipurpose.policy(now_unix)
@@ -1550,6 +1629,10 @@ pub fn smime_sponsor_multipurpose_policy(now_unix: u64) -> ValidationPolicy {
 ///
 /// Timestamp authority verification is out of scope for `pkix-path`;
 /// use a dedicated timestamp verifier. Revocation is handled by `pkix-revocation`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn code_signing_policy(now_unix: u64) -> ValidationPolicy {
     CodeSigningProfile.policy(now_unix)

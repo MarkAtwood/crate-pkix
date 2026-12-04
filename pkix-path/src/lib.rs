@@ -2425,6 +2425,49 @@ impl ValidationPolicy {
     /// This is the only constructor: it forces the caller to supply a timestamp,
     /// preventing the silent validity failures that a `Default` with
     /// `current_time_unix = 0` would cause.
+    ///
+    /// # What `now_unix` selects, and what it does not
+    ///
+    /// `now_unix` is **the moment at which validity periods are
+    /// evaluated**: `notBefore <= now_unix <= notAfter` for every
+    /// certificate in the chain, and the freshness of any CRL or OCSP
+    /// response a revocation checker consults.
+    ///
+    /// It does **not** select which version of any rule set is in force.
+    /// The rules applied are the ones encoded in this
+    /// `ValidationPolicy`'s own fields at the moment you build it, which
+    /// are this workspace's current reading of the specifications.
+    /// Passing a `now_unix` of 2019 does not validate the chain against
+    /// the CA/B Forum Baseline Requirements as they stood in 2019; it
+    /// validates against today's rules, asking whether the certificates
+    /// were within their validity periods in 2019.
+    ///
+    /// The distinction has a sharp edge, which is why it is spelled out
+    /// rather than left to be inferred: a chain whose certificates have
+    /// expired fails for the clock, and a chain issued under a rule this
+    /// workspace now enforces more strictly fails for the rules, and
+    /// moving `now_unix` changes only the first.
+    ///
+    /// # A third thing, easy to confuse with the second
+    ///
+    /// Some rules are themselves written to change on a date, and those
+    /// dates belong to the rule rather than to `now_unix`. CA/B Forum
+    /// Ballot SC-081's validity cap steps down on fixed dates, and
+    /// `pkix_profiles_cabf::sc081_validity_cap` takes the certificate's
+    /// **`notBefore`** for exactly that reason: SC-081 says the cap in
+    /// force at issuance governs a certificate for its whole life, so a
+    /// relying party's clock is the wrong input and would reject
+    /// certificates issued legitimately under an earlier cap. That is
+    /// the current rule set being date-dependent, not an older rule set
+    /// being selected.
+    ///
+    /// # Evaluating against the rules of a past date
+    ///
+    /// This workspace does not offer that, deliberately: it evaluates
+    /// against the current regime only. For a version-pinned historical
+    /// judgement, use `pkix-policy-zlint` with a pinned lint set, which
+    /// is an out-of-process oracle and can carry a rule set this one
+    /// does not.
     #[must_use]
     pub fn new(now_unix: u64) -> Self {
         Self {
@@ -2510,10 +2553,25 @@ pub trait Profile {
 
     /// Produce the [`ValidationPolicy`] for the given point in time.
     ///
-    /// `now_unix` is seconds since the Unix epoch. The profile may use this to
-    /// implement phased validity caps or algorithm retirement schedules.
-    /// The returned `ValidationPolicy` MUST have `current_time_unix` set to
+    /// `now_unix` is seconds since the Unix epoch, and carries the same
+    /// meaning here as in [`ValidationPolicy::new`], whose rustdoc states
+    /// it in full: the moment validity periods are evaluated at, and
+    /// **not** a selector for which version of the rules applies. The
+    /// returned `ValidationPolicy` MUST have `current_time_unix` set to
     /// `now_unix`.
+    ///
+    /// A profile *may* key a rule on `now_unix`, and this doc said so for
+    /// a long time by naming "phased validity caps or algorithm
+    /// retirement schedules" as the use. That was aspirational and in one
+    /// case actively misleading, so it is stated precisely instead: no
+    /// profile in this workspace keys anything on `now_unix`, every one
+    /// of them passes it to `ValidationPolicy::new` and sets its other
+    /// fields unconditionally -- and the phased cap people reach for,
+    /// CA/B Forum SC-081, **must not** key on it. `sc081_validity_cap`
+    /// takes the certificate's `notBefore`, because SC-081 fixes the cap
+    /// at issuance for the certificate's whole life; feeding it a
+    /// relying party's clock would reject certificates issued
+    /// legitimately under an earlier, more permissive cap.
     #[must_use]
     fn policy(&self, now_unix: u64) -> ValidationPolicy;
 
@@ -2828,6 +2886,14 @@ impl ValidatedPath {
 ///
 /// Returns `Err` on the first RFC 5280 §6.1 check failure. The error variant
 /// includes the chain index of the failing certificate where applicable.
+///
+/// # The validation moment is already fixed
+///
+/// This takes a `&ValidationPolicy`, so the moment validity periods are
+/// evaluated at was chosen when that policy was built. See
+/// [`ValidationPolicy::new`] for what `now_unix` does and does not
+/// select -- in short, it is the clock and not a selector for which
+/// version of the rules applies.
 ///
 /// # Limitations
 ///

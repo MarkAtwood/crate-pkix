@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-chain"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "der",
  "mockito",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-path"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64ct",
  "bp256",
@@ -2113,7 +2113,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-profiles"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "der",
  "pkix-lint",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-profiles-cabf"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "der",
  "pkix-lint",

@@ -45,6 +45,49 @@ members = [
 ]
 
 [workspace.package]
+# The now_unix semantic wave. pkix-path 0.6.2, pkix-chain 0.11.2,
+# pkix-profiles 0.6.2, pkix-profiles-cabf 0.4.2. All patch: rustdoc only,
+# not one line of behaviour. PKIX-kgnk, the documentation half of the
+# temporal-posture principle PKIX-e3nl codified.
+#
+# The canonical statement lives on ValidationPolicy::new and everything
+# else points at it: Profile::policy, validate_path, both profile
+# crates' crate docs, all fifteen *_policy aliases, all fifteen policy
+# impls, and all seven pkix-chain wrappers. Fifteen copies of a
+# paragraph is how a paragraph stops matching the code, so they are
+# one-line pointers.
+#
+# THE BEAD'S OWN WORDING WAS NOT QUITE RIGHT, and reading the code is
+# what showed it. It said now_unix "does NOT select which version of the
+# rules are in force", which is true but collapses three things into
+# two:
+#
+#   1. now_unix is the clock: notBefore <= now <= notAfter, plus CRL and
+#      OCSP freshness.
+#   2. It does not select a rule VINTAGE. A 2019 now_unix validates
+#      against today's rules, asking only whether the certificates were
+#      inside their validity windows then.
+#   3. Some rules are themselves written to change on a date, and those
+#      dates belong to the rule rather than to the caller's clock.
+#      SC-081's validity cap steps down on fixed dates and
+#      sc081_validity_cap takes the certificate's notBefore, because
+#      SC-081 fixes the cap at issuance for the certificate's whole
+#      life. Feeding it a relying party's clock would reject
+#      certificates issued legitimately under an earlier cap.
+#
+# (3) is the current rule set BEING date-dependent, not an older rule
+# set being selected, and it is the case a reader is most likely to
+# confuse with (2).
+#
+# Profile::policy's old doc was actively misleading rather than merely
+# thin. It said a profile "may use this to implement phased validity
+# caps or algorithm retirement schedules". No profile in this workspace
+# keys anything on now_unix -- every one passes it to
+# ValidationPolicy::new and sets its other fields unconditionally, and
+# WebPkiProfile::policy carries a comment saying the SC-081 cap is
+# deliberately not set there. So the one example the doc reached for is
+# the one that MUST NOT key on now_unix.
+
 # pkix-lint-cabf 0.4.2. Patch: one new lint,
 # cabf.br.tls.bc.subscriber_path_len -- a Subscriber certificate must not
 # carry BasicConstraints.pathLenConstraint. Additive. PKIX-u2py.
@@ -697,11 +740,11 @@ strip         = true
 # No published crate gains a dependency here.
 ring = "0.17"
 # Internal crates
-pkix-path             = { path = "pkix-path",             version = "0.6.1" }
+pkix-path             = { path = "pkix-path",             version = "0.6.2" }
 pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.1" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.1" }
-pkix-profiles         = { path = "pkix-profiles",         version = "0.6.1" }
+pkix-profiles         = { path = "pkix-profiles",         version = "0.6.2" }
 pkix-lint             = { path = "pkix-lint",             version = "0.13.4" }
 pkix-ct               = { path = "pkix-ct",               version = "0.5.1" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
@@ -713,10 +756,10 @@ pkix-mta-sts-http     = { path = "pkix-mta-sts-http",     version = "0.1.2" }
 pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.2" }
 pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.3.0" }
 pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
-pkix-chain            = { path = "pkix-chain",            version = "0.11.1" }
+pkix-chain            = { path = "pkix-chain",            version = "0.11.2" }
 pkix-truststore       = { path = "pkix-truststore",       version = "0.5.1" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
-pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.1" }
+pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.2" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.2" }
 pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.5.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }

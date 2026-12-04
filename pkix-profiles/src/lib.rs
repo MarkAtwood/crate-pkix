@@ -104,6 +104,33 @@
 //! - RFC 8551 — S/MIME 4.0 Message Specification
 //!
 //! [`pkix-profiles-cabf`]: https://docs.rs/pkix-profiles-cabf
+//!
+//! # The `now_unix` parameter
+//!
+//! Every profile and every `*_policy` alias in this crate takes
+//! `now_unix` and passes it to [`pkix_path::ValidationPolicy::new`],
+//! whose rustdoc is the canonical statement of what it means. In short:
+//! it is **the moment validity periods are evaluated at**, and it does
+//! **not** select which version of any rule set is in force. The rules
+//! applied are the ones this crate encodes today, whatever `now_unix`
+//! you pass.
+//!
+//! No profile here keys any rule on `now_unix`. Each one passes it
+//! through and sets its other fields unconditionally, so a past
+//! `now_unix` asks "were these certificates within their validity
+//! periods then", not "were they conforming by the rules of then".
+//!
+//! Rules that change on a date are a third thing again, and their dates
+//! are the rule's rather than the caller's clock's: CA/B Forum SC-081's
+//! validity cap steps down on fixed dates and is selected by the
+//! certificate's `notBefore`, because SC-081 fixes the cap at issuance
+//! for the certificate's whole life. Passing a relying party's clock
+//! there would reject certificates issued legitimately under an earlier
+//! cap.
+//!
+//! For a version-pinned historical judgement, use `pkix-policy-zlint`
+//! with a pinned lint set. This workspace evaluates against the current
+//! regime only, by design (PKIX-e3nl).
 
 pub use pkix_path::{Profile, ValidationPolicy};
 
@@ -243,6 +270,10 @@ impl Profile for Rfc5280Profile {
         "RFC 5280"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         // No constraints beyond RFC 5280 defaults.
         ValidationPolicy::new(now_unix)
@@ -338,6 +369,10 @@ impl Profile for BasicTlsProfile {
         "RFC 5280 + RFC 6125"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // RFC 9525 §4.1 rule 1: "The certificate MUST include at least
@@ -474,6 +509,10 @@ impl Profile for BasicSmtpMtaProfile {
         "RFC 5280 + RFC 7672 + RFC 7671"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         // Deliberately bare. require_subject_alt_name and required_leaf_eku
         // both default to off, and the reasons they stay off are in this
@@ -540,6 +579,10 @@ impl Profile for BasicTlsClientProfile {
         "RFC 5280 §4.2.1.12"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // RFC 5280 §4.2.1.12: id-kp-clientAuth is the EKU value for TLS
@@ -610,6 +653,10 @@ impl Profile for BasicSmimeProfile {
         "RFC 8551"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // RFC 8551 §3: id-kp-emailProtection is the EKU value for S/MIME.
@@ -692,6 +739,10 @@ impl Profile for BasicCodeSigningProfile {
         "RFC 5280 §4.2.1.12"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // RFC 5280 §4.2.1.12 + IANA registry: id-kp-codeSigning is the
@@ -749,6 +800,10 @@ impl Profile for BasicTimeStampingProfile {
         "RFC 3161 §2.3"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // RFC 3161 §2.3: id-kp-timeStamping is the EKU value for TSA
@@ -824,6 +879,10 @@ impl Profile for BasicOcspResponderProfile {
         "RFC 6960 §4.2.2.2"
     }
 
+    /// `now_unix` carries the meaning stated on
+    /// [`pkix_path::ValidationPolicy::new`]: the moment validity periods
+    /// are evaluated at, not a selector for which rules apply. This impl
+    /// passes it through and sets every other field unconditionally.
     fn policy(&self, now_unix: u64) -> ValidationPolicy {
         let mut p = ValidationPolicy::new(now_unix);
         // RFC 6960 §4.2.2.2: id-kp-OCSPSigning is the EKU value for
@@ -870,6 +929,10 @@ impl pkix_lint::LintProfile for BasicOcspResponderProfile {
 /// Return a plain RFC 5280 [`ValidationPolicy`] with no additions.
 ///
 /// This is a convenience alias for `Rfc5280Profile.policy(now_unix)`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn rfc5280_policy(now_unix: u64) -> ValidationPolicy {
     Rfc5280Profile.policy(now_unix)
@@ -890,6 +953,10 @@ pub fn rfc5280_policy(now_unix: u64) -> ValidationPolicy {
 /// No CA/B Forum-specific constraints (validity caps, key-size floors,
 /// signature-algorithm whitelist, path-length caps). Use
 /// `pkix-profiles-cabf::web_pki_policy` for the BR overlay.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_tls_policy(now_unix: u64) -> ValidationPolicy {
     BasicTlsProfile.policy(now_unix)
@@ -900,6 +967,10 @@ pub fn basic_tls_policy(now_unix: u64) -> ValidationPolicy {
 ///
 /// Plain RFC 5280: no SAN requirement, no EKU requirement. See
 /// [`BasicSmtpMtaProfile`] for why both are omitted.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_smtp_mta_policy(now_unix: u64) -> ValidationPolicy {
     BasicSmtpMtaProfile.policy(now_unix)
@@ -922,6 +993,10 @@ pub fn basic_smtp_mta_policy(now_unix: u64) -> ValidationPolicy {
 /// want SAN-bound identity binding pass an explicit `ServerName` or
 /// `MailboxName` to `pkix_chain::verify_tls_client_dns` /
 /// `verify_tls_client_mailbox`.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_tls_client_policy(now_unix: u64) -> ValidationPolicy {
     BasicTlsClientProfile.policy(now_unix)
@@ -943,6 +1018,10 @@ pub fn basic_tls_client_policy(now_unix: u64) -> ValidationPolicy {
 /// No CA/B Forum S/MIME BR-specific constraints. Use
 /// `pkix-profiles-cabf::smime_policy` for the BR overlay (which adds validity
 /// cap, key-size floor, signature-algorithm whitelist, and path-length cap).
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_smime_policy(now_unix: u64) -> ValidationPolicy {
     BasicSmimeProfile.policy(now_unix)
@@ -961,6 +1040,10 @@ pub fn basic_smime_policy(now_unix: u64) -> ValidationPolicy {
 ///
 /// No CA/B Forum Code Signing BR-specific constraints. Use
 /// `pkix-profiles-cabf::code_signing_policy` for the BR overlay.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_code_signing_policy(now_unix: u64) -> ValidationPolicy {
     BasicCodeSigningProfile.policy(now_unix)
@@ -981,6 +1064,10 @@ pub fn basic_code_signing_policy(now_unix: u64) -> ValidationPolicy {
 /// critical and contain only `id-kp-timeStamping` is enforced at the
 /// wrapper layer (`pkix_chain::verify_time_stamper`); the profile alone
 /// guarantees only EKU presence.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_time_stamping_policy(now_unix: u64) -> ValidationPolicy {
     BasicTimeStampingProfile.policy(now_unix)
@@ -1002,6 +1089,10 @@ pub fn basic_time_stamping_policy(now_unix: u64) -> ValidationPolicy {
 /// `id-pkix-ocsp-nocheck` handling are enforced at the wrapper layer
 /// (`pkix_chain::verify_ocsp_responder`); the profile alone guarantees
 /// only EKU presence.
+///
+/// `now_unix` is the moment validity periods are evaluated at, not a
+/// selector for which version of the rules applies; see the crate-level
+/// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
 pub fn basic_ocsp_responder_policy(now_unix: u64) -> ValidationPolicy {
     BasicOcspResponderProfile.policy(now_unix)

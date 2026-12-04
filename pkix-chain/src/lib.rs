@@ -1408,7 +1408,9 @@ where
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   typically [`pkix_profiles::BasicTlsProfile`] or
 ///   `pkix_profiles_cabf::WebPkiProfile`
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline)
 /// - `aia`        — AIA fetcher (use [`NoAiaFetcher`] when the caller supplies the full chain)
@@ -1497,7 +1499,9 @@ where
 ///   SAN; `None` to skip identity binding and validate the path only
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   the profile must require the `id-kp-clientAuth` EKU for production use
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline)
 /// - `aia`        — AIA fetcher (use [`NoAiaFetcher`] when the caller supplies the full chain)
@@ -1580,7 +1584,9 @@ where
 ///   SAN; `None` to skip identity binding and validate the path only
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   the profile must require the `id-kp-clientAuth` EKU for production use
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline)
 /// - `aia`        — AIA fetcher (use [`NoAiaFetcher`] when the caller supplies the full chain)
@@ -1670,7 +1676,9 @@ where
 /// - `mailbox`    — pre-parsed mailbox (construct via [`MailboxName::parse`])
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   typically [`pkix_profiles::BasicSmimeProfile`] or a CA/B-Forum S/MIME tier
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline)
 /// - `aia`        — AIA fetcher (use [`NoAiaFetcher`] when the caller supplies the full chain)
@@ -1773,7 +1781,9 @@ where
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   typically [`pkix_profiles::BasicCodeSigningProfile`] or
 ///   `pkix_profiles_cabf::CodeSigningProfile` for the CA/B Forum BR overlay
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline)
 /// - `aia`        — AIA fetcher (use [`NoAiaFetcher`] when the caller supplies the full chain)
@@ -1841,7 +1851,9 @@ where
 /// - `anchors`    — trust anchors; validation succeeds when the chain reaches one
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   typically [`pkix_profiles::BasicTimeStampingProfile`]
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline)
 /// - `aia`        — AIA fetcher (use [`NoAiaFetcher`] when the caller supplies the full chain)
@@ -1951,7 +1963,9 @@ where
 ///   `chain[0]`'s issuer field
 /// - `profile`    — profile supplying the [`ValidationPolicy`] for `now_unix`;
 ///   typically [`pkix_profiles::BasicOcspResponderProfile`]
-/// - `now_unix`   — current time, seconds since the Unix epoch
+/// - `now_unix`   — the moment validity periods are evaluated at,
+///   seconds since the Unix epoch. Not a selector for which version
+///   of the rules applies; see [`pkix_path::ValidationPolicy::new`]
 /// - `verifier`   — signature verification backend ([`DefaultVerifier`] for standard algorithms)
 /// - `revocation` — revocation checker (use [`NoRevocation`] for offline);
 ///   bypassed for `chain[0]` when the responder cert carries
