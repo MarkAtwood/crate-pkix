@@ -41,14 +41,23 @@ currently ships lints only for TLS BR.
 | `cabf.br.tls.san.criticality` | TLS BR §7.1.2.7.12 | Error | Leaf |
 | `cabf.br.tls.cn.matches_san` | TLS BR §7.1.4.3 | Error | Leaf |
 | `cabf.br.tls.aki.root_profile` | TLS BR §7.1.2.1.3 | Error | `IntermediateCa` |
+| `cabf.br.tls.bc.subscriber_ca_flag` | TLS BR §7.1.2.7.8 | Error | Leaf |
+| `cabf.br.tls.bc.subscriber_path_len` | TLS BR §7.1.2.7.8 | Error | Leaf |
+| `cabf.br.tls.spki.ec_named_curve` | TLS BR §7.1.3.1.2 | Error | Any |
 | `cabf.br.tls.crl.version.v2` | TLS BR §7.2.1 | Error | *(CRL)* |
 | `cabf.br.tls.crl.extensions.criticality` | TLS BR §7.2.2 | Error | *(CRL)* |
 | `cabf.br.tls.crl.entry.reason_code` | TLS BR §7.2.2 | Error | *(CRL)* |
 | `cabf.br.tls.crl.validity.next_update` | TLS BR §7.2 | Error | *(CRL)* |
 | `cabf.br.tls.crl.scope.indirect` | TLS BR §7.2 | Error | *(CRL)* |
 
-Fourteen lints: nine certificate lints and, since `PKIX-74lu`, five
-`Scope::Crl` lints for the §7.2 CRL profile. `all_lints()` holds both
+Seventeen lints: twelve certificate lints and, since `PKIX-74lu`, five
+`Scope::Crl` lints for the §7.2 CRL profile. The table above was stale by
+two before `PKIX-u2py` added the third:
+`cabf.br.tls.bc.subscriber_ca_flag` arrived from `pkix-lint` with the
+citation audit and `cabf.br.tls.spki.ec_named_curve` under `PKIX-mxj4`,
+and neither was added here. The authority is
+`cabf_tls_br::all_lints()`, which a test pins id by id; this table is a
+reader's copy of it and the count is the part that rots first. `all_lints()` holds both
 sets, so one `LintRunner` serves `run_cert` and `run_crl` with each
 reaching only its own scope.
 

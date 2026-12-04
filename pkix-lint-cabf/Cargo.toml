@@ -1,7 +1,7 @@
 [package]
 name        = "pkix-lint-cabf"
 description = "Reference CA/Browser Forum lint bundles for pkix-lint (TLS BR, S/MIME BR) — not authoritative"
-version               = "0.4.1"
+version               = "0.4.2"
 edition.workspace     = true
 rust-version.workspace = true
 license.workspace     = true
@@ -17,6 +17,14 @@ x509-cert          = { workspace = true }
 der                = { workspace = true }
 
 [dev-dependencies]
+# Only for the test-support mirror of x509_cert::Certificate that
+# tests/cabf_tls_br_tests.rs includes from pkix-lint via #[path]. That
+# mirror exists because x509-cert 0.3 made the certificate fields
+# private, and the BR §7.1.2.7.8 path-length tests need a certificate
+# shape no fixture has: cA=FALSE carrying a pathLenConstraint. A
+# dev-dependency rather than a second copy of the mirror kept in step by
+# hand.
+spki               = { workspace = true }
 # pkix-path's p256 + std features are required by the integration tests that
 # build a real validated chain.
 pkix-path          = { workspace = true, features = ["p256", "std"] }

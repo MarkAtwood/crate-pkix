@@ -45,6 +45,45 @@ members = [
 ]
 
 [workspace.package]
+# pkix-lint-cabf 0.4.2. Patch: one new lint,
+# cabf.br.tls.bc.subscriber_path_len -- a Subscriber certificate must not
+# carry BasicConstraints.pathLenConstraint. Additive. PKIX-u2py.
+#
+# BR 7.1.2.7.8 is a two-row table and only the first row was checked
+# anywhere in the workspace. cA MUST be FALSE has been
+# cabf.br.tls.bc.subscriber_ca_flag since the citation audit moved it out
+# of pkix-lint; pathLenConstraint MUST NOT be present had nothing. A
+# separate id because AGENTS.md #8's rule segment names one rule, and
+# because the rows fail independently.
+#
+# The bead called the fixture the only real work and was right. No corpus
+# certificate has the shape that tells the rows apart -- cA=FALSE while
+# carrying a path length -- and a real CA certificate will not do, since
+# it asserts cA=TRUE and fails both rows, proving nothing about either
+# lint alone. The tests build it through the mutable Certificate mirror
+# pkix-lint already keeps for this purpose, included with #[path] rather
+# than copied, which needed spki as a dev-dependency: one line against a
+# second hundred-line mirror maintained by hand.
+#
+# Two tests carry the point. cA=FALSE with pathLenConstraint=0 passes
+# subscriber_ca_flag and fails only the new lint, which is what shows the
+# second row was genuinely unchecked. cA=TRUE with pathLenConstraint=1
+# yields one finding from each, which is the observable consequence of
+# two ids rather than one.
+#
+# The citation stays the forum's even though RFC 5280 4.2.1.9 also says
+# pathLenConstraint MUST NOT appear unless cA is asserted. The forum
+# states it for Subscriber certificates unconditionally, and citing
+# 4.2.1.9 for a forum rule is the exact error the citation audit found
+# six times.
+#
+# Also corrected, and already wrong by two before this: the lint table in
+# pkix-lint-cabf/divergences.md said "Fourteen lints" and listed
+# fourteen, while all_lints() held sixteen.
+# cabf.br.tls.bc.subscriber_ca_flag and cabf.br.tls.spki.ec_named_curve
+# had never been added. Now seventeen, with a line saying the authority
+# is all_lints() and that the count is the part that rots first.
+
 # pkix-lint 0.13.4. Patch: one new lint,
 # rfc5280.cert.eku.non_empty -- extendedKeyUsage, when present, must
 # list at least one KeyPurposeId. Additive, so nothing cascades.
@@ -678,7 +717,7 @@ pkix-chain            = { path = "pkix-chain",            version = "0.11.1" }
 pkix-truststore       = { path = "pkix-truststore",       version = "0.5.1" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.1" }
-pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.1" }
+pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.2" }
 pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.5.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }
 pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" }

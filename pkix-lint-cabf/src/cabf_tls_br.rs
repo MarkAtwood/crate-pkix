@@ -1481,6 +1481,105 @@ impl Lint for BcSubscriberCaFlagLint {
 }
 
 // ---------------------------------------------------------------------------
+// cabf.br.tls.bc.subscriber_path_len
+// ---------------------------------------------------------------------------
+
+/// A Subscriber certificate must not carry `BasicConstraints.pathLenConstraint`.
+///
+/// TLS BR §7.1.2.7.8, *Subscriber Certificate Basic Constraints*, is a
+/// two-row table and this is the second row:
+///
+/// > | `cA`                | MUST be FALSE       |
+/// > | `pathLenConstraint` | MUST NOT be present |
+///
+/// A separate id because it is a separate requirement — AGENTS.md #8's
+/// rule segment names one rule — and because the two fail independently:
+/// a Subscriber certificate can assert `cA=FALSE` and still carry a path
+/// length, which is the shape no corpus fixture had before this lint
+/// (`PKIX-u2py`). The first row is
+/// [`BcSubscriberCaFlagLint`].
+///
+/// # Why a path length on a leaf is meaningless rather than merely odd
+///
+/// RFC 5280 §4.2.1.9 gives `pathLenConstraint` a meaning only where `cA`
+/// is asserted: it bounds the non-self-issued intermediates that may
+/// follow in a path. On a certificate that cannot issue, there is no
+/// subtree to bound, and §4.2.1.9 says the field "MUST NOT appear" unless
+/// `cA` is TRUE. So this row of the forum's table restates a constraint
+/// RFC 5280 already carries — but the forum states it for Subscriber
+/// certificates specifically and unconditionally, which is why the
+/// citation here is the BR's and not §4.2.1.9's.
+///
+/// # Behavior
+///
+/// - No extensions, or `BasicConstraints` absent → `Pass`. Nothing is
+///   present, so nothing is forbidden.
+/// - `BasicConstraints` present without `pathLenConstraint` → `Pass`.
+/// - `BasicConstraints` present with `pathLenConstraint` → `Error`,
+///   whatever `cA` says and whatever the value is. A leaf asserting
+///   `cA=TRUE` *and* a path length violates both rows and gets one
+///   finding from each lint, which is the point of them being separate.
+/// - `BasicConstraints` value does not decode → `NotApplicable`;
+///   `rfc5280.cert.extensions.syntax` reports the decode (PKIX-64rb).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct BcSubscriberPathLenLint;
+
+impl Lint for BcSubscriberPathLenLint {
+    fn id(&self) -> &'static str {
+        "cabf.br.tls.bc.subscriber_path_len"
+    }
+
+    fn citation(&self) -> &'static str {
+        "CA/B Forum TLS BR §7.1.2.7.8"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Leaf
+    }
+
+    fn title(&self) -> &str {
+        "Subscriber certificate must not carry BasicConstraints.pathLenConstraint"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("cabf-tls-br-7.1.2.7.8")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(extensions) = cert.tbs_certificate().extensions() else {
+            return LintResult::Pass;
+        };
+
+        let Some(bc_ext) = extensions
+            .iter()
+            .find(|e| e.extn_id == OID_BASIC_CONSTRAINTS)
+        else {
+            return LintResult::Pass;
+        };
+
+        x509_cert::ext::pkix::BasicConstraints::from_der(bc_ext.extn_value.as_bytes()).map_or(
+            LintResult::NotApplicable,
+            |bc| match bc.path_len_constraint {
+                Some(len) => LintResult::error(format!(
+                    "Subscriber certificate carries \
+                     BasicConstraints.pathLenConstraint={len}; TLS BR \
+                     §7.1.2.7.8 requires it to be absent"
+                )),
+                None => LintResult::Pass,
+            },
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Canonical lint list — consumed by pkix_profiles_cabf::WebPkiProfile's
 // LintProfile impl
 // ---------------------------------------------------------------------------
@@ -1643,6 +1742,7 @@ pub fn all_lints() -> Vec<Box<dyn Lint>> {
         Box::new(AkiRootProfileLint),
         Box::new(SanCriticalityLint),
         Box::new(BcSubscriberCaFlagLint),
+        Box::new(BcSubscriberPathLenLint),
         Box::new(EcNamedCurveLint),
         // BR §7.2, Scope::Crl.
         Box::new(CabfCrlVersionLint),

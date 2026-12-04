@@ -26,14 +26,24 @@
 use der::Decode as _;
 use pkix_lint::{Lint, LintResult, SubjectKind};
 use pkix_lint_cabf::cabf_tls_br::{
-    BcCaFlagLint, BcSubscriberCaFlagLint, EkuServerAuthLint, RsaKeySizeLint, SanRequiredLint,
-    Sha1ProhibitedLint, ValidityMaxLint,
+    BcCaFlagLint, BcSubscriberCaFlagLint, BcSubscriberPathLenLint, EkuServerAuthLint,
+    RsaKeySizeLint, SanRequiredLint, Sha1ProhibitedLint, ValidityMaxLint,
 };
 use x509_cert::Certificate;
 
 // ---------------------------------------------------------------------------
 // Fixture loading helpers
 // ---------------------------------------------------------------------------
+
+/// `x509-cert` 0.3 made `Certificate`'s fields private, so a test that
+/// needs a certificate shape no fixture has must decode into a mirror
+/// with public fields, edit, and re-encode. `pkix-lint` already carries
+/// exactly that mirror as a test-support module and includes it into its
+/// own `src` with `#[path]`; this does the same rather than keeping a
+/// second copy in step with it. The file is self-contained -- no
+/// `crate::` references at all -- which is what makes sharing it safe.
+#[path = "../../pkix-lint/tests/support/raw_cert.rs"]
+mod raw_cert;
 
 macro_rules! load_cert {
     ($path:literal) => {{
@@ -1230,6 +1240,140 @@ fn rsa_min_key_size_distinguishes_the_two_bullets_of_6_1_5() {
     );
 }
 
+// --- cabf.br.tls.bc.subscriber_path_len -----------------------------------
+//
+// The second row of BR §7.1.2.7.8's two-row table, unchecked anywhere in
+// the workspace until PKIX-u2py. `cA` MUST be FALSE is
+// `BcSubscriberCaFlagLint` above; `pathLenConstraint` MUST NOT be present
+// is this.
+//
+// The fixture question was the whole of the work. No corpus certificate
+// has the shape that distinguishes the two rows -- a Subscriber
+// certificate asserting `cA=FALSE` *and* carrying a path length -- so
+// these build it, via the mirror `pkix-lint` uses for the same purpose.
+// A real CA certificate would not do: it asserts `cA=TRUE` and would
+// fail both rows, which proves nothing about either lint alone.
+
+/// Replace `cert`'s `BasicConstraints` with one built here.
+fn with_basic_constraints(
+    cert: &x509_cert::Certificate,
+    ca: bool,
+    path_len: Option<u8>,
+) -> x509_cert::Certificate {
+    use der::Encode as _;
+    let value = x509_cert::ext::pkix::BasicConstraints {
+        ca,
+        path_len_constraint: path_len,
+    }
+    .to_der()
+    .expect("encode BasicConstraints");
+    raw_cert::edit_cert(cert, |c| {
+        let oid = der::asn1::ObjectIdentifier::new_unwrap("2.5.29.19");
+        let ext = x509_cert::ext::Extension {
+            extn_id: oid,
+            critical: true,
+            extn_value: der::asn1::OctetString::new(value).expect("wrap extension value"),
+        };
+        let exts = c.tbs_certificate.extensions.get_or_insert_with(Vec::new);
+        exts.retain(|e| e.extn_id != oid);
+        exts.push(ext);
+    })
+}
+
+/// The ordinary Subscriber shape: `cA=FALSE`, no path length.
+#[test]
+fn bc_subscriber_path_len_accepts_a_normal_leaf() {
+    let cert = load_cert!("leaf-p256-365d-san-eku.der");
+    assert_eq!(
+        BcSubscriberPathLenLint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Pass
+    );
+}
+
+/// The shape that distinguishes the two rows, and the reason this lint
+/// exists: `cA=FALSE` satisfies the first row, so
+/// `BcSubscriberCaFlagLint` passes it, and only this lint objects.
+#[test]
+fn bc_subscriber_path_len_rejects_a_path_length_on_a_ca_false_leaf() {
+    let base = load_cert!("leaf-p256-365d-san-eku.der");
+    let cert = with_basic_constraints(&base, false, Some(0));
+
+    assert_eq!(
+        BcSubscriberCaFlagLint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Pass,
+        "cA=FALSE satisfies the first row, so that lint must not fire"
+    );
+    match BcSubscriberPathLenLint.check_cert(&cert, SubjectKind::Leaf, 0) {
+        LintResult::Error(detail) => {
+            assert!(
+                detail.contains("pathLenConstraint=0"),
+                "the detail should name the offending value; got: {detail}"
+            );
+            assert!(
+                detail.contains("7.1.2.7.8"),
+                "the detail should cite the row; got: {detail}"
+            );
+        }
+        other => panic!("expected Error, got: {other:?}"),
+    }
+}
+
+/// A nonzero length is no better: the rule is presence, not value.
+#[test]
+fn bc_subscriber_path_len_rejects_any_value() {
+    let base = load_cert!("leaf-p256-365d-san-eku.der");
+    let cert = with_basic_constraints(&base, false, Some(3));
+    match BcSubscriberPathLenLint.check_cert(&cert, SubjectKind::Leaf, 0) {
+        LintResult::Error(detail) => {
+            assert!(detail.contains("pathLenConstraint=3"), "got: {detail}")
+        }
+        other => panic!("expected Error, got: {other:?}"),
+    }
+}
+
+/// `cA=FALSE` with the field absent is the conforming shape, built the
+/// same way so the test exercises the builder as well as the lint.
+#[test]
+fn bc_subscriber_path_len_accepts_an_explicit_absent_field() {
+    let base = load_cert!("leaf-p256-365d-san-eku.der");
+    let cert = with_basic_constraints(&base, false, None);
+    assert_eq!(
+        BcSubscriberPathLenLint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Pass
+    );
+}
+
+/// Both rows violated at once gets one finding from each lint, which is
+/// the observable consequence of them being separate ids.
+#[test]
+fn both_rows_fail_independently() {
+    let base = load_cert!("leaf-p256-365d-san-eku.der");
+    let cert = with_basic_constraints(&base, true, Some(1));
+    assert!(matches!(
+        BcSubscriberCaFlagLint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Error(_)
+    ));
+    assert!(matches!(
+        BcSubscriberPathLenLint.check_cert(&cert, SubjectKind::Leaf, 0),
+        LintResult::Error(_)
+    ));
+}
+
+#[test]
+fn bc_subscriber_path_len_metadata_matches_the_br_section() {
+    let lint = BcSubscriberPathLenLint;
+    assert_eq!(lint.id(), "cabf.br.tls.bc.subscriber_path_len");
+    assert_eq!(lint.citation(), "CA/B Forum TLS BR §7.1.2.7.8");
+    assert_eq!(
+        lint.title(),
+        "Subscriber certificate must not carry BasicConstraints.pathLenConstraint"
+    );
+    assert_eq!(lint.severity(), Severity::Error);
+    assert_eq!(lint.scope(), Scope::Certificate);
+    assert_eq!(lint.applies_to(), SubjectKind::Leaf);
+    assert_eq!(lint.spec_section_id(), Some("cabf-tls-br-7.1.2.7.8"));
+}
+
 // --- cabf.br.tls.bc.subscriber_ca_flag ------------------------------------
 //
 // These three moved here with the lint. They were
@@ -1334,6 +1478,7 @@ fn all_lints_holds_the_whole_bundle() {
             // a leaf asserting it. BR §7.1.2.7.8 is where `cA` "MUST be
             // FALSE" for a Subscriber certificate.
             "cabf.br.tls.bc.subscriber_ca_flag",
+            "cabf.br.tls.bc.subscriber_path_len",
             "cabf.br.tls.cn.matches_san",
             // BR §7.2, Scope::Crl (PKIX-74lu). The bundle now spans
             // scopes, so one runner serves run_cert and run_crl.

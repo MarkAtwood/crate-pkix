@@ -49,6 +49,12 @@ const EXPECTED_IDS: &[&str] = &[
     // the consequences of *not* asserting `cA`, not a prohibition on a
     // leaf asserting it. BR §7.1.2.7.8 is where `cA` "MUST be FALSE".
     "cabf.br.tls.bc.subscriber_ca_flag",
+    // The second row of the same two-row table, added under PKIX-u2py:
+    // `cA` MUST be FALSE is the lint above, `pathLenConstraint` MUST NOT
+    // be present is this one. Separate ids because they are separate
+    // requirements and fail independently -- a Subscriber certificate
+    // can satisfy the first row and violate the second.
+    "cabf.br.tls.bc.subscriber_path_len",
     "cabf.br.tls.cn.matches_san",
     // BR §7.2, Scope::Crl (PKIX-74lu). The bundle spans scopes now, so
     // the same runner serves run_cert and run_crl; a certificate run
