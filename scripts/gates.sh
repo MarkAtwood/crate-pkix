@@ -126,6 +126,13 @@ run_gate "disagreements"    python3 -I pkix-difftest/scripts/check-disagreements
 # version. Measured: 0.08s clean, 0.40s with one suspect, against 318s
 # for the full run.
 #
+# An unreachable registry FAILS this gate. A sweep that reports clean
+# without comparing anything is the defect the check exists to catch, so
+# an absent answer is not a pass. PKIX_DIVERGENCE_OFFLINE=1 accepts it
+# deliberately, reports what it skipped, and counts it apart from what
+# was compared -- for working without a network, which has to be typed
+# rather than inferred from a failed connection.
+#
 # Not a replacement for scripts/check-registry-divergence.sh, which
 # compares the whole published tarball and stays the authority before a
 # release. This is the guard that should make the authority boring.

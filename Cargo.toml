@@ -77,12 +77,15 @@ members = [
 # push went out, so a guard watching one half would have missed it at
 # one of the two moments it was still catchable.
 #
-# An unreachable registry reports loudly and PASSES in gate mode, and
-# still fails the full pre-release run. Before a release, not knowing
-# must stop you; on a sweep that runs dozens of times a day, reddening
-# on a network blip teaches people to ignore the gate, and
-# scripts/check-registry-divergence.sh and its CI job remain the
-# authority.
+# An unreachable registry FAILS, in gate mode as in the full run. It
+# passed in gate mode for one commit, on the argument that reddening a
+# dozens-of-times-a-day sweep over a network blip teaches people to
+# ignore it; overruled, and rightly -- the cost of a noisy gate is an
+# annoyance and the cost of a quiet one is a crate published against
+# source nobody compared. PKIX_DIVERGENCE_OFFLINE=1 accepts it
+# deliberately, names what it skipped, and reports "N of M compared"
+# rather than "clean", because a bypass that reads as a comparison is
+# the same defect wearing the gate's clothes.
 #
 # Also fixed, and already wrong before this change: gates.sh and
 # release-ready.py both said "the eight gates" while there were eleven.

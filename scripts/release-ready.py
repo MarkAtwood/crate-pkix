@@ -47,6 +47,7 @@ rather than passing silently.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import urllib.error
@@ -232,13 +233,20 @@ def changed_crates(members: list[tuple[str, str]]) -> tuple[set[str], list[str]]
 def check_divergence(members: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
     """A crate at an already-published version must match what was published.
 
-    Returns (diverged, unchecked). The split matters because the two
-    deserve different answers depending on why you are asking. Before a
-    release, "I could not reach crates.io" must stop you as surely as a
-    real divergence: you cannot publish while unsure. On a gate sweep
-    that runs dozens of times a day, failing on a network blip teaches
-    people to ignore the gate, which costs more than the check is worth
-    -- and the pre-release run and the CI job are both still there.
+    Returns (diverged, unchecked). Both fail, everywhere: "I could not
+    reach crates.io" is not a pass, it is an absent answer, and a gate
+    that reports clean when it checked nothing is the failure mode this
+    whole check exists to prevent. The split is kept because the two need
+    different words -- a reader has to know whether the source diverged
+    or whether nobody looked.
+
+    Gate mode once passed on unreachable, on the argument that reddening
+    a dozens-of-times-a-day sweep over a network blip teaches people to
+    ignore it. Overruled deliberately (Mark, 2026-12-04): the cost of a
+    noisy gate is an annoyance, and the cost of a quiet one is a crate
+    published against source nobody compared. PKIX_DIVERGENCE_OFFLINE=1
+    is the way to say "I know, I am on a train" -- it reports loudly and
+    exits 0, and it has to be typed.
     """
     failures = []
     unchecked = []
@@ -313,31 +321,65 @@ def gate(members: list[tuple[str, str]]) -> int:
     suspect = [(n, v) for n, v in members if n in changed]
     print(f"  {len(suspect)} changed crate(s): {', '.join(n for n, _ in suspect)}")
     failures, unchecked = check_divergence(suspect)
-    for u in unchecked:
-        print(f"  COULD NOT CHECK: {u}")
-    if unchecked and not failures:
-        # Loud, and still a pass. scripts/check-registry-divergence.sh and
-        # the CI job that runs it are the authority; this guard exists to
-        # catch the author before a push, not to police network health.
+
+    skipped = 0
+    if unchecked and os.environ.get("PKIX_DIVERGENCE_OFFLINE") == "1":
+        # The deliberate bypass. It must never read as a comparison that
+        # happened, so it says what it skipped and the summary below
+        # counts it apart.
+        for u in unchecked:
+            print(f"  NOT CHECKED: {u}")
         print(
-            "  the registry was not reachable for every changed crate, so this "
-            "sweep proves less than usual"
+            "  PKIX_DIVERGENCE_OFFLINE=1, so an unreachable registry is being "
+            "accepted"
         )
-    if failures:
+        skipped = len(unchecked)
+        unchecked = []
+
+    # Fail closed: an absent answer is not a pass.
+    all_failures = failures + [f"{u}; divergence unchecked" for u in unchecked]
+
+    if all_failures:
         # Flushed first, or the gate's log shows the verdict above the
         # lines that explain which crates were even looked at.
         sys.stdout.flush()
-        print("\ndivergence guard: a published version no longer matches its code.\n",
-              file=sys.stderr)
-        for f in failures:
-            print(f"  {f}", file=sys.stderr)
-        print(
-            "\nBump each crate above. crates.io versions are immutable, so the "
-            "repo has to stop claiming to be one it is not.",
-            file=sys.stderr,
+        # The headline has to match what actually happened. A crate whose
+        # registry copy could not be read has not been shown to diverge;
+        # it has not been shown to match either, which is why it fails,
+        # but calling that "no longer matches its code" would be a claim
+        # nobody checked.
+        headline = (
+            "a published version no longer matches its code"
+            if failures
+            else "a published version could not be compared"
         )
+        print(f"\ndivergence guard: {headline}.\n", file=sys.stderr)
+        for f in all_failures:
+            print(f"  {f}", file=sys.stderr)
+        if failures:
+            print(
+                "\nBump each diverged crate. crates.io versions are immutable, "
+                "so the repo has to stop claiming to be one it is not.",
+                file=sys.stderr,
+            )
+        if len(all_failures) > len(failures):
+            print(
+                "\nAn unreachable registry fails this gate on purpose: a sweep "
+                "that reports clean without comparing anything is the defect "
+                "this check exists to catch. PKIX_DIVERGENCE_OFFLINE=1 accepts "
+                "it deliberately.",
+                file=sys.stderr,
+            )
         return 1
-    print(f"  clean -- {len(suspect)} changed crate(s) match what is published")
+
+    compared = len(suspect) - skipped
+    if skipped:
+        print(
+            f"  {compared} of {len(suspect)} changed crate(s) match what is "
+            f"published; {skipped} not compared"
+        )
+    else:
+        print(f"  clean -- {compared} changed crate(s) match what is published")
     return 0
 
 
