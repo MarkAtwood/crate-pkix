@@ -33,6 +33,12 @@
 //! feature does not imply `std`. `OcspChecker` is `std`-only: the `ocsp`
 //! feature enables `std` alongside the OCSP response types.
 //!
+//! Both `no_std` configurations -- default features, and `crl` -- are
+//! built for `thumbv7em-none-eabi`, `riscv64gc-unknown-none-elf` and
+//! `x86_64-unknown-none` by a quality gate, so this is a tested claim
+//! rather than an untested one. `alloc` is required; a global allocator
+//! is yours to provide.
+//!
 //! # Security: anchor-issued certificate revocation
 //!
 //! [`RevocationChecker::check_revocation_against_anchor`] has a default

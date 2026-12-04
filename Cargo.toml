@@ -89,6 +89,18 @@ members = [
 # against the published source adds 56 lines and every one of them is a
 # comment: no pub item, impl or attribute moved.
 #
+# pkix-revocation 0.6.1 then gained one more thing while still
+# unpublished, so it rides in the same patch: the "no-std" category,
+# which the crate already satisfied and did not claim. Metadata rather
+# than code, but a commitment rather than a label -- the category is
+# where scripts/bare-metal.sh gets its crate list, so from here a
+# dependency that drags in `std` fails a gate instead of someone's
+# firmware build. Both bare-metal-clean builds are gated, not just the
+# default one: `crl` is named in a new [package.metadata.bare-metal]
+# table, because it stopped implying `std` in 81da354b and a
+# default-features-only gate would not have held it. `ocsp` implies
+# `std`, is excluded, and the gate was measured refusing it. PKIX-m5fj.
+#
 # pkix-aia and pkix-aia-http document a recursion a caller can build and
 # no cap in this workspace bounds. A `caIssuers` URI may be `https`, both
 # crates accept it, and fetching it is a TLS handshake -- a second path

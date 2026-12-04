@@ -8,7 +8,16 @@ license.workspace     = true
 repository.workspace  = true
 authors.workspace     = true
 keywords    = ["x509", "certificate", "crl", "ocsp", "pki"]
-categories  = ["cryptography"]
+# "no-std" is a claim this crate is held to, not a label: the category is
+# what scripts/bare-metal.sh derives its crate list from, so a dependency
+# that drags in `std` fails a gate here rather than someone's firmware
+# build. Two builds are bare-metal-clean and both are measured by that
+# gate -- the default feature set, which is the RevocationChecker trait
+# and NoRevocation, and `crl`, which is a whole offline CRL validator.
+# The feature sets beyond default are declared in
+# [package.metadata.bare-metal] at the end of this file. `ocsp` is not
+# among them and cannot be: it implies `std`.
+categories  = ["cryptography", "no-std"]
 
 [features]
 default = []
@@ -136,6 +145,17 @@ required-features = ["crl"]
 [[test]]
 name = "signer_anchoring"
 required-features = ["crl"]
+
+# Feature sets, beyond the default one, that must stay no_std-clean.
+# scripts/bare-metal.sh and the CI job that runs it build each of these
+# for every bare-metal target in addition to the default build.
+#
+# The declaration lives in the manifest rather than in the script so that
+# the crate stating the claim is the crate that qualifies it, and so the
+# script holds no crate names. A comma-separated entry is one build with
+# those features together.
+[package.metadata.bare-metal]
+features = ["crl"]
 
 [package.metadata.docs.rs]
 all-features = true

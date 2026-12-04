@@ -265,51 +265,32 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build every no-std crate for bare metal
-        # The crate list is derived from the `no-std` category in each
-        # manifest, so adding the category to a crate opts it into this gate
-        # and a crate that cannot hold the claim fails here rather than in
-        # someone's firmware build. Verified against all three targets when
-        # this job was written (PKIX-2qh7).
+        # scripts/bare-metal.sh, not a copy of its loops. This step used
+        # to duplicate them, which meant the gate contributors run with
+        # scripts/gates.sh and the gate that blocks a merge were two
+        # separate implementations of one claim, hand-synced, with
+        # nothing able to report that they had drifted.
+        #
+        # The script derives its crate list from the `no-std` category in
+        # each manifest, so adding the category opts a crate into this
+        # gate and a crate that cannot hold the claim fails here rather
+        # than in someone's firmware build. It also builds the further
+        # feature sets a crate declares in [package.metadata.bare-metal],
+        # because default features are not the whole no-std claim:
+        # pkix-revocation's `crl` is bare-metal-clean and its `ocsp` is
+        # not, and only the manifest can say which.
+        #
+        # It covers all three targets, x86_64-unknown-none included --
+        # that one needs soft backends for sha2 0.11 and curve25519-dalek
+        # 5, each of which otherwise selects an x86 SIMD path that hits
+        # "rustc-LLVM ERROR: Do not know how to split the result of this
+        # operator!" on a soft-float target. Those RUSTFLAGS live in the
+        # script, next to the loop that needs them.
         #
         # Checking the library only: a bare-metal *binary* needs a global
-        # allocator, which is the consumer's to provide, so `cargo build -p`
-        # on the library is the right scope.
-        run: |
-          set -euo pipefail
-          crates="$(grep -l '"no-std"' pkix-*/Cargo.toml | xargs -n1 dirname)"
-          echo "no-std crates: $(echo "$crates" | tr '\n' ' ')"
-          for target in thumbv7em-none-eabi riscv64gc-unknown-none-elf; do
-            for crate in $crates; do
-              echo "::group::$crate on $target"
-              cargo build -p "$crate" --target "$target"
-              echo "::endgroup::"
-            done
-          done
-
-      - name: Build for x86_64-unknown-none
-        # Needs the soft backends for both SIMD-dispatching crypto crates.
-        # sha2 0.11 and curve25519-dalek 5 each select an x86 SIMD backend
-        # that hits "rustc-LLVM ERROR: Do not know how to split the result
-        # of this operator!" on this soft-float target.
-        #
-        # curve25519-dalek joined the list when pkix-path made the whole
-        # RustCrypto set default: ed25519 pulls ed25519-dalek, which pulls
-        # curve25519-dalek, whose build script picks `simd` on x86_64
-        # whenever the target looks capable. thumbv7em and riscv64 are
-        # unaffected and stay in the loop above.
-        #
-        # Separated from that loop so the flags apply only where they are
-        # needed, and so a future release fixing either crate is noticed by
-        # this step starting to pass without them.
-        env:
-          RUSTFLAGS: --cfg sha2_backend="soft" --cfg curve25519_dalek_backend="serial"
-        run: |
-          set -euo pipefail
-          for crate in $(grep -l '"no-std"' pkix-*/Cargo.toml | xargs -n1 dirname); do
-            echo "::group::$crate on x86_64-unknown-none"
-            cargo build -p "$crate" --target x86_64-unknown-none
-            echo "::endgroup::"
-          done
+        # allocator, which is the consumer's to provide, so `cargo build
+        # -p` on the library is the right scope.
+        run: bash scripts/bare-metal.sh
 
   registry-divergence:
     name: published versions still match
