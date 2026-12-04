@@ -43,13 +43,14 @@ use der::Decode as _;
 use pkix_lint::{
     Lint, LintRunner, SubjectKind,
     x509_profile::{
-        Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280ExplicitTextEncodingLint,
-        Rfc5280ExtensionCriticalityLint, Rfc5280ExtensionCriticalityPreferenceLint,
-        Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint,
-        Rfc5280NameConstraintsCaOnlyLint, Rfc5280NameConstraintsDnsNameSyntaxLint,
-        Rfc5280NameConstraintsNonEmptyLint, Rfc5280SanDnsNameSyntaxLint,
-        Rfc5280SanRequiredWhenSubjectEmptyLint, Rfc5280SignatureAlgorithmMatchLint,
-        Rfc5280SkiRequiredLint, Rfc9608NoRevAvailEncodingLint, Rfc9608NoRevAvailExclusiveLint,
+        Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280EkuNonEmptyLint,
+        Rfc5280ExplicitTextEncodingLint, Rfc5280ExtensionCriticalityLint,
+        Rfc5280ExtensionCriticalityPreferenceLint, Rfc5280ExtensionSyntaxLint,
+        Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint, Rfc5280NameConstraintsCaOnlyLint,
+        Rfc5280NameConstraintsDnsNameSyntaxLint, Rfc5280NameConstraintsNonEmptyLint,
+        Rfc5280SanDnsNameSyntaxLint, Rfc5280SanRequiredWhenSubjectEmptyLint,
+        Rfc5280SignatureAlgorithmMatchLint, Rfc5280SkiRequiredLint, Rfc9608NoRevAvailEncodingLint,
+        Rfc9608NoRevAvailExclusiveLint,
     },
 };
 use x509_cert::Certificate;
@@ -98,6 +99,7 @@ impl PkixLintRfc5280Oracle {
             Box::new(Rfc5280SanDnsNameSyntaxLint),
             Box::new(Rfc5280KeyCertSignCaOnlyLint),
             Box::new(Rfc5280AiaNonEmptyLint),
+            Box::new(Rfc5280EkuNonEmptyLint),
             // PKIX-64rb: this one owns every extension decode, so the
             // thirteen above are free to return NotApplicable on an
             // extension they cannot read. Leaving it out of a lint set
@@ -181,6 +183,7 @@ mod tests {
             [
                 "rfc5280.cert.aia.non_empty",
                 "rfc5280.cert.aki.required",
+                "rfc5280.cert.eku.non_empty",
                 "rfc5280.cert.extensions.criticality",
                 "rfc5280.cert.extensions.criticality_preference",
                 // rfc5280.crl.extensions.criticality and

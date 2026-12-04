@@ -47,6 +47,7 @@ see `pkix-policy-zlint` (wraps zlint) and `pkix-policy-pkilint`.
 | `rfc5280.cert.nc.dnsname_syntax` | RFC 5280 §4.2.1.6, applied to §4.2.1.10 bases | Warn | Any |
 | `rfc5280.cert.nc.rfc822_host_or_domain` | RFC 5280 §4.2.1.10 (RFC 9549 §2.2) | Error | Any |
 | `rfc5280.cert.aia.non_empty` | RFC 5280 §4.2.2.1 | Error | Any |
+| `rfc5280.cert.eku.non_empty` | RFC 5280 §4.2.1.12 | Error | Any |
 | `rfc8551.cert.eku.email_protection` | RFC 8551 §3.3 | Error | Leaf |
 | `rfc9525.cert.san.identifier_required` | RFC 9525 §4.1 rule 1 | Error | Leaf |
 | `rfc9525.cert.san.dns_id_baseline` | RFC 9525 §4.1 rule 2 | Warn | Leaf |

@@ -72,6 +72,7 @@ the chain position the lint asks about; see `SubjectKind` and
 | `rfc5280.cert.nc.non_empty` | `nameConstraints` constrains something (§4.2.1.10) | Any |
 | `rfc5280.cert.nc.dnsname_syntax` | `dNSName` constraint bases in the preferred name syntax (**Warn**: §4.2.1.6 states the MUST and scopes it to `subjectAltName`; §4.2.1.10 states no syntax rule) | Any |
 | `rfc5280.cert.aia.non_empty` | `authorityInfoAccess` holds at least one `AccessDescription` (§4.2.2.1) | Any |
+| `rfc5280.cert.eku.non_empty` | `extendedKeyUsage`, when present, holds at least one `KeyPurposeId` (§4.2.1.12) | Any |
 | `rfc5280.cert.extensions.syntax` | Each standard extension's `extnValue` decodes as the type its `extnID` names (§4.2) | Any |
 
 Two notes the module documentation expands on.

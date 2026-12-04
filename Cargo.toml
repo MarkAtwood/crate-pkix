@@ -45,6 +45,40 @@ members = [
 ]
 
 [workspace.package]
+# pkix-lint 0.13.4. Patch: one new lint,
+# rfc5280.cert.eku.non_empty -- extendedKeyUsage, when present, must
+# list at least one KeyPurposeId. Additive, so nothing cascades.
+# PKIX-0v36.
+#
+# The rule is RFC 5280 4.2.1.12's own ASN.1, ExtKeyUsageSyntax ::=
+# SEQUENCE SIZE (1..MAX) OF KeyPurposeId, which is the uncommon case
+# AGENTS.md #8 asks for: a document that states the requirement instead
+# of implying it. Severity Error follows from that, and applies_to is
+# Any, because the syntax constraint holds wherever the extension
+# appears.
+#
+# The bead asked a question first and the answer decided the work:
+# does x509-cert's decoder enforce the size constraint, in which case
+# rfc5280.cert.extensions.syntax already reports an empty one and the
+# only change is a reclassification? Measured, not read off the der
+# crate: ExtendedKeyUsage::from_der(&[0x30, 0x00]) returns Ok with zero
+# usages, and extensions.syntax returns Pass. Nothing reported it. A
+# test pins that measurement, so a future x509-cert that does enforce
+# SIZE (1..MAX) fails there and says this lint has become redundant,
+# rather than leaving it dead and unnoticed.
+#
+# x509-limbo's rfc5280::eku::ee-eku-empty moves from the `harness`
+# class to `scope` with this lint as owner, and the reconciliation
+# table in disagreement-classification.md now reads "fires" where it
+# read "no such lint" -- verified by regenerating lint-coverage.json
+# against the corpus rather than by assertion. `harness` is down to one
+# entry.
+#
+# Also corrected: pkix-difftest/README.md said "32 of the 35 are
+# classified scope" and it is 34 of 37. That number is DERIVED --
+# classify-disagreements.py prints the tally it just wrote -- so the
+# README now says so instead of carrying a copy that goes stale.
+
 # No crate version moves here. A twelfth gate: scripts/gates.sh now runs
 # the registry-divergence check on every sweep, scoped to the crates
 # whose own files changed. PKIX-yzw4.
@@ -629,7 +663,7 @@ pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.1" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.1" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.1" }
-pkix-lint             = { path = "pkix-lint",             version = "0.13.3" }
+pkix-lint             = { path = "pkix-lint",             version = "0.13.4" }
 pkix-ct               = { path = "pkix-ct",               version = "0.5.1" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.1" }

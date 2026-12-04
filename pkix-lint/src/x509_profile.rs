@@ -1768,6 +1768,102 @@ impl Lint for Rfc5280AiaNonEmptyLint {
 }
 
 // ---------------------------------------------------------------------------
+// rfc5280.cert.eku.non_empty
+// ---------------------------------------------------------------------------
+
+/// RFC 5280 §4.2.1.12: `extendedKeyUsage`, when present, must list at
+/// least one `KeyPurposeId`.
+///
+/// > ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId
+///
+/// The rule is the ASN.1 itself, which is the uncommon case AGENTS.md #8
+/// asks for: a document that states the requirement rather than implying
+/// it. `SIZE (1..MAX)` admits no empty sequence, so a present-but-empty
+/// `extKeyUsage` is non-conforming by construction and there is no
+/// sentence to interpret.
+///
+/// # Why a lint and not the decoder
+///
+/// Measured rather than assumed, under PKIX-0v36: `x509-cert`'s
+/// `ExtendedKeyUsage` decodes `30 00` as `Ok` with zero usages, so it
+/// does not enforce the size constraint, and
+/// [`Rfc5280ExtensionSyntaxLint`] -- which owns every extension decode
+/// -- returns `Pass` on such a certificate. Nothing reported it.
+///
+/// # Why this is the lint layer's job
+///
+/// An empty `extKeyUsage` is an issuance defect, not a caller-policy
+/// question. [`pkix_path::ValidationPolicy::required_leaf_eku`] asks
+/// whether the leaf asserts a purpose the *caller* wants; it has nothing
+/// to enforce when the caller names no purpose, which is exactly the
+/// shape of x509-limbo's `rfc5280::eku::ee-eku-empty`. That testcase
+/// expects failure, `validate_path` passes it, and the reason is that
+/// RFC 5280 §6.1 does not read EKU values at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Rfc5280EkuNonEmptyLint;
+
+impl Lint for Rfc5280EkuNonEmptyLint {
+    fn id(&self) -> &'static str {
+        "rfc5280.cert.eku.non_empty"
+    }
+
+    fn citation(&self) -> &'static str {
+        "RFC 5280 §4.2.1.12"
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn scope(&self) -> Scope {
+        Scope::Certificate
+    }
+
+    /// Any position. §4.2.1.12 constrains the syntax wherever the
+    /// extension appears, and a CA certificate carrying an empty
+    /// `extKeyUsage` is as non-conforming as a leaf.
+    fn applies_to(&self) -> SubjectKind {
+        SubjectKind::Any
+    }
+
+    fn title(&self) -> &str {
+        "extendedKeyUsage must hold at least one KeyPurposeId"
+    }
+
+    fn spec_section_id(&self) -> Option<&str> {
+        Some("rfc5280-4.2.1.12")
+    }
+
+    fn spec_url(&self) -> Option<&str> {
+        Some("https://www.rfc-editor.org/rfc/rfc5280#section-4.2.1.12")
+    }
+
+    fn check_cert(&self, cert: &Certificate, _kind: SubjectKind, _now_unix: u64) -> LintResult {
+        let Some(ext) = find_extension(cert, OID_EXTENDED_KEY_USAGE) else {
+            return LintResult::NotApplicable;
+        };
+
+        match x509_cert::ext::pkix::ExtendedKeyUsage::from_der(ext.extn_value.as_bytes()) {
+            Ok(eku) => {
+                if eku.0.is_empty() {
+                    LintResult::error(
+                        "extendedKeyUsage is an empty SEQUENCE; RFC 5280 \
+                         §4.2.1.12 declares ExtKeyUsageSyntax as SEQUENCE \
+                         SIZE (1..MAX) OF KeyPurposeId",
+                    )
+                } else {
+                    LintResult::Pass
+                }
+            }
+            // `rfc5280.cert.extensions.syntax` reports the decode
+            // (PKIX-64rb). What is left to this lint is the half the
+            // decoder does not enforce: `SIZE (1..MAX)`.
+            Err(_) => LintResult::NotApplicable,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // rfc5280.cert.extensions.criticality
 // ---------------------------------------------------------------------------
 
@@ -6306,6 +6402,78 @@ mod tests {
                 "at {kind:?}"
             );
         }
+    }
+
+    // --- rfc5280.cert.eku.non_empty --------------------------------------
+
+    /// §4.2.1.12 constrains the extension's contents, not its presence.
+    /// An absent `extKeyUsage` is permitted everywhere RFC 5280 is the
+    /// only authority; requiring one is a forum rule, not this lint's.
+    #[test]
+    fn eku_non_empty_ignores_a_certificate_with_no_eku() {
+        let leaf = load_cert("leaf-p256-365d-no-eku.der");
+        assert!(
+            find_extension(&leaf, OID_EXTENDED_KEY_USAGE).is_none(),
+            "the fixture's name promises no EKU; assert it rather than trust it"
+        );
+        assert_eq!(
+            Rfc5280EkuNonEmptyLint.check_cert(&leaf, SubjectKind::Leaf, 0),
+            LintResult::NotApplicable
+        );
+    }
+
+    /// The whole point, and the reason this lint exists: `30 00` decodes
+    /// as `Ok` with zero usages, so the decoder does not enforce
+    /// `SIZE (1..MAX)` and `rfc5280.cert.extensions.syntax` passes it.
+    /// Measured under PKIX-0v36 against x509-limbo's
+    /// `rfc5280::eku::ee-eku-empty`.
+    #[test]
+    fn eku_non_empty_faults_an_empty_sequence() {
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_EXTENDED_KEY_USAGE,
+            false,
+            &[0x30, 0x00],
+        );
+        let detail = error_detail(Rfc5280EkuNonEmptyLint.check_cert(&cert, SubjectKind::Leaf, 0));
+        assert!(detail.contains("empty SEQUENCE"), "got {detail}");
+        assert!(detail.contains("SIZE (1..MAX)"), "got {detail}");
+    }
+
+    /// And the decoder really does accept it, which is what makes the
+    /// lint necessary rather than redundant. Pinned so that a future
+    /// x509-cert enforcing the constraint shows up here as a failing
+    /// test rather than as a lint nobody notices has become dead.
+    #[test]
+    fn the_decoder_accepts_an_empty_eku_which_is_why_this_lint_exists() {
+        let decoded = x509_cert::ext::pkix::ExtendedKeyUsage::from_der(&[0x30, 0x00]);
+        assert!(
+            decoded.is_ok_and(|eku| eku.0.is_empty()),
+            "x509-cert now enforces SIZE (1..MAX); if the extension no \
+             longer decodes, rfc5280.cert.extensions.syntax owns this and \
+             rfc5280.cert.eku.non_empty is dead"
+        );
+    }
+
+    /// One usage is enough.
+    #[test]
+    fn eku_non_empty_accepts_one_key_purpose() {
+        let value = x509_cert::ext::pkix::ExtendedKeyUsage(vec![
+            // id-kp-serverAuth, RFC 5280 §4.2.1.12.
+            ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1"),
+        ])
+        .to_der()
+        .expect("encode ExtendedKeyUsage");
+        let cert = with_ext(
+            &load_cert("leaf-p256-365d-san-eku.der"),
+            OID_EXTENDED_KEY_USAGE,
+            false,
+            &value,
+        );
+        assert_eq!(
+            Rfc5280EkuNonEmptyLint.check_cert(&cert, SubjectKind::Leaf, 0),
+            LintResult::Pass
+        );
     }
 
     // --- rfc5280.cert.aia.non_empty --------------------------------------

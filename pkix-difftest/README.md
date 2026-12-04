@@ -354,9 +354,14 @@ fails this gate until someone says what it is.
 
 ### Does the lint layer own what `scope` says it owns?
 
-32 of the 35 are classified `scope` — the rule belongs to `pkix-lint` or
+34 of the 37 are classified `scope` — the rule belongs to `pkix-lint` or
 `pkix-lint-cabf` rather than to path validation. That is checkable, and
 `lint-limbo` checks it:
+
+The count is regenerated, not maintained by hand: run
+`classify-disagreements.py` and it prints the tally it just wrote. It
+said "32 of the 35" until PKIX-0v36, which is the hazard of putting a
+derived number in prose beside the tool that derives it.
 
 ```sh
 # The scope-classified ids, one per line — read from the same GROUPS

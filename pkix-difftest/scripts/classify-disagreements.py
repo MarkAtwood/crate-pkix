@@ -293,34 +293,40 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
         ],
     ),
     (
-        "harness",
-        "EKU: the corpus states no requirement, so the knob cannot reach it",
+        "scope",
+        "an empty extKeyUsage is an issuance defect, which is a lint not a path check",
         """
-        This group held two entries and now holds one.
-        `rfc5280::eku::ee-wrong-eku` left it: that testcase states
+        This group was `harness` and held two entries. Both left, for
+        different reasons, and nothing is wired-but-unreachable here any
+        more.
+
+        `rfc5280::eku::ee-wrong-eku` went first: that testcase states
         `extended_key_usage = ["serverAuth"]` against a leaf asserting
         only `clientAuth`, the harness now carries the purpose through
         as `Chain::required_leaf_ekus`, and the limbo oracle sets
         `pkix_path::ValidationPolicy::required_leaf_eku` from it, so the
         chain fails as the corpus says it should (PKIX-bnh7).
 
-        `ee-eku-empty` is not the same defect and that wiring cannot fix
-        it. Its `extended_key_usage` is the empty list -- the testcase
-        requires no purpose of the leaf -- so there is nothing for
-        `required_leaf_eku` to enforce. What makes the chain invalid is
-        the leaf's *own* extension: an `extKeyUsage` present but listing
-        no usages, which RFC 5280 section 4.2.1.12 forbids by ASN.1,
-        `ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId`.
+        `ee-eku-empty` was never the same defect and that wiring could
+        not fix it. Its `extended_key_usage` is the empty list -- the
+        testcase requires no purpose of the leaf -- so there is nothing
+        for `required_leaf_eku` to enforce. What makes the chain invalid
+        is the leaf's *own* extension: an `extKeyUsage` present but
+        listing no usages, which RFC 5280 section 4.2.1.12 forbids by
+        ASN.1, `ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF
+        KeyPurposeId`. That is an issuance defect, not a caller-policy
+        question, so it belongs to the lint layer rather than to
+        `validate_path`, which under RFC 5280 section 6.1 does not read
+        EKU values at all.
 
-        That is an issuance defect rather than a caller-policy question,
-        so it belongs to the lint layer and not to `validate_path`. It
-        would be classified `scope` rather than `harness` if a lint
-        owned it, and none does: `rfc5280.cert.extensions.syntax` reports
-        extensions that fail to *decode*, and whether an empty SEQUENCE
-        is a decode failure depends on whether the decoder enforces the
-        SIZE constraint. PKIX-0v36 asks that question. Until it is
-        answered this stays `harness`, which is the honest class for
-        "nothing here is wired to see it".
+        PKIX-0v36 asked the question this class used to turn on: does
+        `rfc5280.cert.extensions.syntax` already report it, by the
+        decoder refusing an empty SEQUENCE? Measured, it does not.
+        `x509-cert` decodes `30 00` as `Ok` with zero usages and the
+        syntax lint returns `Pass`, so nothing reported the certificate.
+        `rfc5280.cert.eku.non_empty` now owns it, cited to section
+        4.2.1.12's own ASN.1 -- one of the few lints whose document
+        states the rule outright rather than implying it.
         """,
         [
             "rfc5280::eku::ee-eku-empty",
@@ -509,6 +515,11 @@ OWNING_LINT: dict[str, str] = {
     # ten criticality MUSTs in section 4.2, all owned by one lint
     # (PKIX-0qb8).
     "rfc5280::pc::ica-noncritical-pc": "rfc5280.cert.extensions.criticality",
+    # RFC 5280 4.2.1.12's own ASN.1: ExtKeyUsageSyntax ::= SEQUENCE SIZE
+    # (1..MAX) OF KeyPurposeId, so a present-but-empty extKeyUsage is
+    # non-conforming by construction. The lint exists (PKIX-0v36); the
+    # decoder does not enforce the size constraint, measured.
+    "rfc5280::eku::ee-eku-empty": "rfc5280.cert.eku.non_empty",
     # CA/B Forum BR 7.1.4.3: a CN holding a hostname must be a
     # character-for-character copy of a dNSName in the SAN.
     "webpki::cn::case-mismatch": "cabf.br.tls.cn.matches_san",

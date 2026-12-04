@@ -37,7 +37,7 @@ is about profile strictness rather than path validation.
 | `crl::structure::crl-duplicate-revoked-serial` | failure | pass | pass | pass | corpus-expectation |
 | `rfc5280::aki::intermediate-missing-aki` | failure | pass | pass | fail | scope |
 | `rfc5280::aki::leaf-missing-aki` | failure | pass | pass | fail | scope |
-| `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | harness |
+| `rfc5280::eku::ee-eku-empty` | failure | pass | pass | fail | scope |
 | `rfc5280::leaf-ku-keycertsign` | failure | pass | pass | fail | scope |
 | `rfc5280::nc::invalid-dnsname-leading-period` | failure | pass | pass | pass | scope |
 | `rfc5280::nc::nc-forbids-same-chain-ica` | success | fail | fail | fail | harness |
@@ -89,8 +89,8 @@ were classified away as out-of-scope in this very file before
 anyone wrote the test down.
 
 - **corpus-expectation** — 2
-- **harness** — 2
-- **scope** — 33
+- **harness** — 1
+- **scope** — 34
 
 ### scope: CABF BR CN/SAN consistency, which is a lint not a path check
 
@@ -164,9 +164,9 @@ Five roots carrying an AKI in various shapes -- all fields populated, only `auth
 - `webpki::aki::root-with-aki-ski-mismatch`
 - `webpki::malformed-aia`
 
-### harness: EKU: the corpus states no requirement, so the knob cannot reach it
+### scope: an empty extKeyUsage is an issuance defect, which is a lint not a path check
 
-This group held two entries and now holds one. `rfc5280::eku::ee-wrong-eku` left it: that testcase states `extended_key_usage = ["serverAuth"]` against a leaf asserting only `clientAuth`, the harness now carries the purpose through as `Chain::required_leaf_ekus`, and the limbo oracle sets `pkix_path::ValidationPolicy::required_leaf_eku` from it, so the chain fails as the corpus says it should (PKIX-bnh7). `ee-eku-empty` is not the same defect and that wiring cannot fix it. Its `extended_key_usage` is the empty list -- the testcase requires no purpose of the leaf -- so there is nothing for `required_leaf_eku` to enforce. What makes the chain invalid is the leaf's *own* extension: an `extKeyUsage` present but listing no usages, which RFC 5280 section 4.2.1.12 forbids by ASN.1, `ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId`. That is an issuance defect rather than a caller-policy question, so it belongs to the lint layer and not to `validate_path`. It would be classified `scope` rather than `harness` if a lint owned it, and none does: `rfc5280.cert.extensions.syntax` reports extensions that fail to *decode*, and whether an empty SEQUENCE is a decode failure depends on whether the decoder enforces the SIZE constraint. PKIX-0v36 asks that question. Until it is answered this stays `harness`, which is the honest class for "nothing here is wired to see it".
+This group was `harness` and held two entries. Both left, for different reasons, and nothing is wired-but-unreachable here any more. `rfc5280::eku::ee-wrong-eku` went first: that testcase states `extended_key_usage = ["serverAuth"]` against a leaf asserting only `clientAuth`, the harness now carries the purpose through as `Chain::required_leaf_ekus`, and the limbo oracle sets `pkix_path::ValidationPolicy::required_leaf_eku` from it, so the chain fails as the corpus says it should (PKIX-bnh7). `ee-eku-empty` was never the same defect and that wiring could not fix it. Its `extended_key_usage` is the empty list -- the testcase requires no purpose of the leaf -- so there is nothing for `required_leaf_eku` to enforce. What makes the chain invalid is the leaf's *own* extension: an `extKeyUsage` present but listing no usages, which RFC 5280 section 4.2.1.12 forbids by ASN.1, `ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId`. That is an issuance defect, not a caller-policy question, so it belongs to the lint layer rather than to `validate_path`, which under RFC 5280 section 6.1 does not read EKU values at all. PKIX-0v36 asked the question this class used to turn on: does `rfc5280.cert.extensions.syntax` already report it, by the decoder refusing an empty SEQUENCE? Measured, it does not. `x509-cert` decodes `30 00` as `Ok` with zero usages and the syntax lint returns `Pass`, so nothing reported the certificate. `rfc5280.cert.eku.non_empty` now owns it, cited to section 4.2.1.12's own ASN.1 -- one of the few lints whose document states the rule outright rather than implying it.
 
 - `rfc5280::eku::ee-eku-empty`
 
@@ -225,12 +225,13 @@ document or the reachability wrong; `OWNING_LINT` in
 `classify-disagreements.py` records each correction next to the
 entry it applies to.
 
-**33 of 33 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
+**34 of 34 are covered.** 0 name a rule no lint in this workspace implements, and 0 name one that exists and does not catch the case.
 
 | entry | owning lint | status |
 |---|---|---|
 | `rfc5280::aki::intermediate-missing-aki` | `rfc5280.cert.aki.required` | fires |
 | `rfc5280::aki::leaf-missing-aki` | `rfc5280.cert.aki.required` | fires |
+| `rfc5280::eku::ee-eku-empty` | `rfc5280.cert.eku.non_empty` | fires |
 | `rfc5280::leaf-ku-keycertsign` | `rfc5280.cert.ku.keycertsign_ca_only` | fires |
 | `rfc5280::nc::invalid-dnsname-leading-period` | `rfc5280.cert.nc.dnsname_syntax` | fires |
 | `rfc5280::nc::not-allowed-in-ee-critical` | `rfc5280.cert.nc.ca_only` | fires |

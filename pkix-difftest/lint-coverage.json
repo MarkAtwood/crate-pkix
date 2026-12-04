@@ -78,6 +78,45 @@
       "subject_kind": "IntermediateCa"
     }
   ],
+  "rfc5280::eku::ee-eku-empty": [
+    {
+      "findings": [
+        {
+          "id": "rfc5280.cert.eku.non_empty",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Error"
+        },
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        },
+        {
+          "id": "cabf.br.tls.eku.server_auth",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        },
+        {
+          "id": "cabf.br.tls.validity.max",
+          "oracle": "pkix-lint-cabf",
+          "severity": "Error"
+        }
+      ],
+      "role": "peer",
+      "subject_kind": "Leaf"
+    },
+    {
+      "findings": [
+        {
+          "id": "rfc5280.cert.extensions.criticality_preference",
+          "oracle": "pkix-lint-rfc5280",
+          "severity": "Warn"
+        }
+      ],
+      "role": "trusted0",
+      "subject_kind": "IntermediateCa"
+    }
+  ],
   "rfc5280::leaf-ku-keycertsign": [
     {
       "findings": [
@@ -1098,51 +1137,6 @@
       ],
       "role": "peer",
       "subject_kind": "Leaf"
-    },
-    {
-      "findings": [
-        {
-          "id": "rfc5280.cert.extensions.criticality_preference",
-          "oracle": "pkix-lint-rfc5280",
-          "severity": "Warn"
-        }
-      ],
-      "role": "trusted0",
-      "subject_kind": "IntermediateCa"
-    }
-  ],
-  "webpki::nc::intermediate-permitted-excluded-subtrees-both-empty-sequences": [
-    {
-      "findings": [
-        {
-          "id": "rfc5280.cert.extensions.criticality_preference",
-          "oracle": "pkix-lint-rfc5280",
-          "severity": "Warn"
-        },
-        {
-          "id": "cabf.br.tls.validity.max",
-          "oracle": "pkix-lint-cabf",
-          "severity": "Error"
-        }
-      ],
-      "role": "peer",
-      "subject_kind": "Leaf"
-    },
-    {
-      "findings": [
-        {
-          "id": "rfc5280.cert.extensions.criticality_preference",
-          "oracle": "pkix-lint-rfc5280",
-          "severity": "Warn"
-        },
-        {
-          "id": "rfc5280.cert.nc.non_empty",
-          "oracle": "pkix-lint-rfc5280",
-          "severity": "Error"
-        }
-      ],
-      "role": "intermediate0",
-      "subject_kind": "IntermediateCa"
     },
     {
       "findings": [
