@@ -197,6 +197,16 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     // oracle here reports and what RFC 5280 §6.1 asks: whether *a*
     // valid path exists, not whether all candidates are valid.
     let mut last_err = None;
+    // Counted rather than returned on. An undetermined revocation status
+    // on ONE candidate path says nothing about the others, and this loop
+    // exists because RFC 5280 §6.1 asks whether *a* valid path exists.
+    // Returning at the first undetermined answer abandoned every
+    // remaining candidate, which matters most exactly where there are
+    // several: a self-issued certificate multiplies the candidate paths,
+    // and PKITS §4.5's old-with-new and new-with-old vectors are built
+    // to produce more than one. The oracle abstains only when NO
+    // candidate produced a determinate answer.
+    let mut undetermined = 0usize;
     for path in &mut paths {
         let mut results = CertificationPathResults::new();
         if let Err(e) = pe.validate_path(&pe, &settings, path, &mut results) {
@@ -207,23 +217,28 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
         // returning Ok says nothing about revocation.
         match check_revocation_local(&pe, &settings, path, &mut results) {
             Ok(()) => return Ok(Verdict::Pass),
-            // "I could not find out" is not a verdict. Reporting it as
-            // Fail would manufacture a disagreement with every oracle
-            // that did find out, and on PKITS it manufactured 23 of
-            // them -- every cRLIssuer and IDP-with-indirectCRL vector,
-            // all of which PKITS calls valid and pkix-path passes. So
-            // the chain leaves the comparison instead, counted and
-            // named in the harness-error list rather than scored.
             Err(CertvalError::PathValidation(
                 PathValidationStatus::RevocationStatusNotDetermined,
-            )) => {
-                return Err(io::Error::other(
-                    "certval: revocation status not determined (indirect CRL \
-                     or a CRL issuer this oracle could not match)",
-                ));
-            }
+            )) => undetermined += 1,
             Err(e) => last_err = Some(e),
         }
+    }
+
+    // "I could not find out" is not a verdict. Reporting it as Fail would
+    // manufacture a disagreement with every oracle that did find out, and
+    // on PKITS it manufactured 23 of them -- all of which PKITS calls
+    // valid and pkix-path passes. So the chain leaves the comparison,
+    // counted and named in the harness-error list rather than scored.
+    //
+    // Only when nothing else decided it: a path that failed validation
+    // outright is a real Fail and outranks an undetermined sibling.
+    if undetermined > 0 && last_err.is_none() {
+        return Err(io::Error::other(format!(
+            "certval: revocation status not determined on all {undetermined} \
+             candidate path(s) (indirect CRL, a CRL issuer this oracle could \
+             not match, or a CRL the indexer skipped as outside the time of \
+             interest)"
+        )));
     }
     Ok(Verdict::Fail {
         reason: match last_err {
@@ -277,9 +292,37 @@ fn wire_revocation(
     let indexed = crl_source
         .index_crls(time_of_interest)
         .map_err(|e| io::Error::other(format!("certval: CRLs unusable: {e:?}")))?;
-    if indexed == 0 {
+    // EVERY supplied CRL must index, not merely one of them. The guard
+    // used to be `indexed == 0` and the hazard it names applies just as
+    // well to a partial index: the CRL that was dropped may be the one
+    // carrying the revocation, so the oracle would validate against an
+    // incomplete set and could report a clean Pass on a revoked
+    // certificate. Nine PKITS vectors index partially --
+    //
+    //   1 of 2  4.4.11 Invalid Old CRL nextUpdate Test11
+    //   1 of 2  4.4.12 Invalid pre2000 CRL nextUpdate Test12
+    //   1 of 2  4.14.5 / .6 / .7 / .8 / .9  distributionPoint
+    //   1 of 2  4.14.14 Invalid onlyContainsAttributeCerts Test14
+    //   2 of 3  4.15.10 Invalid delta-CRL Test10
+    //
+    // -- and all nine were already abstaining with
+    // RevocationStatusNotDetermined, so this changes no verdict today.
+    // It changes what happens the next time a corpus supplies a CRL set
+    // this interface silently narrows.
+    //
+    // `index_crls` skips a CRL that does not cover the time of interest,
+    // which certval's own comment states, and 4.4.11 and 4.4.12 are
+    // where that bites by design: both vectors ship a CRL whose
+    // nextUpdate has passed, because noticing that is the thing under
+    // test. The folder indexer drops it before validation can see it, so
+    // the question PKITS asks cannot be put to certval through
+    // CrlSourceFolders at all. That is a property of the interface, not
+    // a defect in either implementation.
+    if indexed != chain.crls.len() {
         return Err(io::Error::other(format!(
-            "certval: none of the {} CRL(s) supplied could be indexed",
+            "certval: only {indexed} of {} CRL(s) supplied could be indexed; \
+             validating against a narrowed CRL set could report a clean pass \
+             on a revoked certificate",
             chain.crls.len()
         )));
     }
