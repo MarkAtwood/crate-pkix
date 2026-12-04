@@ -211,18 +211,18 @@ pub fn rfc5280_baseline_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
         // reading lints may return NotApplicable on an extension they
         // cannot parse. Leaving it out of a set that holds any of them
         // turns a malformed extension into a silent pass.
-        Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280ExtensionCriticalityPreferenceLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280ExplicitTextEncodingLint),
-        Box::new(pkix_lint::rfc5280::Rfc9608NoRevAvailEncodingLint),
-        Box::new(pkix_lint::rfc5280::Rfc9608NoRevAvailExclusiveLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280SignatureAlgorithmMatchLint),
-        Box::new(pkix_lint::rfc5280::Rfc5280SanRequiredWhenSubjectEmptyLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280ExtensionCriticalityLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280ExtensionCriticalityPreferenceLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280CrlExtensionCriticalityLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280CrlSignatureAlgorithmMatchLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280ExplicitTextEncodingLint),
+        Box::new(pkix_lint::x509_profile::Rfc9608NoRevAvailEncodingLint),
+        Box::new(pkix_lint::x509_profile::Rfc9608NoRevAvailExclusiveLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280SignatureAlgorithmMatchLint),
+        Box::new(pkix_lint::x509_profile::Rfc5280SanRequiredWhenSubjectEmptyLint),
         // RFC 5280 §4.1.2.2's own cap; the lint has no Default.
-        Box::new(pkix_lint::rfc5280::Rfc5280MaxSerialLengthLint::with_max_octets(20)),
+        Box::new(pkix_lint::x509_profile::Rfc5280MaxSerialLengthLint::with_max_octets(20)),
     ]
 }
 
@@ -650,7 +650,7 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
         let mut lints = rfc5280_baseline_lints();
         lints.extend([
             Box::new(pkix_lint::email_identity::Rfc8550SmimeSanLint) as Box<dyn pkix_lint::Lint>,
-            Box::new(pkix_lint::rfc8551::Rfc8551EkuEmailProtectionLint),
+            Box::new(pkix_lint::email_identity::Rfc8551EkuEmailProtectionLint),
             Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8LocalPartLint),
             Box::new(pkix_lint::email_identity::Rfc9598SmtpUtf8DomainALabelLint),
         ]);

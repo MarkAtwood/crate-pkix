@@ -507,7 +507,7 @@ the defect is reported by nothing at all. The three profiles in this
 workspace that bundle content lints all do.
 
 The reasoning, and the measurement that chose this over the alternative
-(each reader reporting its own `Error`), are in the `rfc5280` module
+(each reader reporting its own `Error`), are in the `x509_profile` module
 documentation under "A malformed extension is one lint's finding, not
 every reader's". PKIX-64rb.
 

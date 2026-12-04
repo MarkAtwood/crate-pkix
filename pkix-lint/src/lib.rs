@@ -115,8 +115,9 @@
 //! # Limitations
 //!
 //! - **Framework, not a rule set.** This crate ships the [`Lint`] trait,
-//!   [`LintRunner`], and a small RFC-conformance lint set in the `rfc5280`,
-//!   `rfc8551`, `rfc9525`, and `rfc9598` modules. Industry-forum lint
+//!   [`LintRunner`], and a small RFC-conformance lint set in the
+//!   [`x509_profile`], [`service_identity`] and [`email_identity`]
+//!   modules. Industry-forum lint
 //!   coverage at scale is the job of policy adapter crates
 //!   (`pkix-policy-zlint` for zlint's ~700 rules, `pkix-policy-pkilint` for
 //!   pkilint's S/MIME BR + ETSI coverage). CA/B Forum reference lints live
@@ -362,9 +363,65 @@ pub mod ids;
 #[cfg_attr(docsrs, doc(cfg(feature = "oscal")))]
 pub mod oscal;
 pub mod report;
-pub mod rfc5280;
-pub mod rfc8551;
 pub mod service_identity;
+
+// AGENTS.md #8: "A module is not named after a document. An id is." These
+// two paths are kept so the rename is additive rather than breaking --
+// pkix-lint 0.13.1 is published and a caller who wrote
+// `pkix_lint::rfc5280::Rfc5280AkiRequiredLint` keeps compiling.
+//
+// WHAT THE DEPRECATION DOES AND DOES NOT DO, measured on rustc 1.100.0.
+// It renders: docs.rs shows "Deprecated since 0.13.2" on the module and
+// a deprecation banner on its page, which is the signal a reader gets.
+// It does NOT lint: a caller writing `pkix_lint::rfc5280::X` gets no
+// `deprecated` warning, because the attribute fires for a reference to
+// the module as an item and not for a path through it to a re-export.
+// Deprecating each `pub use` instead was tried and warns no more than
+// this does. tests/deprecated_module_paths.rs is where that is pinned,
+// and it carries no `#[expect(deprecated)]` for the same reason --
+// an expectation there is unfulfilled and fails the build.
+//
+// So the rename cannot announce itself to a compiler, only to a reader.
+// Anyone relying on these paths finds out from the rustdoc or from this
+// comment, which is an argument for removing them at the next break
+// rather than keeping them indefinitely.
+//
+// The lint IDS did not move and must not: an id's <spec> segment stays
+// an RFC number on purpose, because an operator reading a finding needs
+// to know which text to go argue with. So RETIRED_LINT_IDS has nothing
+// to absorb here and no operator's deviation file is affected.
+//
+// Remove both at the next change that breaks this crate's API anyway.
+/// Former name of [`x509_profile`]. Deprecated since 0.13.2.
+#[deprecated(
+    since = "0.13.2",
+    note = "renamed to `x509_profile`: RFC 5280's subject matter is the X.509 \
+            certificate and CRL profile, and the module also holds RFC 9608's \
+            noRevAvail lints, so the old name was wrong about its contents"
+)]
+pub mod rfc5280 {
+    pub use crate::x509_profile::*;
+}
+
+/// Former home of the S/MIME `emailProtection` lint, now in
+/// [`email_identity`]. Deprecated since 0.13.2.
+#[deprecated(
+    since = "0.13.2",
+    note = "folded into `email_identity`, which already covers certificates \
+            used for email; its one lint is `Rfc8551EkuEmailProtectionLint`"
+)]
+pub mod rfc8551 {
+    pub use crate::email_identity::Rfc8551EkuEmailProtectionLint;
+}
+
+// No outer doc comment here: the module's own `//!` header carries it.
+// An outer `///` on a `mod` declaration CONCATENATES with the file's
+// inner docs and the merged block then resolves its intra-doc links in
+// THIS scope rather than the module's, which broke two links the header
+// has always had -- [`Rfc5280MaxSerialLengthLint`] and
+// [`Rfc5280ExtensionSyntaxLint`], both defined inside x509_profile.
+// Measured under --all-features, which is what the cargo doc gate runs.
+pub mod x509_profile;
 
 // ---------------------------------------------------------------------------
 // Severity
@@ -956,7 +1013,7 @@ impl Clone for Box<dyn Lint> {
 ///   purpose, so the TLS-server EKU rule is CA/B Forum BR
 ///   §7.1.2.7.10's and lives in `pkix-lint-cabf`.)
 /// - [`crate::email_identity::Rfc8550SmimeSanLint`] and
-///   [`crate::rfc8551::Rfc8551EkuEmailProtectionLint`] assert
+///   [`crate::email_identity::Rfc8551EkuEmailProtectionLint`] assert
 ///   S/MIME-only properties. They are bundled by
 ///   `pkix_profiles::BasicSmimeProfile`.
 ///
@@ -3962,7 +4019,7 @@ mod tests {
             // on which TLS lint demonstrates it.
             Box::new(crate::service_identity::Rfc9525IdentifierRequiredLint),
             Box::new(crate::email_identity::Rfc8550SmimeSanLint),
-            Box::new(crate::rfc8551::Rfc8551EkuEmailProtectionLint),
+            Box::new(crate::email_identity::Rfc8551EkuEmailProtectionLint),
         ]);
         let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
         let errors_by_id: Vec<&str> = findings
@@ -4001,7 +4058,7 @@ mod tests {
             // on which TLS lint demonstrates it.
             Box::new(crate::service_identity::Rfc9525IdentifierRequiredLint),
             Box::new(crate::email_identity::Rfc8550SmimeSanLint),
-            Box::new(crate::rfc8551::Rfc8551EkuEmailProtectionLint),
+            Box::new(crate::email_identity::Rfc8551EkuEmailProtectionLint),
         ]);
         let findings = runner.run_cert(&cert, SubjectKind::Leaf, 0, 0);
         let errors_by_id: Vec<&str> = findings

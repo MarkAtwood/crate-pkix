@@ -344,7 +344,9 @@ impl Profile for WebPkiProfile {
 /// it. Bundling across specifications is what a profile is for.
 fn web_pki_lints() -> Vec<Box<dyn pkix_lint::Lint>> {
     let mut lints = pkix_lint_cabf::cabf_tls_br::all_lints();
-    lints.push(Box::new(pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint));
+    lints.push(Box::new(
+        pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint,
+    ));
     lints
 }
 
@@ -359,7 +361,7 @@ impl pkix_lint::LintProfile for WebPkiProfile {
     /// routes source their lint types from the same private
     /// constructor, so the set of lint IDs is identical, and is
     /// [`pkix_lint_cabf::cabf_tls_br::all_lints`] plus
-    /// [`pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint`], which the
+    /// [`pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint`], which the
     /// CA/B Forum set needs in order to work: five of its lints read an
     /// extension's contents and return `NotApplicable` when the
     /// extension does not decode, leaving the decode to that one

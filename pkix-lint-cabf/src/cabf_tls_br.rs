@@ -586,7 +586,7 @@ impl Lint for SanRequiredLint {
                 LintResult::error("SubjectAltName extension is present but contains no names")
             }
             Ok(_) => LintResult::Pass,
-            // `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+            // `pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint` reports the
             // decode (PKIX-64rb): a lint about an extension's contents has
             // nothing to say about contents it cannot read.
             Err(_) => LintResult::NotApplicable,
@@ -825,7 +825,7 @@ impl Lint for BcCaFlagLint {
 ///   against; `cabf.br.tls.san.required` owns the missing extension, and
 ///   reporting it twice under two ids would double-count one defect.
 /// - `subjectAltName` present and not decodable → `NotApplicable`;
-///   `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+///   `pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint` reports the
 ///   decode.
 /// - Any of the three comparisons succeeds → `Pass`.
 /// - None does → `Error` naming the CN.
@@ -1159,7 +1159,7 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 ///   extension as RECOMMENDED, not MUST; §7.1.2.1.3 constrains it only
 ///   if it is there.
 /// - Present and not decodable → `NotApplicable`;
-///   `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+///   `pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint` reports the
 ///   decode.
 /// - `keyIdentifier` absent → `Error`.
 /// - `authorityCertIssuer` or `authorityCertSerialNumber` present →

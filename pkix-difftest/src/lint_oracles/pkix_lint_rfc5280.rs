@@ -42,7 +42,7 @@
 use der::Decode as _;
 use pkix_lint::{
     Lint, LintRunner, SubjectKind,
-    rfc5280::{
+    x509_profile::{
         Rfc5280AiaNonEmptyLint, Rfc5280AkiRequiredLint, Rfc5280ExplicitTextEncodingLint,
         Rfc5280ExtensionCriticalityLint, Rfc5280ExtensionCriticalityPreferenceLint,
         Rfc5280ExtensionSyntaxLint, Rfc5280KeyCertSignCaOnlyLint, Rfc5280MaxSerialLengthLint,
@@ -225,7 +225,7 @@ mod tests {
     /// 5280 §4.2.1.9 states no prohibition on a leaf asserting `cA`;
     /// the same assertion now lives in that crate's oracle tests
     /// against `cabf.br.tls.bc.subscriber_ca_flag`. `nc.ca_only` is the
-    /// `rfc5280` module's remaining leaf-only lint, so it is what keeps
+    /// `x509_profile` module's remaining leaf-only lint, so it is what keeps
     /// the position contract covered here.
     #[test]
     fn a_ca_is_not_asked_a_leafs_questions() {

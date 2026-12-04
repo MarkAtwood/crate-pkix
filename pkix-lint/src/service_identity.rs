@@ -141,7 +141,7 @@ fn san_identifiers(cert: &Certificate) -> Result<Option<Vec<IdentifierKind>>, Li
         return Ok(None);
     };
 
-    // `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` reports the
+    // `pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint` reports the
     // decode (PKIX-64rb): a lint about an extension's contents has
     // nothing to say about contents it cannot read.
     let Ok(san) = x509_cert::ext::pkix::SubjectAltName::from_der(san_ext.extn_value.as_bytes())

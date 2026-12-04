@@ -45,6 +45,54 @@ members = [
 ]
 
 [workspace.package]
+# pkix-lint 0.13.2. The rfc5280 module is x509_profile, and rfc8551 is
+# gone -- folded into email_identity, which already covered certificates
+# used for email. AGENTS.md #8: "A module is not named after a document.
+# An id is." PKIX-9uqi, and the deferral #8 itself recorded.
+#
+# Patch, not minor, because it is ADDITIVE: `rfc5280` and `rfc8551`
+# remain as deprecated re-exports, so a caller on 0.13.1 keeps
+# compiling and no dependent's version requirement moves. Without them
+# this would have been 0.14.0 and a 0.x minor is a requirement break,
+# which would have cascaded to all eight in-workspace dependents for a
+# rename.
+#
+# The TYPE names did not change. Stripping the Rfc5280/Rfc9608 prefixes
+# was considered and rejected: PKIX-vmur renamed rfc6125 and rfc8398 to
+# service_identity and email_identity and KEPT the prefixes
+# (Rfc9525IdentifierRequiredLint, Rfc9598SmtpUtf8LocalPartLint), so
+# dropping them here would have left one crate with two conventions.
+# Keeping them also made the change additive, since the alias then
+# re-exports the same names.
+#
+# The lint ids did not change either, and must not: an id's <spec>
+# segment stays an RFC number because an operator reading a finding has
+# to know which text to go argue with. RETIRED_LINT_IDS absorbs nothing
+# here. pkix-difftest's oracle keeps the name pkix-lint-rfc5280 for the
+# same reason -- it covers the rfc5280.* id prefix, and the string is a
+# key in lint-coverage.json.
+#
+# MEASURED, because the first version of this comment claimed otherwise:
+# the deprecation does not warn. `#[deprecated]` on a module fires for a
+# reference to the module as an item, not for a path through it to a
+# re-export, and deprecating each `pub use` warns no more. It does
+# render on docs.rs. So these aliases keep code working and tell a
+# reader, not a compiler; tests/deprecated_module_paths.rs pins both
+# halves of that.
+#
+# Also fixed here: the crate docs advertised lints "in the `rfc5280`,
+# `rfc8551`, `rfc9525`, and `rfc9598` modules" and two of those four
+# had not existed since PKIX-vmur renamed them.
+#
+# pkix-lint-cabf 0.4.1, pkix-profiles-cabf 0.4.1 and pkix-profiles 0.6.1
+# ride along, all patch: the rename moved a path each of them names,
+# which is a source change to a published crate however small it reads.
+# Caught by running scripts/check-registry-divergence.sh BEFORE the push
+# this time, which is the whole content of the previous block's lesson --
+# though the first run of it was read through `tail -6` and hid the
+# third crate, so the lesson has a second half about not truncating the
+# output of a check whose entire job is to list things.
+
 # The #[expect] conversion wave. Eight crates, all patch, none of them a
 # code change in any sense a caller can observe: b6b42a7d rewrote
 # `#[allow(lint)]` as `#[expect(lint)]` across the workspace and deleted
@@ -389,7 +437,7 @@ members = [
 #                              pkix-lint-cabf 0.2.0. pkix-lint keeps the
 #                              framework (Lint trait, LintRunner, Finding,
 #                              EvaluationReport, DeviationStore) plus
-#                              RFC-conformance lints (`rfc5280` module).
+#                              RFC-conformance lints (`x509_profile` module).
 #                              PKIX-amgn.5.
 #   - pkix-lint-cabf   0.2.0  First substantive content release. Houses the
 #                              `cabf_tls_br` module migrated from pkix-lint 0.5.0:
@@ -459,8 +507,8 @@ pkix-path             = { path = "pkix-path",             version = "0.6.1" }
 pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.1" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.1" }
-pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
-pkix-lint             = { path = "pkix-lint",             version = "0.13.1" }
+pkix-profiles         = { path = "pkix-profiles",         version = "0.6.1" }
+pkix-lint             = { path = "pkix-lint",             version = "0.13.2" }
 pkix-ct               = { path = "pkix-ct",               version = "0.5.1" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.1" }
@@ -474,8 +522,8 @@ pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
 pkix-chain            = { path = "pkix-chain",            version = "0.11.1" }
 pkix-truststore       = { path = "pkix-truststore",       version = "0.5.0" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
-pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.0" }
-pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.0" }
+pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.1" }
+pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.1" }
 pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.5.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }
 pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" }

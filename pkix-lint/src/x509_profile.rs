@@ -1,9 +1,28 @@
-//! RFC 5280 conformance lints.
+//! The X.509 certificate and CRL profile: structural and semantic lints.
 //!
-//! This module ships [`Lint`] implementations that enforce structural and
-//! semantic rules from [RFC 5280][rfc5280]. Each lint is keyed by an OSCAL
+//! This module ships [`Lint`] implementations for the profile [RFC
+//! 5280][rfc5280] defines -- its full title is "Certificate and CRL
+//! Profile", and both objects are linted here ([`Scope::Certificate`] and
+//! [`Scope::Crl`]) -- together with RFC 9608's `noRevAvail` rules, which
+//! have no RFC 5280 section to cite. Each lint is keyed by an OSCAL
 //! Control-id-shaped identifier (`rfc5280-<section>`) and cites the
 //! relevant section in its rustdoc.
+//!
+//! The scope is wider than extensions. `rfc5280.cert.serial_number.
+//! max_octets` and the two `signature.algorithm_match` lints are about
+//! base fields of `tbsCertificate` and `TBSCertList`, which is why the
+//! module is not named for extensions.
+//!
+//! # The name
+//!
+//! This module was `rfc5280` until PKIX-9uqi. AGENTS.md #8: "A module is
+//! not named after a document. An id is." A module path carries a
+//! document version into an API while telling a reader nothing the
+//! rustdoc does not, and this one had already outlived its name by
+//! holding two `rfc9608.*` lints. The lint **ids** keep their RFC
+//! numbers deliberately: an id is an operator's config key, and someone
+//! reading a finding needs to know which text to go argue with. So
+//! nothing in [`crate::ids::RETIRED_LINT_IDS`] moved.
 //!
 //! The lints here are intentionally lean and parameterless except where
 //! the underlying RFC explicitly admits an operator-tunable threshold;

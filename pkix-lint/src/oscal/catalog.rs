@@ -317,7 +317,7 @@ mod tests {
     //! so this module stays independent of CA/B Forum policy content.
 
     use super::*;
-    use crate::rfc5280::Rfc5280MaxSerialLengthLint;
+    use crate::x509_profile::Rfc5280MaxSerialLengthLint;
     use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
     use x509_cert::Certificate;
 

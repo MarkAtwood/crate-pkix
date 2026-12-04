@@ -131,7 +131,7 @@ fn these_profiles_require_no_policy_oids() {
 /// documentation, because the failure mode is a lint set that looks
 /// complete and is quietly blind.
 ///
-/// Oracle: `pkix_lint::rfc5280`'s documented contract, under "A
+/// Oracle: `pkix_lint::x509_profile`'s documented contract, under "A
 /// malformed extension is one lint's finding, not every reader's".
 #[test]
 fn every_lint_bundle_reports_extension_decodes() {

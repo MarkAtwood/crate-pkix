@@ -544,7 +544,7 @@ mod tests {
 
     use super::*;
     use crate::oscal::catalog::catalog_from_lints;
-    use crate::rfc5280::Rfc5280MaxSerialLengthLint;
+    use crate::x509_profile::Rfc5280MaxSerialLengthLint;
     use crate::{Lint, LintResult, Scope, Severity, SubjectKind};
     use serde_json::json;
     use std::collections::HashMap;
@@ -1464,7 +1464,7 @@ mod tests {
     /// Drives the full composition path against a real fixture cert,
     /// independent of the Profile-parsing layer. Oracle: the fixture's
     /// serial length is independently established by
-    /// `rfc5280::tests::default_lint_accepts_20_octet_serial` (20
+    /// `x509_profile::tests::default_lint_accepts_20_octet_serial` (20
     /// octets). Default lint must Pass; same lint with override
     /// max-octets=10 must Error. The Error variant comes from the
     /// rfc5280 lint impl, which is tested independently in its own

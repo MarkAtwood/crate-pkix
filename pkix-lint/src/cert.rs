@@ -138,7 +138,7 @@ pub fn is_self_issued(cert: &Certificate) -> bool {
 /// key MUST NOT be used to verify certificate signatures").
 ///
 /// The malformed case is reported by
-/// [`crate::rfc5280::Rfc5280ExtensionSyntaxLint`], the one lint in this
+/// [`crate::x509_profile::Rfc5280ExtensionSyntaxLint`], the one lint in this
 /// crate whose rule is that an extension decodes at all. Every other
 /// lint treats an extension it cannot read as one it has nothing to say
 /// about, and so does this predicate.
@@ -196,7 +196,7 @@ pub fn asserts_ca(cert: &Certificate) -> bool {
 /// unrecognized signature algorithm").
 ///
 /// [rfc9925]: https://www.rfc-editor.org/rfc/rfc9925#section-3.1
-/// [match-lint]: crate::rfc5280::Rfc5280SignatureAlgorithmMatchLint
+/// [match-lint]: crate::x509_profile::Rfc5280SignatureAlgorithmMatchLint
 #[must_use]
 pub fn is_unsigned_certificate(cert: &Certificate) -> bool {
     cert.tbs_certificate().signature().oid == OID_ALG_UNSIGNED

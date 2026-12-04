@@ -342,7 +342,7 @@ decode, and every reader returns `NotApplicable`.
 `rfc5280.cert.aia.non_empty`, because an `authorityInfoAccess` holding
 the ASCII bytes of the word "malformed" violates RFC 5280 §4.2 and
 never reaches §4.2.2.1's `SIZE (1..MAX)`. The measurement behind the
-decision is in `pkix-lint`'s `rfc5280` module documentation.
+decision is in `pkix-lint`'s `x509_profile` module documentation.
 
 **Status**: **intentional**, with three carve-outs that are also
 intentional and are *stricter* than §6.1: the trust anchor is validated

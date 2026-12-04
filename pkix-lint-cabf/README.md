@@ -33,7 +33,7 @@ Maintained on a best-effort basis. If your deployment depends on bit-exact CA/B 
 
   Five of the lints read an extension's contents, and return
   `NotApplicable` when the extension does not decode:
-  `pkix_lint::rfc5280::Rfc5280ExtensionSyntaxLint` is the one lint that
+  `pkix_lint::x509_profile::Rfc5280ExtensionSyntaxLint` is the one lint that
   reports a decode, under RFC 5280 §4.2 (PKIX-64rb). A lint set holding
   any of the five must hold that one too, or a certificate whose
   extension no parser accepts passes silently.

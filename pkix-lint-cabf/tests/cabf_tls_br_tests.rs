@@ -1591,7 +1591,8 @@ mod crl_profile {
         .build();
         // The RFC lint says nothing...
         assert_eq!(
-            pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint.check_crl(&noncritical_idp, 0),
+            pkix_lint::x509_profile::Rfc5280CrlExtensionCriticalityLint
+                .check_crl(&noncritical_idp, 0),
             LintResult::Pass,
             "RFC 5280 §5.2.5 states IDP criticality only declaratively"
         );
@@ -1608,7 +1609,8 @@ mod crl_profile {
         }
         .build();
         assert_eq!(
-            pkix_lint::rfc5280::Rfc5280CrlExtensionCriticalityLint.check_crl(&critical_reason, 0),
+            pkix_lint::x509_profile::Rfc5280CrlExtensionCriticalityLint
+                .check_crl(&critical_reason, 0),
             LintResult::Pass,
             "RFC 5280 §5.3.1 states reasonCode criticality only declaratively"
         );
@@ -1938,7 +1940,7 @@ mod crl_indirect {
 // ---------------------------------------------------------------------------
 
 mod crl_signature_match {
-    use pkix_lint::rfc5280::Rfc5280CrlSignatureAlgorithmMatchLint;
+    use pkix_lint::x509_profile::Rfc5280CrlSignatureAlgorithmMatchLint;
     use pkix_lint::{Lint as _, LintResult, Scope};
     use x509_cert::crl::{CertificateList, TbsCertList};
 

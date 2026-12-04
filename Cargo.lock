@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-lint"
-version = "0.13.1"
+version = "0.13.2"
 dependencies = [
  "der",
  "idna",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-lint-cabf"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "der",
  "pkix-lint",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-profiles"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "der",
  "pkix-lint",
@@ -2120,7 +2120,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-profiles-cabf"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "der",
  "pkix-lint",
