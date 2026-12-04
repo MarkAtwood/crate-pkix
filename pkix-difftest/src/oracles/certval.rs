@@ -224,21 +224,68 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
         }
     }
 
-    // "I could not find out" is not a verdict. Reporting it as Fail would
-    // manufacture a disagreement with every oracle that did find out, and
-    // on PKITS it manufactured 23 of them -- all of which PKITS calls
-    // valid and pkix-path passes. So the chain leaves the comparison,
-    // counted and named in the harness-error list rather than scored.
+    // An undetermined revocation status IS a verdict, and it is Fail.
+    // RFC 5280 §6.3 makes a certificate whose status cannot be determined
+    // one that has not been shown to be unrevoked, and a validator that
+    // was asked to check revocation does not get to pass it.
+    //
+    // This was an abstention until PKIX-ypit.3, on the argument that
+    // reporting it as Fail "manufactured 23 disagreements, all of which
+    // PKITS calls valid and pkix-path passes". That was right about some
+    // of them and wrong about more. Measured over PKITS, the abstentions
+    // split 18/29:
+    //
+    //   29  PKITS calls the chain INVALID, pkix-path rejects it (all 29),
+    //       and undetermined is the correct reason -- 4.4.1 Missing CRL,
+    //       4.4.4 Bad CRL Signature, 4.4.5 Bad CRL Issuer Name, 4.4.6
+    //       Wrong CRL, 4.4.8/9/10 Unknown CRL Extension, 4.7.4/5 keyUsage
+    //       cRLSign False, the onlySomeReasons and onlyContains* scope
+    //       cases, 4.15.1 deltaCRLIndicator No Base. Abstaining threw
+    //       away twenty-nine three-way agreements.
+    //
+    //   18  PKITS calls the chain VALID and pkix-path passes it, and
+    //       ground-truth agreement holds for pkix-path on all eighteen.
+    //       They now appear as LooserThanWild divergences. The shared
+    //       shape is NOT "indirect CRL" -- only nine are in §4.14 -- it
+    //       is that the CRL's SIGNER IS NOT THE CERTIFICATE'S ISSUER:
+    //
+    //         a dedicated CRL-signing sibling   4.4.19, 4.5.6
+    //         a self-issued rollover sibling    4.5.1, 4.5.4, and the
+    //                                           five Valid Self-Issued
+    //                                           policy and name-constraint
+    //                                           vectors 4.9.6, 4.11.7,
+    //                                           4.12.7, 4.12.9, 4.13.19
+    //         an explicit cRLIssuer or IDP      4.14.24, .25, .28, .29,
+    //                                           .30, .33
+    //
+    //       plus two reason-partitioned cases needing several CRLs
+    //       combined (4.14.18, .19) and one distribution-point case
+    //       (4.14.4).
+    //
+    //       aux_certs_der already puts those signers in the CertSource
+    //       and it is not enough, so whatever is missing is in how the
+    //       CRL's signer is found rather than in whether it was
+    //       supplied. That is the open half of PKIX-ypit.3.
+    //
+    // Those 18 are OUR limitation and not certval's, which is why the
+    // reason string says so: a divergence that can be explained is worth
+    // more than an abstention nobody can see, and the previous rule hid
+    // the 29 agreements and our own 18 failures in the same bucket.
     //
     // Only when nothing else decided it: a path that failed validation
-    // outright is a real Fail and outranks an undetermined sibling.
+    // outright is a real Fail with a better reason, and outranks an
+    // undetermined sibling.
     if undetermined > 0 && last_err.is_none() {
-        return Err(io::Error::other(format!(
-            "certval: revocation status not determined on all {undetermined} \
-             candidate path(s) (indirect CRL, a CRL issuer this oracle could \
-             not match, or a CRL the indexer skipped as outside the time of \
-             interest)"
-        )));
+        return Ok(Verdict::Fail {
+            reason: format!(
+                "certval: revocation status not determined on all {undetermined} \
+                 candidate path(s) -- RFC 5280 §6.3 leaves the certificate \
+                 unvalidated. Where the corpus calls the chain valid this is \
+                 this adapter's limit and not certval's: it cannot supply a \
+                 CRL signed by a sibling of the path (cRLIssuer, IDP with \
+                 indirectCRL)."
+            ),
+        });
     }
     Ok(Verdict::Fail {
         reason: match last_err {
