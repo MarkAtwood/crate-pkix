@@ -112,6 +112,20 @@ certval-oracle = ["dep:certval"]
 capi-oracle = ["dep:pkix-capi-sys"]
 
 [dependencies]
+# The second signature implementation, for the crypto-backend dimension
+# (PKIX-hbzo.4). Not optional: the differential test over the corpora
+# runs in the ordinary test step, and gating it behind a feature would
+# mean the one configuration nobody enables is the one that compares two
+# implementations.
+ring = { workspace = true }
+
+# Only to parse RSASSA-PSS parameters with the SAME parser pkix-path
+# uses, so that the comparison in tests/two_implementations_agree.rs
+# differs in the arithmetic and not in how the parameters were read. The
+# first run of that test disagreed four times purely because this
+# verifier read the parameters loosely; see ring_verifier's module docs.
+rsa = { workspace = true }
+
 # The certval oracle (PKIX-ypit), optional. See the certval-oracle
 # feature above for why the feature list is explicit: default-features
 # would add network access, and plain default-features = false would
@@ -155,8 +169,11 @@ pkix-revocation = { workspace = true, features = ["crl"] }
 pkix-identity = { workspace = true }
 
 # Cert parsing. pkix-path's `Certificate` is x509_cert::Certificate, not re-exported.
-x509-cert = { workspace = true }
-der       = { workspace = true }
+# `pem` on both: tests/two_implementations_agree.rs reads the vendored
+# trust-store bundles, which are multi-certificate PEM, through
+# Certificate::load_pem_chain.
+x509-cert = { workspace = true, features = ["pem"] }
+der       = { workspace = true, features = ["pem"] }
 
 # Chain generation (PKIX-mg8u). The generator signs every certificate it
 # builds, so it needs one curve and one hash. P-256 is the choice that no

@@ -1946,6 +1946,8 @@ dependencies = [
  "pkix-profiles-cabf",
  "pkix-revocation",
  "pkix-zlint-bridge",
+ "ring",
+ "rsa",
  "rustls-pki-types",
  "rustls-webpki",
  "serde",

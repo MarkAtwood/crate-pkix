@@ -32,6 +32,13 @@ pub mod classify;
 pub mod corpus;
 pub mod oracles;
 pub mod report;
+// No outer doc comment: the module's own `//!` header carries it. An
+// outer `///` on a `mod` declaration concatenates with the file's inner
+// docs and the merged block resolves its intra-doc links in THIS scope
+// rather than the module's, which breaks every link the header makes to
+// something it imports. Hit twice in one day -- see the same note beside
+// `pub mod x509_profile;` in pkix-lint.
+pub mod ring_verifier;
 
 /// Lint-domain differential oracles (PKIX-hbzo.1).
 ///

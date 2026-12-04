@@ -538,6 +538,23 @@ panic         = "abort"
 strip         = true
 
 [workspace.dependencies]
+
+# A SECOND signature implementation, for pkix-difftest only.
+#
+# ring is BoringSSL-derived with hand-written assembly, so it shares no
+# arithmetic with RustCrypto -- which is the whole point. Varying which
+# RustCrypto curve features are on does not vary who does the maths, and
+# until there are two implementations a disagreement about the same
+# signature cannot be observed at all (PKIX-hbzo.4).
+#
+# It is already in the lock file transitively, through hickory-resolver
+# via pkix-dane-resolver and pkix-mta-sts-resolver, so this adds nothing
+# to the build that was not already there.
+#
+# Named ONLY by pkix-difftest, which is publish = false precisely so it
+# can take dependencies that would violate pkix-path's no_std posture.
+# No published crate gains a dependency here.
+ring = "0.17"
 # Internal crates
 pkix-path             = { path = "pkix-path",             version = "0.6.1" }
 pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }

@@ -193,6 +193,84 @@ follow-up; see PKIX-klku notes. Its committed baseline *is* gated,
 though, by the second job described next, which needs no corpus and no
 oracle.
 
+## The crypto backend is a dimension, and it is compared per signature
+
+Two implementations of the same signature algorithm can disagree, and at
+most one of them is right. Until `PKIX-hbzo.4` this harness could not see
+that: every configuration it ran was RustCrypto, and varying which of
+`pkix-path`'s curve features were enabled does not vary who does the
+arithmetic. `PKIX-hbzo.2` deleted the `baseline-limbo-allfeatures.*`
+files for that reason -- a committed file claiming to be a configuration
+that cannot differ from the primary one reads as coverage and is not.
+
+The second implementation is **ring** (BoringSSL-derived, hand-written
+assembly, no code shared with RustCrypto), in
+`src/ring_verifier.rs`. `PKIX-hbzo.4` filed this as wolfCrypt work
+blocked on a C-library linkage; ring reaches the same goal with no
+linkage and was already in `Cargo.lock` transitively via
+`hickory-resolver`. wolfCrypt stays worth adding as a third.
+
+### Why there is no `baseline-*-ring.json`
+
+Because it would be `PKIX-hbzo.2`'s mistake in mirror image. ring's
+algorithm set is a subset of `pkix-path`'s, so a whole-harness run under
+ring would differ from the primary baseline almost entirely in chains
+whose algorithms ring does not implement. The file would look like a
+path-validation difference and be a capability list.
+
+Measured over the corpora, ring alone declines roughly 930 of 70,500
+signature comparisons, concentrated in: ECDSA with SHA-512 (no verifier
+at all), ECDSA on curves other than P-256 and P-384 (so every P-521 and
+Brainpool chain), SM2, Ed448, ML-DSA, and `RSASSA-PSS` whose salt length
+is not the digest length.
+
+So the comparison is made where it means something -- per signature,
+in `tests/two_implementations_agree.rs`:
+
+```
+two implementations over 404 PKITS + 3206 trust-store certificates:
+  agree-valid   3735
+  agree-invalid 64944
+  one-cannot    1838
+  DISAGREE      0
+```
+
+That is 68,679 signatures checked twice. A whole-corpus path-validation
+run would check far fewer, because validation stops at the first failure
+and only ever reaches signatures on candidate paths.
+
+### The four outcomes, and why only one is a bug
+
+`agree-valid` and `agree-invalid` are the two implementations agreeing.
+`one-cannot` is a capability gap: one of them says "not my algorithm",
+reported through `VerificationErrorKind::UnsupportedAlgorithm`,
+`UnsupportedKey` or `MalformedKey`, which is the vocabulary `pkix-path`
+already distinguishes from `InvalidSignature`. `DISAGREE` is one saying
+the signature verifies and the other saying it does not, and the test
+fails on it.
+
+Keeping `one-cannot` in its own bucket is the whole design. Fold it into
+disagreements and ring's missing curves report as ~930 findings that
+bury the one that matters.
+
+**The test earned this on its first run, against its own author.** It
+reported four disagreements, all `RSASSA-PSS` in ICAO CSCA roots, and the
+cause was the ring verifier reading the PSS parameters loosely: those
+certificates are SHA-256 with MGF-1 SHA-256 and `saltLength` **20**, the
+RFC 4055 default that exists for SHA-1's digest size, while ring's
+`RSA_PSS_*_SHA256` fixes the salt at 32. Ring was being asked to verify
+a salt-20 signature as a salt-32 one and correctly refused; RustCrypto
+read the real salt length and correctly accepted. Both were right. The
+parameters are now parsed with the same `rsa::pkcs1::RsaPssParamsOwned`
+that `pkix-path` uses, so the comparison differs in the arithmetic and
+not in the reading, and a PSS variant ring cannot express is reported
+unsupported.
+
+The per-algorithm breakdown the test prints is there so that a row like
+"42 sha256WithRSA" can be told from a bug in the verifier's algorithm
+mapping. It names which side declined and with which kind; those 42 are
+`both`.
+
 ## A disagreement count is not a coverage figure
 
 `ci-diff-baseline.sh` compares a fresh run against the committed
