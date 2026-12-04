@@ -26,10 +26,24 @@
 //!
 //! # Revocation
 //!
-//! `certval`'s only concrete CRL source reads a *directory*, so each
-//! chain's CRLs are written to a `tempfile::TempDir` and that directory
-//! handed to the environment -- the same shape the `openssl` oracle
-//! already uses for its certificates, with the same RAII cleanup.
+//! The CRLs are handed over through `AllCrlsSource`, which keeps the
+//! testcase's bytes in memory and offers every one of them as a
+//! candidate for every certificate. `certval`'s own concrete source,
+//! `CrlSourceFolders`, reads a directory and was used here until
+//! PKIX-7dux -- which meant writing the CRLs to a `tempfile::TempDir`
+//! and keeping it alive for the call, and, worse, accepting its index:
+//! it keys a CRL by the CRL's own IDP, AKID and issuer name and then
+//! looks one up by the *certificate's*, and it drops any CRL outside
+//! the time of interest. That silently narrowed the CRL set on ten of
+//! 249 PKITS vectors, two of them because the vector ships a stale CRL
+//! on purpose.
+//!
+//! Offering everything is not laziness: a candidate list is not a
+//! decision. `certval` applies RFC 5280 §6.3.3 to each candidate --
+//! signature against an authorised signer, IDP scope, issuer agreement
+//! -- so a CRL that does not belong to the certificate is rejected
+//! there. Strictness stays in the engine under test, which is where a
+//! differential harness wants it.
 //!
 //! `PS_CHECK_REVOCATION_STATUS` defaults to **true** in `certval`, so
 //! this is set explicitly in both directions rather than left alone: on
@@ -82,10 +96,9 @@ use std::io;
 
 use certval::{
     CertFile, CertSource, CertVector, CertificateSource, CertificationPath,
-    CertificationPathResults, CertificationPathSettings, CrlSourceFolders,
-    DefaultSignatureVerificationCache, Error as CertvalError, ObjectIdentifierSet,
-    PathValidationStatus, PkiEnvironment, TaSource, TimeOfInterest, check_revocation_local,
-    parse_cert,
+    CertificationPathResults, CertificationPathSettings, DefaultSignatureVerificationCache,
+    Error as CertvalError, ObjectIdentifierSet, PathValidationStatus, PkiEnvironment, TaSource,
+    TimeOfInterest, check_revocation_local, parse_cert,
 };
 
 use crate::{Chain, Verdict};
@@ -168,9 +181,12 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     settings.set_time_of_interest(time_of_interest);
     apply_policy_inputs(&mut settings, chain);
 
-    // Held for the whole call: dropping it removes the directory
-    // `CrlSourceFolders` reads.
-    let _crl_dir = wire_revocation(&mut pe, &mut settings, chain, time_of_interest)?;
+    // No directory to hold open any more: `AllCrlsSource` keeps the
+    // bytes. `CrlSourceFolders` needed a `TempDir` alive for the whole
+    // call because it re-read the folder on demand, and it needed a time
+    // of interest at index time, which is where it dropped a CRL that
+    // did not cover it.
+    wire_revocation(&mut pe, &mut settings, chain);
 
     cs.initialize(&settings)
         .map_err(|e| io::Error::other(format!("certval: cert source unusable: {e:?}")))?;
@@ -320,87 +336,107 @@ pub fn verify(chain: &Chain) -> io::Result<Verdict> {
     })
 }
 
+/// Every supplied CRL is a candidate for every certificate.
+///
+/// # Why this exists
+///
+/// `CrlSourceFolders` cannot find a CRL whose signer is not the
+/// certificate's issuer, and the reason is structural rather than a
+/// defect: it indexes a CRL under keys taken from the CRL -- the DER of
+/// its `IssuingDistributionPoint` distribution point, its
+/// `AuthorityKeyIdentifier` (which identifies the key that **signed the
+/// CRL**), and its issuer name -- and then looks a CRL up under the
+/// matching keys taken from the **certificate**: its
+/// `CRLDistributionPoints` entry, its own AKID (which identifies the
+/// **certificate issuer's** key), and its issuer name. The AKID and
+/// issuer-name maps are populated only when the CRL carries no IDP.
+///
+/// So for a CRL signed by a dedicated CRL-signing sibling, by a
+/// self-issued rollover certificate, or by an explicit `cRLIssuer`, all
+/// three keys name a different entity and none can match. certval states
+/// the consequence itself, in `RevocationStatusCache::get_status`: "A CRL
+/// verified by a different key than the one that issued the certificate
+/// can therefore never answer for it, no matter how its names line up."
+///
+/// Eighteen PKITS vectors are exactly that shape (PKIX-7dux).
+///
+/// # Why returning everything is safe, and not laziness
+///
+/// A candidate list is not a decision. certval's CRL processing applies
+/// RFC 5280 §6.3.3 to each candidate: it verifies the CRL's signature
+/// against a certificate authorised to sign CRLs for that issuer, checks
+/// the `IssuingDistributionPoint` scope, and checks issuer agreement. A
+/// CRL that does not belong to the certificate fails those checks and is
+/// ignored, so offering extra candidates cannot manufacture a revocation
+/// -- it can only let the right CRL be considered at all.
+///
+/// The strictness stays in certval, which is the point. The corpus hands
+/// the harness exactly the CRLs a testcase intends; narrowing that set by
+/// key would be the harness deciding something the engine under test is
+/// there to decide.
+///
+/// # What it cannot reach
+///
+/// Delta CRLs. `add_crl_info` returns early for them -- "delta CRLs are
+/// not supported (no base+delta merge)" -- and that is in certval's own
+/// path rather than in the source, so no `CrlSource` can supply one.
+/// Reason-partitioned CRLs needing several combined to cover all reasons
+/// are a processing question too, not a lookup one.
+#[derive(Debug, Default)]
+struct AllCrlsSource {
+    crls: Vec<Vec<u8>>,
+}
+
+impl certval::CrlSource for AllCrlsSource {
+    fn get_all_crls(&self) -> certval::Result<Vec<Vec<u8>>> {
+        Ok(self.crls.clone())
+    }
+
+    /// Every CRL, for any certificate. See the type's documentation: the
+    /// filtering this does not do is filtering certval does properly.
+    fn get_crls(&self, _cert: &certval::PDVCertificate) -> certval::Result<Vec<Vec<u8>>> {
+        Ok(self.crls.clone())
+    }
+
+    /// Nothing is added at runtime. The harness is offline -- the
+    /// `remote` feature is off precisely so a differential run cannot
+    /// reach the network -- so the only CRLs that exist are the ones the
+    /// testcase supplied at construction.
+    fn add_crl(
+        &self,
+        _crl_buf: &[u8],
+        _crl: &x509_cert::crl::CertificateList<x509_cert::certificate::Raw>,
+        _uri: &str,
+    ) -> certval::Result<()> {
+        Ok(())
+    }
+}
+
 /// Give `certval` the testcase's CRLs, or turn revocation off.
 ///
-/// Returns the temporary directory holding the CRLs, which the caller
-/// must keep alive: `CrlSourceFolders` reads that directory on demand,
-/// so dropping it mid-validation removes the CRLs from under it.
-///
-/// # Errors
-///
-/// Returns an error when the CRLs cannot be written, or when none of
-/// them could be indexed -- see the comment on the zero case.
+/// Infallible, and it used to be neither. With `CrlSourceFolders` this
+/// wrote the CRLs to a `TempDir` the caller had to keep alive, converted
+/// the path to UTF-8, and called `index_crls` -- three ways to fail, plus
+/// a guard refusing a partial index. `AllCrlsSource` holds the bytes,
+/// so there is no directory to lose, no path to encode and no index to
+/// narrow.
 fn wire_revocation(
     pe: &mut PkiEnvironment,
     settings: &mut CertificationPathSettings,
     chain: &Chain,
-    time_of_interest: TimeOfInterest,
-) -> io::Result<Option<tempfile::TempDir>> {
+) {
     if chain.crls.is_empty() {
         // Explicitly off -- `PS_CHECK_REVOCATION_STATUS` defaults to
         // true, and asking for a revocation decision with nothing to
         // make it from leaves the verdict up to how `certval` resolves
         // "undetermined". An oracle's answer should not turn on that.
         settings.set_check_revocation_status(false);
-        return Ok(None);
+        return;
     }
-    let dir = tempfile::TempDir::new()?;
-    for (i, crl) in chain.crls.iter().enumerate() {
-        // The extension matters: `index_crls` skips every file whose
-        // extension is not `crl`.
-        std::fs::write(dir.path().join(format!("crl{i}.crl")), crl)?;
-    }
-    let path = dir
-        .path()
-        .to_str()
-        .ok_or_else(|| io::Error::other("certval: CRL temp path is not UTF-8"))?;
-    let crl_source = CrlSourceFolders::new(path);
-    // The count is checked, not discarded. `index_crls` walks the
-    // directory and skips quietly whatever it cannot use, so a return
-    // of zero means this oracle is about to validate with nothing to
-    // check revocation against -- and would report a clean Pass on a
-    // revoked certificate. That is the one answer an oracle must never
-    // give, so it is a harness error rather than a verdict.
-    let indexed = crl_source
-        .index_crls(time_of_interest)
-        .map_err(|e| io::Error::other(format!("certval: CRLs unusable: {e:?}")))?;
-    // EVERY supplied CRL must index, not merely one of them. The guard
-    // used to be `indexed == 0` and the hazard it names applies just as
-    // well to a partial index: the CRL that was dropped may be the one
-    // carrying the revocation, so the oracle would validate against an
-    // incomplete set and could report a clean Pass on a revoked
-    // certificate. Nine PKITS vectors index partially --
-    //
-    //   1 of 2  4.4.11 Invalid Old CRL nextUpdate Test11
-    //   1 of 2  4.4.12 Invalid pre2000 CRL nextUpdate Test12
-    //   1 of 2  4.14.5 / .6 / .7 / .8 / .9  distributionPoint
-    //   1 of 2  4.14.14 Invalid onlyContainsAttributeCerts Test14
-    //   2 of 3  4.15.10 Invalid delta-CRL Test10
-    //
-    // -- and all nine were already abstaining with
-    // RevocationStatusNotDetermined, so this changes no verdict today.
-    // It changes what happens the next time a corpus supplies a CRL set
-    // this interface silently narrows.
-    //
-    // `index_crls` skips a CRL that does not cover the time of interest,
-    // which certval's own comment states, and 4.4.11 and 4.4.12 are
-    // where that bites by design: both vectors ship a CRL whose
-    // nextUpdate has passed, because noticing that is the thing under
-    // test. The folder indexer drops it before validation can see it, so
-    // the question PKITS asks cannot be put to certval through
-    // CrlSourceFolders at all. That is a property of the interface, not
-    // a defect in either implementation.
-    if indexed != chain.crls.len() {
-        return Err(io::Error::other(format!(
-            "certval: only {indexed} of {} CRL(s) supplied could be indexed; \
-             validating against a narrowed CRL set could report a clean pass \
-             on a revoked certificate",
-            chain.crls.len()
-        )));
-    }
-    pe.add_crl_source(Box::new(crl_source));
+    pe.add_crl_source(Box::new(AllCrlsSource {
+        crls: chain.crls.clone(),
+    }));
     settings.set_check_revocation_status(true);
-    Ok(Some(dir))
 }
 
 /// Carry the testcase's RFC 5280 §6.1.1 inputs into `certval`'s settings.
