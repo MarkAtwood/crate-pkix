@@ -51,7 +51,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::SystemTime;
 
 #[cfg(test)]
-#[allow(unused_imports)]
+#[expect(unused_imports)]
 use crate::FetchError;
 #[cfg(feature = "crl")]
 use crate::HttpCrlFetcher;
@@ -2955,7 +2955,7 @@ mod send_sync_smoke {
 
     fn _assert_send_sync<T: Send + Sync>() {}
 
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     fn check() {
         _assert_send_sync::<InMemoryCache>();
         _assert_send_sync::<Box<dyn RevocationCache>>();

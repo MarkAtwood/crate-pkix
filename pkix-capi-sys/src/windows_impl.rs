@@ -23,7 +23,7 @@ const ENGINE_CONFIG_SIZE: u32 = {
         n <= u32::MAX as usize,
         "struct larger than its own size field"
     );
-    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    #[expect(clippy::cast_possible_truncation, reason = "asserted above")]
     {
         n as u32
     }
@@ -36,7 +36,7 @@ const CHAIN_PARA_SIZE: u32 = {
         n <= u32::MAX as usize,
         "struct larger than its own size field"
     );
-    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    #[expect(clippy::cast_possible_truncation, reason = "asserted above")]
     {
         n as u32
     }
@@ -312,7 +312,7 @@ const REV_PARA_SIZE: u32 = {
         n <= u32::MAX as usize,
         "struct larger than its own size field"
     );
-    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    #[expect(clippy::cast_possible_truncation, reason = "asserted above")]
     {
         n as u32
     }
@@ -325,7 +325,7 @@ const REV_STATUS_SIZE: u32 = {
         n <= u32::MAX as usize,
         "struct larger than its own size field"
     );
-    #[allow(clippy::cast_possible_truncation, reason = "asserted above")]
+    #[expect(clippy::cast_possible_truncation, reason = "asserted above")]
     {
         n as u32
     }

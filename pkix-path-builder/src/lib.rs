@@ -1522,7 +1522,19 @@ mod tests {
     //! hex bytes into the test expectations. The helpers are *not* used
     //! to compute the expected values — they are checked against the
     //! external openssl-derived ground truth.
-    // Needed under `#![no_std]` default features: the tests below use `std`.
+    // Needed because this crate's default features are `[]`, so the
+    // library is `#![no_std]` and the tests below use `std`. Clippy's
+    // suggestion here -- convert it to `use std;` -- does not hold under
+    // `no_std`, where nothing has linked the crate yet.
+    //
+    // `#[allow]`, not `#[expect]`, and this one is not a judgement call:
+    // the lint fires (remove the attribute and the build fails on it),
+    // but an `#[expect(unused_extern_crates)]` in the same position is
+    // reported UNFULFILLED, under both the default feature set and
+    // --all-features. Measured 2026-12-03 on rustc 1.100.0. So the
+    // expectation form cannot be used for this lint whether or not it
+    // fires, which is a third exception to PKIX-g3ra beside feature
+    // combinations and shared test-helper modules.
     #[allow(unused_extern_crates)]
     extern crate std;
 

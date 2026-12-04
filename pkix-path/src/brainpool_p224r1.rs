@@ -107,7 +107,7 @@ pub type FieldBytes = Array<u8, U28>;
 // beyond waiting for a `primefield` release that uses `bit_width`. At
 // that point delete this attribute -- it is scoped to the module rather
 // than crate-wide so that it stops applying the moment it is obsolete.
-#[allow(deprecated)]
+#[expect(deprecated)]
 mod field {
     use super::{MODULUS_HEX, U256};
     use elliptic_curve::{
@@ -168,7 +168,7 @@ mod field {
 // beyond waiting for a `primefield` release that uses `bit_width`. At
 // that point delete this attribute -- it is scoped to the module rather
 // than crate-wide so that it stops applying the moment it is obsolete.
-#[allow(deprecated)]
+#[expect(deprecated)]
 mod scalar {
     use super::{BrainpoolP224r1, ORDER, ORDER_HEX, U256};
     use elliptic_curve::{

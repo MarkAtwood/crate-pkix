@@ -480,7 +480,7 @@ mod google_schema {
         #[serde(default)]
         pending: Option<StateEntryJson>,
         #[serde(default)]
-        #[allow(dead_code)] // deserialized by serde to distinguish from rejected/pending
+        #[expect(dead_code)] // deserialized by serde to distinguish from rejected/pending
         qualified: Option<StateEntryJson>,
         #[serde(default)]
         usable: Option<StateEntryJson>,

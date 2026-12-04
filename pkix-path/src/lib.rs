@@ -2171,7 +2171,7 @@ fn evaluate_dn_attr_rule(subject: &x509_cert::name::Name, rule: &DnAttrRule) -> 
 // 1:1 mapping to the spec text and force callers through a pattern-match
 // adapter for each field. The current shape is the most direct expression
 // of the spec inputs.
-#[allow(clippy::struct_excessive_bools)]
+#[expect(clippy::struct_excessive_bools)]
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

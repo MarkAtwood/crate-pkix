@@ -78,6 +78,15 @@ pub fn pkits_trust_anchor() -> TrustAnchor {
 /// Returns the [`pkix_path::Error`] from [`pkix_path::validate_path`] if the
 /// chain fails any RFC 5280 §6.1 check (signature, validity, name linkage,
 /// policy, name constraints, etc.).
+// `#[allow]`, not `#[expect]`, and not convertible to one. Ten test
+// binaries declare `mod pkits_helper;` and six of them call
+// `pkits_validate`, so the same attribute faces opposite verdicts: in
+// the four that do not call it `dead_code` fires and the suppression is
+// needed, and in the six that do it never fires. An expectation is
+// checked once per compilation, so `#[expect]` would be unfulfilled in
+// those six and fail the build. A shared test-helper module compiled
+// into several binaries is a structural exception to PKIX-g3ra, beside
+// the feature-combination one that bead names.
 #[allow(dead_code)]
 pub fn pkits_validate(cert_names: &[&str], now_unix: u64) -> pkix_path::Result<ValidatedPath> {
     let chain: Vec<Certificate> = cert_names.iter().map(|n| pkits_cert(n)).collect();

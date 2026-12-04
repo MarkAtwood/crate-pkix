@@ -1437,7 +1437,7 @@ where
 ///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
 ///   Listed once per wrapper rather than enumerated again, because nine
 ///   copies of one list is how a list stops matching the code.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_tls_server<V, P, R, A, C>(
     chain: &[C],
     anchors: &[TrustAnchor],
@@ -1526,7 +1526,7 @@ where
 ///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
 ///   Listed once per wrapper rather than enumerated again, because nine
 ///   copies of one list is how a list stops matching the code.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_tls_client_dns<V, P, R, A, C>(
     chain: &[C],
     anchors: &[TrustAnchor],
@@ -1607,7 +1607,7 @@ where
 ///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
 ///   Listed once per wrapper rather than enumerated again, because nine
 ///   copies of one list is how a list stops matching the code.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_tls_client_mailbox<V, P, R, A, C>(
     chain: &[C],
     anchors: &[TrustAnchor],
@@ -1696,7 +1696,7 @@ where
 ///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
 ///   Listed once per wrapper rather than enumerated again, because nine
 ///   copies of one list is how a list stops matching the code.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_smime_signer<V, P, R, A>(
     chain: &[Certificate],
     anchors: &[TrustAnchor],
@@ -1732,7 +1732,7 @@ where
 /// [`verify_smime_signer`] for why `ValidationPolicy` cannot currently
 /// express one, and what a caller needing RFC 8551 §4.4.2 separation has
 /// to do instead.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_smime_recipient<V, P, R, A>(
     chain: &[Certificate],
     anchors: &[TrustAnchor],
@@ -1997,7 +1997,7 @@ where
 ///   reassembly, and [`Error::AiaDepthExceeded`] at the recursion cap.
 ///   Listed once per wrapper rather than enumerated again, because nine
 ///   copies of one list is how a list stops matching the code.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_ocsp_responder<V, P, R, A, C>(
     chain: &[C],
     anchors: &[TrustAnchor],
@@ -2170,7 +2170,7 @@ pub struct ValidatedAttributeCert {
 ///   copies of one list is how a list stops matching the code.
 #[cfg(feature = "attribute-certs")]
 #[cfg_attr(docsrs, doc(cfg(feature = "attribute-certs")))]
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_attribute_cert<V, P, R, A>(
     ac: &pkix_ac::AttributeCertificate,
     holder_chain: &[Certificate],

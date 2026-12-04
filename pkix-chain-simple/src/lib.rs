@@ -506,7 +506,7 @@ pub fn verify_simple(
 
     // --- Delegate to pkix-path ----------------------------------------------
     let mut policy = ValidationPolicy::new(now_unix);
-    #[allow(clippy::cast_possible_truncation)] // module-level assert guarantees this fits
+    #[expect(clippy::cast_possible_truncation)] // module-level assert guarantees this fits
     let max_path_len = MAX_INTERMEDIATES as u8;
     policy.max_path_len = max_path_len;
 

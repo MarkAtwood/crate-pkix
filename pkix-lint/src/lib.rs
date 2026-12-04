@@ -1209,7 +1209,7 @@ pub trait Lint: LintClone + Send + Sync {
     /// the lint's behaviour. Callers typically configure parameters before
     /// installing the lint into a [`LintRunner`]; the runner itself stores
     /// `Box<dyn Lint>` and does not expose mutation.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     fn set_parameter(&mut self, id: &str, value: &str) -> Result<(), ParameterError> {
         Err(ParameterError::UnknownParameter(id.to_owned()))
     }
@@ -1221,7 +1221,7 @@ pub trait Lint: LintClone + Send + Sync {
     ///
     /// Default: returns [`LintResult::NotApplicable`].
     /// Lints with `scope() == Scope::Certificate` MUST override this method.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     fn check_cert(&self, cert: &Certificate, kind: SubjectKind, now_unix: u64) -> LintResult {
         LintResult::NotApplicable
     }
@@ -1234,7 +1234,7 @@ pub trait Lint: LintClone + Send + Sync {
     ///
     /// Default: returns [`LintResult::NotApplicable`].
     /// Lints with `scope() == Scope::Path` MUST override this method.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     fn check_path(&self, chain: &[Certificate], path: &ValidatedPath, now_unix: u64) -> LintResult {
         LintResult::NotApplicable
     }
@@ -1261,7 +1261,7 @@ pub trait Lint: LintClone + Send + Sync {
     /// critical `cRLNumber` that `pkix-revocation` also refuses outright;
     /// it reports a critical `authorityInfoAccess` that `pkix-revocation`
     /// has no reason to care about.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     fn check_crl(&self, crl: &x509_cert::crl::CertificateList, now_unix: u64) -> LintResult {
         LintResult::NotApplicable
     }

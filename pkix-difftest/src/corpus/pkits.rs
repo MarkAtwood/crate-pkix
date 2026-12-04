@@ -40,7 +40,7 @@ use crate::{Chain, InitialPolicyInputs, Verdict};
 // flags") is correct in general but does not apply to schema-faithful types.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
-#[allow(clippy::struct_excessive_bools)]
+#[expect(clippy::struct_excessive_bools)]
 pub struct PkitsVector {
     pub name: String,
     /// Cert filenames in **root-first** order

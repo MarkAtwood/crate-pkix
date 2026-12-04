@@ -81,7 +81,7 @@ pub mod cryptopro_a {
     // workspace builds with `-D warnings`, and the attribute is scoped
     // to the module so it stops applying the moment a `primefield`
     // release uses `bit_width`. Same note as `brainpool_p512r1`.
-    #[allow(deprecated)]
+    #[expect(deprecated)]
     mod field {
         use super::MODULUS_HEX;
         use elliptic_curve::bigint::U256;
@@ -125,7 +125,7 @@ pub mod cryptopro_a {
     // workspace builds with `-D warnings`, and the attribute is scoped
     // to the module so it stops applying the moment a `primefield`
     // release uses `bit_width`. Same note as `brainpool_p512r1`.
-    #[allow(deprecated)]
+    #[expect(deprecated)]
     mod scalar {
         use super::{GostCryptoProA, ORDER, ORDER_HEX};
         use elliptic_curve::bigint::U256;
@@ -258,7 +258,7 @@ pub mod test_param_set {
     // workspace builds with `-D warnings`, and the attribute is scoped
     // to the module so it stops applying the moment a `primefield`
     // release uses `bit_width`. Same note as `brainpool_p512r1`.
-    #[allow(deprecated)]
+    #[expect(deprecated)]
     mod field {
         use super::MODULUS_HEX;
         use elliptic_curve::bigint::U256;
@@ -302,7 +302,7 @@ pub mod test_param_set {
     // workspace builds with `-D warnings`, and the attribute is scoped
     // to the module so it stops applying the moment a `primefield`
     // release uses `bit_width`. Same note as `brainpool_p512r1`.
-    #[allow(deprecated)]
+    #[expect(deprecated)]
     mod scalar {
         use super::{GostTestParamSet, ORDER, ORDER_HEX};
         use elliptic_curve::bigint::U256;

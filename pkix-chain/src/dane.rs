@@ -323,7 +323,7 @@ fn applicability(response: Option<&TlsaResponse>, policy: DaneFailurePolicy) -> 
 /// Does not panic. An empty `chain` is reported as
 /// [`Error::Path`] by the underlying validation, as it is for
 /// [`crate::verify_tls_server`].
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn verify_tls_server_dane<V, P, R, A, C>(
     chain: &[C],
     anchors: &[TrustAnchor],

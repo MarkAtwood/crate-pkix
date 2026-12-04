@@ -152,29 +152,27 @@ struct LimboManifest {
 #[derive(Debug, Deserialize)]
 struct Testcase {
     id: String,
-    #[allow(dead_code)] // human description, not used by the harness
+    #[expect(dead_code)] // human description, not used by the harness
     description: String,
     validation_kind: ValidationKind,
     trusted_certs: Vec<String>,
     untrusted_intermediates: Vec<String>,
     peer_certificate: String,
     #[serde(default)]
-    #[allow(dead_code)] // private key, not consumed by the harness
+    #[expect(dead_code)] // private key, not consumed by the harness
     peer_certificate_key: Option<String>,
     #[serde(default)]
     validation_time: Option<String>,
     #[serde(default)]
-    #[allow(dead_code)] // inert (no constraint oracle yet)
+    #[expect(dead_code)] // inert (no constraint oracle yet)
     signature_algorithms: Vec<SignatureAlgorithm>,
     #[serde(default)]
-    #[allow(dead_code)] // inert (no constraint oracle yet)
+    #[expect(dead_code)] // inert (no constraint oracle yet)
     key_usage: Vec<String>,
     #[serde(default)]
-    #[allow(dead_code)] // inert (no constraint oracle yet)
     extended_key_usage: Vec<String>,
     expected_result: ExpectedResult,
     #[serde(default)]
-    #[allow(dead_code)] // inert (no SAN oracle yet)
     expected_peer_name: Option<PeerName>,
     #[serde(default)]
     expected_peer_names: Vec<PeerName>,
@@ -183,10 +181,10 @@ struct Testcase {
     #[serde(default)]
     crls: Vec<String>,
     #[serde(default)]
-    #[allow(dead_code)] // metadata, not used by the harness
+    #[expect(dead_code)] // metadata, not used by the harness
     importance: Option<String>,
     #[serde(default)]
-    #[allow(dead_code)] // metadata, not used by the harness
+    #[expect(dead_code)] // metadata, not used by the harness
     conflicts_with: Vec<String>,
     #[serde(default)]
     features: Vec<Feature>,
@@ -211,7 +209,6 @@ enum ExpectedResult {
 /// schema drift surfaces as a parse error rather than a silent skip.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[allow(dead_code)] // variants are matched structurally via `Vec::is_empty`
 enum Feature {
     HasPolicyConstraints,
     HasCertPolicies,
@@ -260,7 +257,7 @@ impl Feature {
     // different reason than `pedantic-rfc5280`. The old blanket filter
     // this replaced is what happens when the reasons are not written
     // down one at a time.
-    #[allow(clippy::match_same_arms)]
+    #[expect(clippy::match_same_arms)]
     const fn out_of_scope(&self) -> bool {
         match self {
             // Implemented. `pkix-revocation`'s CrlChecker, reached through
@@ -307,8 +304,6 @@ impl Feature {
 /// future schema update fails loudly at parse rather than silently widening.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
-#[allow(dead_code)]
-#[allow(clippy::upper_case_acronyms)]
 enum SignatureAlgorithm {
     #[serde(rename = "RSA_WITH_MD5")]
     RsaWithMd5,
@@ -371,7 +366,6 @@ enum SignatureAlgorithm {
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)] // inert; no SAN oracle yet
 struct PeerName {
     kind: String,
     value: String,

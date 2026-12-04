@@ -30,7 +30,7 @@ use x509_cert::spki::AlgorithmIdentifierOwned;
 /// [`crate::AttributeCertificate`] keeps the original DER rather than
 /// re-encoding this structure.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct AttributeCertificateInner {
     pub acinfo: AttributeCertificateInfo,
     pub signature_algorithm: AlgorithmIdentifierOwned,
@@ -43,7 +43,7 @@ pub struct AttributeCertificateInner {
 /// context-tagged, which is unambiguous only because one is a `BIT
 /// STRING` and the other a `SEQUENCE`.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct AttributeCertificateInfo {
     pub version: AttCertVersion,
     pub holder: Holder,
@@ -78,7 +78,7 @@ pub enum AttCertVersion {
 /// one of `baseCertificateID` or `entityName`; that is a profile rule,
 /// checked above this layer rather than during parsing.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct Holder {
     #[asn1(context_specific = "0", tag_mode = "IMPLICIT", optional = "true")]
     pub base_certificate_id: Option<IssuerSerial>,
@@ -97,12 +97,11 @@ pub struct Holder {
 /// and can be refused with a reason, instead of failing as malformed.
 /// Same for the profile rules on [`V2Form`]'s optional fields.
 #[derive(Clone, Debug, Eq, PartialEq, Choice)]
-#[allow(missing_docs)]
 // The variants differ a lot in size, and boxing the large one is the
 // wrong trade here: V2Form is the only form the profile permits, so
 // every conforming certificate would pay an allocation to save space on
 // a form that exists only to be rejected.
-#[allow(clippy::large_enum_variant)]
+#[expect(clippy::large_enum_variant)]
 pub enum AttCertIssuer {
     /// `GeneralNames` — the v1 form. MUST NOT appear in this profile.
     V1Form(GeneralNames),
@@ -114,7 +113,7 @@ pub enum AttCertIssuer {
 
 /// `V2Form` — RFC 5755 §4.1.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct V2Form {
     #[asn1(optional = "true")]
     pub issuer_name: Option<GeneralNames>,
@@ -129,7 +128,7 @@ pub struct V2Form {
 /// `IssuerSerial` — RFC 5755 §4.1, a reference to a public-key
 /// certificate by issuer and serial.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct IssuerSerial {
     pub issuer: GeneralNames,
     pub serial: SerialNumber,
@@ -141,7 +140,7 @@ pub struct IssuerSerial {
 /// `ObjectDigestInfo` — RFC 5755 §4.1, binding attributes to a digest of
 /// an object rather than to a named holder.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct ObjectDigestInfo {
     pub digested_object_type: DigestedObjectType,
 
@@ -156,7 +155,7 @@ pub struct ObjectDigestInfo {
 /// unlike [`AttCertVersion`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Enumerated)]
 #[repr(u8)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub enum DigestedObjectType {
     PublicKey = 0,
     PublicKeyCert = 1,
@@ -171,7 +170,7 @@ pub enum DigestedObjectType {
 /// the seconds field to be present and the time to be in Z, which
 /// `GeneralizedTime` already enforces.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct AttCertValidityPeriod {
     pub not_before_time: GeneralizedTime,
     pub not_after_time: GeneralizedTime,
@@ -184,7 +183,7 @@ pub struct AttCertValidityPeriod {
 /// `type`. This crate parses them and does not interpret them; see the
 /// crate documentation for why.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct Attribute {
     pub r#type: ObjectIdentifier,
     pub values: SetOfVec<Any>,
@@ -201,8 +200,7 @@ pub type Targets = Vec<Target>;
 /// evaluated by this crate alone — the caller supplies its own group
 /// names. See [`crate::AttributeCertificate::check_targeting`].
 #[derive(Clone, Debug, Eq, PartialEq, Choice)]
-#[allow(missing_docs)]
-#[allow(clippy::large_enum_variant)]
+#[expect(clippy::large_enum_variant)]
 pub enum Target {
     /// A name the intended verifier answers to.
     ///
@@ -239,7 +237,7 @@ pub enum Target {
 
 /// `TargetCert` — RFC 5755 §4.3.2. MUST NOT be used.
 #[derive(Clone, Debug, Eq, PartialEq, Sequence)]
-#[allow(missing_docs)]
+#[expect(missing_docs)]
 pub struct TargetCert {
     pub target_certificate: IssuerSerial,
 

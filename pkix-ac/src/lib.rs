@@ -554,7 +554,7 @@ impl AttributeCertificate {
     // struct would hide which of them the caller is being asked to
     // decide. The §6 parameter in particular is a decision that should
     // be visible at the call site.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn validate<V: SignatureVerifier>(
         &self,
         aa_cert: &Certificate,

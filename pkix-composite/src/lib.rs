@@ -52,9 +52,9 @@ use spki::{AlgorithmIdentifierRef, SubjectPublicKeyInfoRef};
 /// are pending). Currently returns `Err` for all inputs.
 #[derive(Clone, Debug)]
 pub struct CompositeVerifier<C, P> {
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     classical: C,
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     post_quantum: P,
 }
 
