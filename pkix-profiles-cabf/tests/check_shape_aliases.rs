@@ -1,5 +1,5 @@
 //! Tests for the per-cabf-Profile shape-check convenience aliases
-//! (PKIX-9vnx.9.2): `check_web_pki_shape`, `check_smime_shape`,
+//! (PKIX-9vnx.9.2): `check_web_pki_shape`, `check_smime_mailbox_shape`,
 //! `check_code_signing_shape`.
 //!
 //! Test oracle:
@@ -7,14 +7,16 @@
 //!   with `WebPkiProfile`, which bundles the CA/B Forum TLS BR lints
 //!   from `pkix_lint_cabf::cabf_tls_br`. The independent oracle is those
 //!   lints' Error/Pass semantics.
-//! - `check_smime_shape` and `check_code_signing_shape` have empty lint
+//! - `check_smime_mailbox_shape` and `check_code_signing_shape` have empty lint
 //!   sets today (no `cabf_smime_br` / `cabf_cs_br` module ships in
 //!   `pkix-lint-cabf` yet); they currently return `Ok(())` unconditionally.
 //!   The tests pin that contract so adding the lint modules later surfaces
 //!   the contract change deliberately.
 
 use der::Decode as _;
-use pkix_profiles_cabf::{check_code_signing_shape, check_smime_shape, check_web_pki_shape};
+use pkix_profiles_cabf::{
+    check_code_signing_shape, check_smime_mailbox_shape, check_web_pki_shape,
+};
 use x509_cert::Certificate;
 
 /// 2026-06-01T00:00:00Z — within the validity period of every 2026-01-01-issued
@@ -129,23 +131,23 @@ fn check_web_pki_shape_err_on_rsa1024() {
 }
 
 // ---------------------------------------------------------------------------
-// check_smime_shape — currently no-op (empty lint set; see source rustdoc)
+// check_smime_mailbox_shape — currently no-op (empty lint set; see source rustdoc)
 // ---------------------------------------------------------------------------
 
 #[test]
 fn check_smime_shape_currently_passes_any_cert() {
     // The cabf S/MIME BR lint module does not yet ship in pkix-lint-cabf, so
-    // SmimeProfile's LintProfile impl returns an empty Vec. This test pins
+    // SmimeMailboxValidated's LintProfile impl returns an empty Vec. This test pins
     // that contract: until a cabf_smime_br module lands, this alias accepts
     // anything. The test will fail (deliberately) once cabf S/MIME BR lints
     // are added — that failure is the intended signal that this alias
     // becomes substantive.
     let smime_cert = load_cert!("smime-self-signed-365d.der");
-    assert!(check_smime_shape(&smime_cert, NOW_2026_JUN_01).is_ok());
+    assert!(check_smime_mailbox_shape(&smime_cert, NOW_2026_JUN_01).is_ok());
 
     // Even a TLS-shaped cert passes because the lint set is empty.
     let tls_cert = load_cert!("webpki-self-signed-365d.der");
-    assert!(check_smime_shape(&tls_cert, NOW_2026_JUN_01).is_ok());
+    assert!(check_smime_mailbox_shape(&tls_cert, NOW_2026_JUN_01).is_ok());
 }
 
 // ---------------------------------------------------------------------------
@@ -156,7 +158,7 @@ fn check_smime_shape_currently_passes_any_cert() {
 fn check_code_signing_shape_currently_passes_any_cert() {
     // The cabf CS BR lint module does not yet ship in pkix-lint-cabf, so
     // CodeSigningProfile's LintProfile impl returns an empty Vec. Same
-    // contract as check_smime_shape above: this test will fail once cabf
+    // contract as check_smime_mailbox_shape above: this test will fail once cabf
     // CS BR lints land, signalling the alias has become substantive.
     let cs_cert = load_cert!("codesign-self-signed-365d.der");
     assert!(check_code_signing_shape(&cs_cert, NOW_2026_JUN_01).is_ok());

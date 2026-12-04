@@ -45,6 +45,46 @@ members = [
 ]
 
 [workspace.package]
+# pkix-profiles-cabf 0.5.0 BREAKING. SmimeProfile is
+# SmimeMailboxValidated, smime_policy is smime_mailbox_policy,
+# check_smime_shape is check_smime_mailbox_shape, and the profile id
+# "cabf.smime" is "cabf.smime.mailbox". PKIX-jbvb.9.1.
+#
+# The four S/MIME validation tiers now read as siblings --
+# SmimeMailboxValidated, SmimeOrganizationValidated (PKIX-jbvb.1, not yet
+# written), SmimeSponsorValidated, SmimeIndividualValidated -- where one
+# of the four was a one-off. The Multipurpose generation PKIX-jbvb.9.2
+# adds would otherwise have had to be called
+# SmimeProfileMultipurpose beside SmimeMailboxValidatedMultipurpose,
+# which is the kind of name a reader has to decode rather than read.
+#
+# Minor and not patch, because a type rename and an id change are
+# breaking. It cascades to nobody published: pkix-lint-cabf depends on
+# this crate dev-only and PATH-ONLY, deliberately without a version so
+# cargo publish strips it rather than forming a cycle, and pkix-difftest
+# is publish = false. So the rename costs a version number and no
+# consumer.
+#
+# MEASURED BEFORE TOUCHING ANYTHING, which is what made it safe. The
+# workspace holds 58 bare `SmimeProfile` and 56 `BasicSmimeProfile`,
+# plus 42 bare `smime_policy` against 24 `basic_smime_policy`. A
+# substring replace would have corrupted eighty sites into
+# BasicSmimeMailboxValidated and basic_smime_mailbox_policy. Done with
+# word-boundary patterns instead, and verified after: decoys still
+# exactly 56 and 24, bare targets zero, both corruption spellings zero.
+#
+# ONE SITE DELIBERATELY NOT RENAMED, and it was renamed first and put
+# back. The version-history entry below for pkix-profiles 0.3.0 names
+# the CA/B Forum content that moved out of pkix-profiles, and that
+# release shipped `SmimeProfile`. Rewriting it would make a historical
+# statement false. A workspace-wide rename cannot tell current
+# documentation from a record of the past, which is the hazard worth
+# remembering about mechanical sweeps.
+#
+# No CHANGELOG entry, though the bead asks for one: this crate has no
+# CHANGELOG.md, release notes having been deleted pre-1.0 on Mark's
+# ruling.
+
 # The now_unix semantic wave. pkix-path 0.6.2, pkix-chain 0.11.2,
 # pkix-profiles 0.6.2, pkix-profiles-cabf 0.4.2. All patch: rustdoc only,
 # not one line of behaviour. PKIX-kgnk, the documentation half of the
@@ -759,7 +799,7 @@ pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
 pkix-chain            = { path = "pkix-chain",            version = "0.11.2" }
 pkix-truststore       = { path = "pkix-truststore",       version = "0.5.1" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
-pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.2" }
+pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.5.0" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.2" }
 pkix-truststore-system  = { path = "pkix-truststore-system",  version = "0.5.0" }
 pkix-truststore-pkcs11  = { path = "pkix-truststore-pkcs11",  version = "0.1.2" }

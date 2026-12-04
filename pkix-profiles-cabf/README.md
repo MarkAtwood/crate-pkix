@@ -22,7 +22,7 @@ S/MIME profiles target either the **Strict generation** (`.3` OID suffix) or the
 | Struct | Free-function alias | Document | Key constraints |
 |--------|---------------------|----------|-----------------|
 | `WebPkiProfile` | `web_pki_policy` | TLS BR 2.2.6 | SAN required, SHA-1 prohibited, RSA ≥ 2048, `serverAuth` EKU |
-| `SmimeProfile` | `smime_policy` | S/MIME BR 1.0.14 | Mailbox-validated Strict: `rfc822Name` SAN, `emailProtection` EKU, max validity 825 days |
+| `SmimeMailboxValidated` | `smime_mailbox_policy` | S/MIME BR 1.0.14 | Mailbox-validated Strict: `rfc822Name` SAN, `emailProtection` EKU, max validity 825 days |
 | `SmimeSponsorValidated` | `smime_sponsor_policy` | S/MIME BR 1.0.14 §7.5 | Mailbox baseline + policy OID `2.23.140.1.5.3.3` + Subject DN `organizationName` and `organizationIdentifier` and (`givenName`+`surname` or `pseudonym`) |
 | `SmimeSponsorValidatedMultipurpose` | `smime_sponsor_multipurpose_policy` | S/MIME BR 1.0.14 §7.5 (Multipurpose) | Mailbox baseline + policy OID `2.23.140.1.5.3.2` + same Subject DN rules + additional EKUs permitted |
 | `SmimeIndividualValidated` | `smime_individual_policy` | S/MIME BR 1.0.14 §7.6 | Mailbox baseline + policy OID `2.23.140.1.5.4.3` + Subject DN (`givenName`+`surname` or `pseudonym`) |

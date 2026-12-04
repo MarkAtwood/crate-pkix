@@ -78,7 +78,7 @@
 //!   `PKIX-jy95.10`).
 //! - **No S/MIME BR or Code Signing BR lint module yet.** The
 //!   `pkix-profiles-cabf` crate ships the corresponding [`Profile`]
-//!   types (`SmimeProfile`, `CodeSigningProfile`); per-predicate Lint
+//!   types (`SmimeMailboxValidated`, `CodeSigningProfile`); per-predicate Lint
 //!   coverage for those BRs comes from `pkix-policy-zlint`.
 //!
 //! [PKIX-amgn]: https://github.com/MarkAtwood/crate-pkix

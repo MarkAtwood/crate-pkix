@@ -53,7 +53,7 @@ validate_path(&chain, &anchors, &policy, &DefaultVerifier)?;
 
 ## Migration from 0.2.x
 
-The CA/Browser Forum-specific profiles (`WebPkiProfile`, `SmimeProfile`,
+The CA/Browser Forum-specific profiles (`WebPkiProfile`, `SmimeMailboxValidated`,
 `CodeSigningProfile`), the SC-081 phased validity helper
 (`sc081_validity_cap`), and the CA/B Forum allowed-algorithm tables moved
 to the sibling [`pkix-profiles-cabf`] crate in `pkix-profiles 0.3.0`.

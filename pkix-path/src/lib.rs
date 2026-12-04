@@ -2538,7 +2538,7 @@ pub trait Profile {
     /// change between versions of the same profile. Use reverse-DNS or
     /// CABF/IETF-style naming conventions, e.g.:
     /// - `"cabf.br.tls"` — CA/B Forum TLS Baseline Requirements
-    /// - `"cabf.smime"` — CA/B Forum S/MIME Baseline Requirements
+    /// - `"cabf.smime.mailbox"` — CA/B Forum S/MIME Baseline Requirements
     /// - `"fpki.common-policy"` — US Federal PKI Common Policy
     ///
     /// Lint engines use this ID as a namespace prefix for finding IDs.

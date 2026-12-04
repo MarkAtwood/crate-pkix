@@ -9,8 +9,8 @@
 //! directly from IETF RFCs without overlaying any individual industry-forum
 //! interpretation.
 //!
-//! CA/Browser Forum-specific profiles (`WebPkiProfile`, `SmimeProfile`,
-//! `CodeSigningProfile`, with their `web_pki_policy` / `smime_policy` /
+//! CA/Browser Forum-specific profiles (`WebPkiProfile`, `SmimeMailboxValidated`,
+//! `CodeSigningProfile`, with their `web_pki_policy` / `smime_mailbox_policy` /
 //! `code_signing_policy` aliases) and the SC-081 phased validity helper
 //! `sc081_validity_cap` live in the sibling [`pkix-profiles-cabf`] crate;
 //! they moved there in `pkix-profiles 0.3.0`. Deprecated aliases kept them
@@ -220,7 +220,7 @@ const ID_KP_OCSP_SIGNING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6
 ///
 /// Also out: CA/B Forum overlay rules. The SHA-1 prohibition, the RSA
 /// minimum key size and the SC-081 validity caps live on
-/// `pkix_profiles_cabf::WebPkiProfile` and `SmimeProfile`. Two more
+/// `pkix_profiles_cabf::WebPkiProfile` and `SmimeMailboxValidated`. Two more
 /// joined them in the citation audit, having been in this set under RFC
 /// 5280 ids: `rfc5280.cert.bc.leaf_not_ca` became
 /// `cabf.br.tls.bc.subscriber_ca_flag`, and
@@ -635,12 +635,12 @@ impl pkix_lint::LintProfile for BasicTlsClientProfile {
 /// **Not** a CA/B Forum profile: no validity caps, no key-size floors, no
 /// signature-algorithm whitelist, no identity-tier policy OIDs. Those
 /// constraints are CA/B Forum S/MIME BR overlay — see
-/// [`pkix-profiles-cabf::SmimeProfile`][cabf-smime] for the BR overlay.
+/// [`pkix-profiles-cabf::SmimeMailboxValidated`][cabf-smime] for the BR overlay.
 ///
 /// The free-function alias [`basic_smime_policy`] is equivalent to
 /// `BasicSmimeProfile.policy(now_unix)`.
 ///
-/// [cabf-smime]: https://docs.rs/pkix-profiles-cabf/latest/pkix_profiles_cabf/struct.SmimeProfile.html
+/// [cabf-smime]: https://docs.rs/pkix-profiles-cabf/latest/pkix_profiles_cabf/struct.SmimeMailboxValidated.html
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct BasicSmimeProfile;
 
@@ -691,7 +691,7 @@ impl pkix_lint::LintProfile for BasicSmimeProfile {
     /// Built per call; see [`pkix_lint::LintProfile::lints`] on why this
     /// is owned rather than a borrowed slice backed by a static.
     /// CA/B Forum S/MIME BR overlay lints are NOT included here — those would
-    /// live on `pkix_profiles_cabf::SmimeProfile`'s `LintProfile` impl once
+    /// live on `pkix_profiles_cabf::SmimeMailboxValidated`'s `LintProfile` impl once
     /// a S/MIME BR lint module ships in `pkix-lint-cabf`.
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
         let mut lints = rfc5280_baseline_lints();
@@ -1016,7 +1016,7 @@ pub fn basic_tls_client_policy(now_unix: u64) -> ValidationPolicy {
 /// | `require_rfc822_san` | true | RFC 8551 §3 |
 ///
 /// No CA/B Forum S/MIME BR-specific constraints. Use
-/// `pkix-profiles-cabf::smime_policy` for the BR overlay (which adds validity
+/// `pkix-profiles-cabf::smime_mailbox_policy` for the BR overlay (which adds validity
 /// cap, key-size floor, signature-algorithm whitelist, and path-length cap).
 ///
 /// `now_unix` is the moment validity periods are evaluated at, not a
@@ -1104,7 +1104,7 @@ pub fn basic_ocsp_responder_policy(now_unix: u64) -> ValidationPolicy {
 // One-line wrappers over `pkix_lint::check_shape(cert, SubjectKind::Leaf,
 // now_unix, &<Profile>)` for each Basic*Profile that ships a LintProfile
 // impl. Sister aliases for the CA/B Forum BR overlays live in
-// `pkix-profiles-cabf` (`check_web_pki_shape`, `check_smime_shape`,
+// `pkix-profiles-cabf` (`check_web_pki_shape`, `check_smime_mailbox_shape`,
 // `check_code_signing_shape`).
 // ---------------------------------------------------------------------------
 

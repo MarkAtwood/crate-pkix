@@ -181,7 +181,7 @@ of the BR text.
 | Concern | Core crate | Reference crate |
 |---------|-----------|-----------------|
 | `Profile` trait + RFC-baseline (`BasicTlsProfile`, `BasicSmimeProfile`) | [`pkix-profiles`] | — |
-| CA/B Forum profiles (`WebPkiProfile`, `SmimeProfile`, `CodeSigningProfile`) | — | [`pkix-profiles-cabf`] |
+| CA/B Forum profiles (`WebPkiProfile`, `SmimeMailboxValidated`, `CodeSigningProfile`) | — | [`pkix-profiles-cabf`] |
 | `Lint` trait, `LintRunner`, `EvaluationReport`, RFC-conformance lints | [`pkix-lint`] | — |
 | CA/B Forum TLS BR lints (`cabf_tls_br`) | — | [`pkix-lint-cabf`] |
 

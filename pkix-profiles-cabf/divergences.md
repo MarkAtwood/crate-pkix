@@ -33,7 +33,7 @@ Sources: `specs/cabforum-BR.md`, `specs/cabforum-smime-BR.md`,
 
 ### No numeric chain-depth cap on the `Profile`
 
-`WebPkiProfile`, `SmimeProfile`, and `CodeSigningProfile` do **not** set
+`WebPkiProfile`, `SmimeMailboxValidated`, and `CodeSigningProfile` do **not** set
 `ValidationPolicy::max_path_len`. Audit against the listed BR versions
 confirmed that no current BR imposes a numeric chain-depth cap; each
 spec only constrains the `pathLenConstraint` extension on individual CA
@@ -62,7 +62,7 @@ custom lint). See `WebPkiProfile`'s struct-level rustdoc.
 
 ### S/MIME and CS `max_validity_secs` apply to the whole chain
 
-`SmimeProfile::policy().max_validity_secs = 825 days` (Strict
+`SmimeMailboxValidated::policy().max_validity_secs = 825 days` (Strict
 generation per §6.3.2) and `CodeSigningProfile::policy().max_validity_secs
 = 460 days` apply to **every** certificate in the chain, not just the
 leaf. Typical CA certificates have validity periods well above these
@@ -83,7 +83,7 @@ implementation epic, decision recorded in PKIX-jbvb.8). Per S/MIME BR
 issuance effective 2025-07-15; the `-cabf` crate intentionally does
 not ship Legacy-tier profile types.
 
-- `SmimeProfile` — Mailbox-validated baseline, Strict generation.
+- `SmimeMailboxValidated` — Mailbox-validated baseline, Strict generation.
   825-day validity cap; rfc822Name SAN; emailProtection EKU.
 - `SmimeSponsorValidated` — Sponsor-validated tier (§7.5),
   Strict generation. Reserved policy OID `2.23.140.1.5.3.3`. Subject

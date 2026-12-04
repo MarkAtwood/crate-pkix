@@ -117,7 +117,7 @@ baseline and the matcher need updating in the same change.
 - **Profiles other than `Rfc5280Profile` and `BasicSmimeProfile`.**
   CA/B Forum S/MIME BR adds further constraints (mailbox validation
   levels, key-size floors, validity caps). Those belong to
-  `pkix-profiles-cabf::SmimeProfile` and its own coverage.
+  `pkix-profiles-cabf::SmimeMailboxValidated` and its own coverage.
 
 ## How to regenerate the corpus
 

@@ -69,7 +69,7 @@
 //! | Struct | Free-function alias | Document | Key constraints |
 //! |--------|--------------------|---------| ----------------|
 //! | [`WebPkiProfile`] | [`web_pki_policy`] | CA/B Forum TLS BR | SAN required, SHA-1 prohibited, RSA ≥ 2048 |
-//! | [`SmimeProfile`] | [`smime_policy`] | CA/B Forum S/MIME BR | Mailbox-validated Strict: rfc822Name SAN, emailProtection EKU, max validity 825 days |
+//! | [`SmimeMailboxValidated`] | [`smime_mailbox_policy`] | CA/B Forum S/MIME BR | Mailbox-validated Strict: rfc822Name SAN, emailProtection EKU, max validity 825 days |
 //! | [`SmimeSponsorValidated`] | [`smime_sponsor_policy`] | CA/B Forum S/MIME BR §7.5 | Mailbox baseline + policy OID 2.23.140.1.5.3.3 + Subject DN organizationName ∧ organizationIdentifier ∧ ((givenName ∧ surname) ∨ pseudonym) |
 //! | [`SmimeSponsorValidatedMultipurpose`] | [`smime_sponsor_multipurpose_policy`] | CA/B Forum S/MIME BR §7.5 (Multipurpose row) | Mailbox baseline + policy OID 2.23.140.1.5.3.2 + Subject DN organizationName ∧ organizationIdentifier ∧ ((givenName ∧ surname) ∨ pseudonym) + additional EKUs permitted |
 //! | [`SmimeIndividualValidated`] | [`smime_individual_policy`] | CA/B Forum S/MIME BR §7.6 | Mailbox baseline + policy OID 2.23.140.1.5.4.3 + Subject DN (givenName+surname) ∨ pseudonym |
@@ -417,8 +417,8 @@ impl pkix_lint::LintProfile for WebPkiProfile {
 /// the **Strict generation**. Per S/MIME BR glossary (§372), Strict is the
 /// "long term target profile for S/MIME Certificates" — `extKeyUsage`
 /// limited to `id-kp-emailProtection`, stricter Subject DN attribute use,
-/// stricter extension handling. The free-function alias [`smime_policy`]
-/// is equivalent to `SmimeProfile.policy(now_unix)`.
+/// stricter extension handling. The free-function alias [`smime_mailbox_policy`]
+/// is equivalent to `SmimeMailboxValidated.policy(now_unix)`.
 ///
 /// Sibling tier profiles ([`SmimeSponsorValidated`], [`SmimeIndividualValidated`])
 /// also target the Strict generation. The Organization-validated tier profile
@@ -430,7 +430,7 @@ impl pkix_lint::LintProfile for WebPkiProfile {
 /// <https://github.com/cabforum/smime/blob/main/SBR.md>
 ///
 /// Specific section anchors for this profile's constraints are listed in
-/// the [`smime_policy`] free-function rustdoc.
+/// the [`smime_mailbox_policy`] free-function rustdoc.
 ///
 /// # Limitations
 ///
@@ -449,7 +449,7 @@ impl pkix_lint::LintProfile for WebPkiProfile {
 ///
 /// [`ValidationPolicy::max_validity_secs`] applies to **every** certificate in
 /// the chain, not just the leaf. Typical S/MIME CA certificates have validity
-/// periods of 10–20 years (well over 825 days). Callers using `SmimeProfile`
+/// periods of 10–20 years (well over 825 days). Callers using `SmimeMailboxValidated`
 /// with a standard S/MIME CA hierarchy will see validation failures on the
 /// intermediate or root CA certificates. To avoid this, use a custom policy
 /// that sets only the leaf validity cap, or construct the chain with CA
@@ -457,11 +457,11 @@ impl pkix_lint::LintProfile for WebPkiProfile {
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct SmimeProfile;
+pub struct SmimeMailboxValidated;
 
-impl Profile for SmimeProfile {
+impl Profile for SmimeMailboxValidated {
     fn id(&self) -> &'static str {
-        "cabf.smime"
+        "cabf.smime.mailbox"
     }
 
     fn version(&self) -> &'static str {
@@ -503,7 +503,7 @@ impl Profile for SmimeProfile {
     }
 }
 
-impl pkix_lint::LintProfile for SmimeProfile {
+impl pkix_lint::LintProfile for SmimeMailboxValidated {
     /// Return the CA/B Forum S/MIME BR lint set for this profile.
     ///
     /// **Currently empty.** `pkix-lint-cabf` does not yet ship a
@@ -547,7 +547,7 @@ impl pkix_lint::LintProfile for SmimeProfile {
 ///
 /// # Tier discrimination
 ///
-/// Distinct from [`SmimeProfile`] (Mailbox-validated baseline) by:
+/// Distinct from [`SmimeMailboxValidated`] (Mailbox-validated baseline) by:
 ///
 /// - **Asserted policy OID** `2.23.140.1.5.4.3` (Individual-validated Strict)
 ///   is required on the leaf's `CertificatePolicies` extension. Mailbox-validated
@@ -566,7 +566,7 @@ impl pkix_lint::LintProfile for SmimeProfile {
 /// **Legacy generation is not represented.** Per §7.1.6.1 line 2600, Legacy
 /// generation (policy OID `2.23.140.1.5.4.1`) was banned for new issuance
 /// effective 2025-07-15. This struct targets the Strict generation only;
-/// see [`SmimeProfile`]'s rustdoc for the broader rationale.
+/// see [`SmimeMailboxValidated`]'s rustdoc for the broader rationale.
 ///
 /// The validation-side check is structural: the cert *carries* the
 /// tier-marker policy OID and DN attributes. The BR's CA-side
@@ -575,10 +575,10 @@ impl pkix_lint::LintProfile for SmimeProfile {
 /// CA correctly proofed the subscriber.
 ///
 /// `max_validity_secs` applies to every certificate in the chain (matches
-/// [`SmimeProfile`]'s shape); see that profile's limitations for the chain
+/// [`SmimeMailboxValidated`]'s shape); see that profile's limitations for the chain
 /// composition implications.
 ///
-/// [`SmimeProfile`]: crate::SmimeProfile
+/// [`SmimeMailboxValidated`]: crate::SmimeMailboxValidated
 /// [`pkix_path::Error::MissingLeafPolicyOid`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.MissingLeafPolicyOid
 /// [`pkix_path::Error::SubjectDnAttrRuleUnmet`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.SubjectDnAttrRuleUnmet
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -591,7 +591,7 @@ impl Profile for SmimeIndividualValidated {
 
     fn version(&self) -> &'static str {
         // Dotted spec version of the S/MIME BR document this profile was last
-        // refreshed against; matches `SmimeProfile`'s version per PKIX-d5rh.
+        // refreshed against; matches `SmimeMailboxValidated`'s version per PKIX-d5rh.
         "1.0.14"
     }
 
@@ -645,11 +645,11 @@ impl Profile for SmimeIndividualValidated {
 impl pkix_lint::LintProfile for SmimeIndividualValidated {
     /// Return the CA/B Forum S/MIME BR lint set for this profile.
     ///
-    /// **Currently empty.** Matches [`SmimeProfile`]'s `LintProfile` shape;
+    /// **Currently empty.** Matches [`SmimeMailboxValidated`]'s `LintProfile` shape;
     /// comprehensive predicate coverage belongs to `pkix-policy-zlint` per
     /// AGENTS.md non-negotiable #5.
     ///
-    /// [`SmimeProfile`]: crate::SmimeProfile
+    /// [`SmimeMailboxValidated`]: crate::SmimeMailboxValidated
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
         Vec::new()
     }
@@ -708,7 +708,7 @@ impl pkix_lint::LintProfile for SmimeIndividualValidated {
 ///
 /// # Tier discrimination
 ///
-/// Distinct from [`SmimeProfile`] (Mailbox-validated baseline) and from
+/// Distinct from [`SmimeMailboxValidated`] (Mailbox-validated baseline) and from
 /// [`SmimeIndividualValidated`] (Individual-validated Strict generation) by:
 ///
 /// - **Asserted policy OID** `2.23.140.1.5.4.2` (Individual-validated
@@ -748,10 +748,10 @@ impl pkix_lint::LintProfile for SmimeIndividualValidated {
 /// CA correctly proofed the subscriber.
 ///
 /// `max_validity_secs` applies to every certificate in the chain (matches
-/// [`SmimeProfile`]'s shape); see that profile's limitations for the chain
+/// [`SmimeMailboxValidated`]'s shape); see that profile's limitations for the chain
 /// composition implications.
 ///
-/// [`SmimeProfile`]: crate::SmimeProfile
+/// [`SmimeMailboxValidated`]: crate::SmimeMailboxValidated
 /// [`SmimeIndividualValidated`]: crate::SmimeIndividualValidated
 /// [`pkix_path::Error::MissingLeafPolicyOid`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.MissingLeafPolicyOid
 /// [`pkix_path::Error::SubjectDnAttrRuleUnmet`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.SubjectDnAttrRuleUnmet
@@ -861,7 +861,7 @@ impl pkix_lint::LintProfile for SmimeIndividualValidatedMultipurpose {
 ///
 /// # Tier discrimination
 ///
-/// Distinct from [`SmimeProfile`] (Mailbox-validated baseline) and
+/// Distinct from [`SmimeMailboxValidated`] (Mailbox-validated baseline) and
 /// [`SmimeIndividualValidated`] (Individual-validated tier) by:
 ///
 /// - **Asserted policy OID** `2.23.140.1.5.3.3` (Sponsor-validated Strict)
@@ -884,7 +884,7 @@ impl pkix_lint::LintProfile for SmimeIndividualValidatedMultipurpose {
 /// **Legacy generation is not represented.** Per §7.1.6.1 line 2600, Legacy
 /// generation (policy OID `2.23.140.1.5.3.1`) was banned for new issuance
 /// effective 2025-07-15. This struct targets the Strict generation only;
-/// see [`SmimeProfile`]'s rustdoc for the broader rationale.
+/// see [`SmimeMailboxValidated`]'s rustdoc for the broader rationale.
 ///
 /// The validation-side check is structural: the cert *carries* the
 /// tier-marker policy OID and DN attributes. The BR's CA-side sponsorship-
@@ -893,10 +893,10 @@ impl pkix_lint::LintProfile for SmimeIndividualValidatedMultipurpose {
 /// issuing CA correctly verified the sponsor-individual relationship.
 ///
 /// `max_validity_secs` applies to every certificate in the chain (matches
-/// [`SmimeProfile`]'s shape); see that profile's limitations for the chain
+/// [`SmimeMailboxValidated`]'s shape); see that profile's limitations for the chain
 /// composition implications.
 ///
-/// [`SmimeProfile`]: crate::SmimeProfile
+/// [`SmimeMailboxValidated`]: crate::SmimeMailboxValidated
 /// [`SmimeIndividualValidated`]: crate::SmimeIndividualValidated
 /// [`pkix_path::Error::MissingLeafPolicyOid`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.MissingLeafPolicyOid
 /// [`pkix_path::Error::SubjectDnAttrRuleUnmet`]: https://docs.rs/pkix-path/latest/pkix_path/enum.Error.html#variant.SubjectDnAttrRuleUnmet
@@ -910,7 +910,7 @@ impl Profile for SmimeSponsorValidated {
 
     fn version(&self) -> &'static str {
         // Dotted spec version of the S/MIME BR document this profile was last
-        // refreshed against; matches `SmimeProfile`'s version per PKIX-d5rh.
+        // refreshed against; matches `SmimeMailboxValidated`'s version per PKIX-d5rh.
         "1.0.14"
     }
 
@@ -972,11 +972,11 @@ impl Profile for SmimeSponsorValidated {
 impl pkix_lint::LintProfile for SmimeSponsorValidated {
     /// Return the CA/B Forum S/MIME BR lint set for this profile.
     ///
-    /// **Currently empty.** Matches [`SmimeProfile`]'s `LintProfile` shape;
+    /// **Currently empty.** Matches [`SmimeMailboxValidated`]'s `LintProfile` shape;
     /// comprehensive predicate coverage belongs to `pkix-policy-zlint` per
     /// AGENTS.md non-negotiable #5.
     ///
-    /// [`SmimeProfile`]: crate::SmimeProfile
+    /// [`SmimeMailboxValidated`]: crate::SmimeMailboxValidated
     fn lints(&self) -> Vec<Box<dyn pkix_lint::Lint>> {
         Vec::new()
     }
@@ -1038,7 +1038,7 @@ impl pkix_lint::LintProfile for SmimeSponsorValidated {
 ///
 /// # Tier discrimination
 ///
-/// Distinct from [`SmimeProfile`] (Mailbox-validated baseline),
+/// Distinct from [`SmimeMailboxValidated`] (Mailbox-validated baseline),
 /// [`SmimeSponsorValidated`] (Sponsor-validated Strict generation), and
 /// [`SmimeIndividualValidated`] / [`SmimeIndividualValidatedMultipurpose`]
 /// (Individual-validated tiers) by:
@@ -1073,10 +1073,10 @@ impl pkix_lint::LintProfile for SmimeSponsorValidated {
 /// issuing CA correctly verified the sponsor-individual relationship.
 ///
 /// `max_validity_secs` applies to every certificate in the chain (matches
-/// [`SmimeProfile`]'s shape); see that profile's limitations for the chain
+/// [`SmimeMailboxValidated`]'s shape); see that profile's limitations for the chain
 /// composition implications.
 ///
-/// [`SmimeProfile`]: crate::SmimeProfile
+/// [`SmimeMailboxValidated`]: crate::SmimeMailboxValidated
 /// [`SmimeSponsorValidated`]: crate::SmimeSponsorValidated
 /// [`SmimeIndividualValidated`]: crate::SmimeIndividualValidated
 /// [`SmimeIndividualValidatedMultipurpose`]: crate::SmimeIndividualValidatedMultipurpose
@@ -1361,7 +1361,7 @@ pub fn web_pki_policy(now_unix: u64) -> ValidationPolicy {
 /// Return a [`ValidationPolicy`] conforming to the CA/Browser Forum
 /// S/MIME Baseline Requirements (Mailbox-validated, Strict generation).
 ///
-/// This is a convenience alias for `SmimeProfile.policy(now_unix)`.
+/// This is a convenience alias for `SmimeMailboxValidated.policy(now_unix)`.
 ///
 /// # Constraints enforced
 ///
@@ -1403,8 +1403,8 @@ pub fn web_pki_policy(now_unix: u64) -> ValidationPolicy {
 /// selector for which version of the rules applies; see the crate-level
 /// note and [`pkix_path::ValidationPolicy::new`].
 #[must_use]
-pub fn smime_policy(now_unix: u64) -> ValidationPolicy {
-    SmimeProfile.policy(now_unix)
+pub fn smime_mailbox_policy(now_unix: u64) -> ValidationPolicy {
+    SmimeMailboxValidated.policy(now_unix)
 }
 
 /// Return a [`ValidationPolicy`] for the CA/Browser Forum S/MIME BR
@@ -1436,7 +1436,7 @@ pub fn smime_policy(now_unix: u64) -> ValidationPolicy {
 /// Reference, not authoritative. See [`SmimeIndividualValidated`].
 ///
 /// `max_validity_secs` applies to **every** certificate in the chain, not
-/// just the leaf — same limitation as [`smime_policy`].
+/// just the leaf — same limitation as [`smime_mailbox_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
 ///
@@ -1490,7 +1490,7 @@ pub fn smime_individual_policy(now_unix: u64) -> ValidationPolicy {
 /// Reference, not authoritative. See [`SmimeIndividualValidatedMultipurpose`].
 ///
 /// `max_validity_secs` applies to **every** certificate in the chain, not
-/// just the leaf — same limitation as [`smime_policy`].
+/// just the leaf — same limitation as [`smime_mailbox_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
 ///
@@ -1531,7 +1531,7 @@ pub fn smime_individual_multipurpose_policy(now_unix: u64) -> ValidationPolicy {
 /// Reference, not authoritative. See [`SmimeSponsorValidated`].
 ///
 /// `max_validity_secs` applies to **every** certificate in the chain, not
-/// just the leaf — same limitation as [`smime_policy`].
+/// just the leaf — same limitation as [`smime_mailbox_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
 ///
@@ -1585,7 +1585,7 @@ pub fn smime_sponsor_policy(now_unix: u64) -> ValidationPolicy {
 /// Reference, not authoritative. See [`SmimeSponsorValidatedMultipurpose`].
 ///
 /// `max_validity_secs` applies to **every** certificate in the chain, not
-/// just the leaf — same limitation as [`smime_policy`].
+/// just the leaf — same limitation as [`smime_mailbox_policy`].
 ///
 /// Revocation checking (OCSP/CRL) is out of scope; use `pkix-revocation`.
 ///
@@ -1696,15 +1696,15 @@ pub fn check_web_pki_shape(
     pkix_lint::check_shape(cert, pkix_lint::SubjectKind::Leaf, now_unix, &WebPkiProfile)
 }
 
-/// Run [`SmimeProfile`]'s lint set against a single CA/B Forum S/MIME
+/// Run [`SmimeMailboxValidated`]'s lint set against a single CA/B Forum S/MIME
 /// end-entity certificate as a fast structural shape check.
 ///
 /// Convenience alias for
-/// `pkix_lint::check_shape(cert, pkix_lint::SubjectKind::Leaf, now_unix, &SmimeProfile)`.
+/// `pkix_lint::check_shape(cert, pkix_lint::SubjectKind::Leaf, now_unix, &SmimeMailboxValidated)`.
 ///
 /// # Constraints checked
 ///
-/// **Currently empty.** [`SmimeProfile`]'s `LintProfile` impl returns
+/// **Currently empty.** [`SmimeMailboxValidated`]'s `LintProfile` impl returns
 /// no lints today because `pkix-lint-cabf` has no `cabf_smime_br`
 /// module yet (a curated marquee S/MIME BR lint set, sibling to
 /// `cabf_tls_br`, has not been authored). Until that lands, this alias
@@ -1718,11 +1718,16 @@ pub fn check_web_pki_shape(
 /// Returns `Err(Vec<Finding>)` if and only if the future lint set fires
 /// any `Error` or `Fatal` finding. Today the lint set is empty so this
 /// branch is unreachable.
-pub fn check_smime_shape(
+pub fn check_smime_mailbox_shape(
     cert: &x509_cert::Certificate,
     now_unix: u64,
 ) -> Result<Vec<pkix_lint::Finding>, Vec<pkix_lint::Finding>> {
-    pkix_lint::check_shape(cert, pkix_lint::SubjectKind::Leaf, now_unix, &SmimeProfile)
+    pkix_lint::check_shape(
+        cert,
+        pkix_lint::SubjectKind::Leaf,
+        now_unix,
+        &SmimeMailboxValidated,
+    )
 }
 
 /// Run [`CodeSigningProfile`]'s lint set against a single CA/B Forum
@@ -1787,7 +1792,7 @@ mod tests {
     #[test]
     fn profile_ids_are_stable() {
         assert_eq!(WebPkiProfile.id(), "cabf.br.tls");
-        assert_eq!(SmimeProfile.id(), "cabf.smime");
+        assert_eq!(SmimeMailboxValidated.id(), "cabf.smime.mailbox");
         assert_eq!(SmimeSponsorValidated.id(), "cabf.smime.sponsor");
         assert_eq!(
             SmimeSponsorValidatedMultipurpose.id(),
@@ -1805,7 +1810,7 @@ mod tests {
     fn profile_policy_sets_correct_timestamp() {
         // profile.policy(NOW) must set current_time_unix = NOW.
         assert_eq!(WebPkiProfile.policy(NOW).current_time_unix, NOW);
-        assert_eq!(SmimeProfile.policy(NOW).current_time_unix, NOW);
+        assert_eq!(SmimeMailboxValidated.policy(NOW).current_time_unix, NOW);
         assert_eq!(SmimeSponsorValidated.policy(NOW).current_time_unix, NOW);
         assert_eq!(
             SmimeSponsorValidatedMultipurpose
@@ -1834,11 +1839,11 @@ mod tests {
             "WebPkiProfile.policy and web_pki_policy must agree"
         );
 
-        let via_trait = SmimeProfile.policy(NOW);
-        let via_fn = smime_policy(NOW);
+        let via_trait = SmimeMailboxValidated.policy(NOW);
+        let via_fn = smime_mailbox_policy(NOW);
         assert_eq!(
             via_trait, via_fn,
-            "SmimeProfile.policy and smime_policy must agree"
+            "SmimeMailboxValidated.policy and smime_mailbox_policy must agree"
         );
 
         let via_trait = SmimeSponsorValidated.policy(NOW);
@@ -2146,35 +2151,35 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // smime_policy field-value checks
+    // smime_mailbox_policy field-value checks
     // -----------------------------------------------------------------------
 
     #[test]
     fn smime_policy_max_validity_is_825_days() {
-        let p = smime_policy(NOW);
+        let p = smime_mailbox_policy(NOW);
         assert_eq!(
             p.max_validity_secs,
             Some(825 * 86_400),
-            "smime_policy: max_validity_secs must be 825 days (Strict generation cap)"
+            "smime_mailbox_policy: max_validity_secs must be 825 days (Strict generation cap)"
         );
     }
 
     #[test]
     fn smime_policy_requires_email_protection_eku() {
-        let p = smime_policy(NOW);
+        let p = smime_mailbox_policy(NOW);
         let ekus = p.required_leaf_eku.as_deref().unwrap_or(&[]);
         assert!(
             ekus.contains(&ID_KP_EMAIL_PROTECTION),
-            "smime_policy: required_leaf_eku must contain id-kp-emailProtection"
+            "smime_mailbox_policy: required_leaf_eku must contain id-kp-emailProtection"
         );
     }
 
     #[test]
     fn smime_policy_requires_san() {
-        let p = smime_policy(NOW);
+        let p = smime_mailbox_policy(NOW);
         assert!(
             p.require_subject_alt_name,
-            "smime_policy: require_subject_alt_name must be true (Mailbox-validated)"
+            "smime_mailbox_policy: require_subject_alt_name must be true (Mailbox-validated)"
         );
     }
 
@@ -2186,23 +2191,23 @@ mod tests {
         ));
         let anchors =
             [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
-        pkix_path::validate_path(&[cert], &anchors, &smime_policy(NOW), &EcdsaP256Verifier)
+        pkix_path::validate_path(&[cert], &anchors, &smime_mailbox_policy(NOW), &EcdsaP256Verifier)
             .expect(
-                "self-signed 365-day cert with rfc822Name SAN and emailProtection EKU must pass smime_policy",
+                "self-signed 365-day cert with rfc822Name SAN and emailProtection EKU must pass smime_mailbox_policy",
             );
     }
 
-    /// Verify that `smime_policy` requires `emailProtection` EKU, and that a cert with
+    /// Verify that `smime_mailbox_policy` requires `emailProtection` EKU, and that a cert with
     /// `serverAuth` (not `emailProtection`) is rejected.
     #[test]
     fn smime_policy_requires_email_protection_eku_and_rejects_wrong_eku() {
         assert!(
-            smime_policy(NOW)
+            smime_mailbox_policy(NOW)
                 .required_leaf_eku
                 .as_deref()
                 .unwrap_or(&[])
                 .contains(&ID_KP_EMAIL_PROTECTION),
-            "smime_policy must require id-kp-emailProtection"
+            "smime_mailbox_policy must require id-kp-emailProtection"
         );
         let cert = load(include_bytes!(
             "../../pkix-path/tests/fixtures/policy-checks/webpki-self-signed-365d.der"
@@ -2211,10 +2216,15 @@ mod tests {
             [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         assert!(
             matches!(
-                pkix_path::validate_path(&[cert], &anchors, &smime_policy(NOW), &EcdsaP256Verifier),
+                pkix_path::validate_path(
+                    &[cert],
+                    &anchors,
+                    &smime_mailbox_policy(NOW),
+                    &EcdsaP256Verifier
+                ),
                 Err(pkix_path::Error::MissingEku)
             ),
-            "cert with serverAuth (not emailProtection) must fail smime_policy EKU check"
+            "cert with serverAuth (not emailProtection) must fail smime_mailbox_policy EKU check"
         );
     }
 
@@ -2328,7 +2338,7 @@ mod tests {
         // Verify that TLS, SMIME, and CS each return their own owned allowed_algs
         // by mutating one copy and verifying the others are unchanged.
         let mut web = web_pki_policy(NOW);
-        let smime = smime_policy(NOW);
+        let smime = smime_mailbox_policy(NOW);
         let cs = code_signing_policy(NOW);
 
         // Add a bogus OID to the web_pki copy.
@@ -2342,7 +2352,7 @@ mod tests {
                 .as_deref()
                 .unwrap_or(&[])
                 .contains(&bogus),
-            "modifying web_pki allowed_algs must not affect smime_policy"
+            "modifying web_pki allowed_algs must not affect smime_mailbox_policy"
         );
         assert!(
             !cs.allowed_signature_algs
@@ -2354,7 +2364,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // smime_policy rfc822Name SAN enforcement (PKIX-zw3)
+    // smime_mailbox_policy rfc822Name SAN enforcement (PKIX-zw3)
     //
     // Oracle: smime-self-signed-365d.der has SAN=rfc822Name:test@example.com
     //         (openssl x509 -inform DER -in smime-self-signed-365d.der -text -noout
@@ -2362,17 +2372,17 @@ mod tests {
     //         webpki-self-signed-365d.der has SAN=dNSName:test.example.com only.
     // -----------------------------------------------------------------------
 
-    /// `smime_policy` sets `require_rfc822_san` = true.
+    /// `smime_mailbox_policy` sets `require_rfc822_san` = true.
     #[test]
     fn smime_policy_requires_rfc822_san() {
-        let p = smime_policy(NOW);
+        let p = smime_mailbox_policy(NOW);
         assert!(
             p.require_rfc822_san,
-            "smime_policy must set require_rfc822_san=true"
+            "smime_mailbox_policy must set require_rfc822_san=true"
         );
     }
 
-    /// Cert with rfc822Name SAN passes `smime_policy`.
+    /// Cert with rfc822Name SAN passes `smime_mailbox_policy`.
     ///
     /// Oracle: smime-self-signed-365d.der — SAN contains email:test@example.com
     /// (rfc822Name). Verified by openssl: X509v3 Subject Alternative Name: email:test@example.com
@@ -2383,15 +2393,20 @@ mod tests {
         ));
         let anchors =
             [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
-        pkix_path::validate_path(&[cert], &anchors, &smime_policy(NOW), &EcdsaP256Verifier)
-            .expect("cert with rfc822Name SAN must pass smime_policy");
+        pkix_path::validate_path(
+            &[cert],
+            &anchors,
+            &smime_mailbox_policy(NOW),
+            &EcdsaP256Verifier,
+        )
+        .expect("cert with rfc822Name SAN must pass smime_mailbox_policy");
     }
 
-    /// Cert with ONLY dNSName SAN fails `smime_policy` with `MissingRfc822San`.
+    /// Cert with ONLY dNSName SAN fails `smime_mailbox_policy` with `MissingRfc822San`.
     ///
     /// Oracle: webpki-self-signed-365d.der has SAN=DNS:test.example.com (dNSName only).
     /// Verified by openssl: X509v3 Subject Alternative Name: DNS:test.example.com
-    /// `smime_policy` requires an rfc822Name entry; dNSName does not satisfy this.
+    /// `smime_mailbox_policy` requires an rfc822Name entry; dNSName does not satisfy this.
     ///
     /// The EKU check (e3) fires before the rfc822 SAN type check (e4) in `chain_walk`.
     /// We override `required_leaf_eku` to serverAuth (which matches the cert) so that
@@ -2406,7 +2421,7 @@ mod tests {
         let anchors =
             [TrustAnchor::from_cert(cert.clone()).expect("fixture CA is a usable trust anchor")];
         let pre_sc081: u64 = 1_767_225_600;
-        let mut policy = smime_policy(pre_sc081);
+        let mut policy = smime_mailbox_policy(pre_sc081);
         // webpki-self-signed-365d has serverAuth EKU; override required EKU to serverAuth
         // so the EKU check passes and the rfc822Name SAN type check fires.
         policy.required_leaf_eku = Some(vec![ID_KP_SERVER_AUTH]);
@@ -2415,7 +2430,7 @@ mod tests {
                 pkix_path::validate_path(&[cert], &anchors, &policy, &EcdsaP256Verifier),
                 Err(pkix_path::Error::MissingRfc822San)
             ),
-            "cert with dNSName-only SAN must fail smime_policy with MissingRfc822San"
+            "cert with dNSName-only SAN must fail smime_mailbox_policy with MissingRfc822San"
         );
     }
 
@@ -2541,7 +2556,7 @@ mod tests {
     /// checks) but no `CertificatePolicies` extension. The (e3a) leaf-policy-OID
     /// check fires and returns `MissingLeafPolicyOid { required: 2.23.140.1.5.4.3 }`.
     /// Exercises tier disambiguation: a sibling-tier cert that satisfies
-    /// `smime_policy` does NOT satisfy `smime_individual_policy`.
+    /// `smime_mailbox_policy` does NOT satisfy `smime_individual_policy`.
     #[test]
     fn smime_individual_rejects_mailbox_validated_cert() {
         let cert = load(include_bytes!(
@@ -2713,7 +2728,7 @@ mod tests {
     /// checks) but no `CertificatePolicies` extension. The (e3a) leaf-policy-OID
     /// check fires and returns `MissingLeafPolicyOid { required: 2.23.140.1.5.3.3 }`.
     /// Exercises tier disambiguation: a sibling-tier cert that satisfies
-    /// `smime_policy` does NOT satisfy `smime_sponsor_policy`.
+    /// `smime_mailbox_policy` does NOT satisfy `smime_sponsor_policy`.
     #[test]
     fn smime_sponsor_rejects_mailbox_validated_cert() {
         let cert = load(include_bytes!(

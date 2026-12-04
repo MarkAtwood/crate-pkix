@@ -178,7 +178,7 @@ specifically, which was structurally too narrow.
 
 ### No S/MIME BR or CS BR lint module
 
-`pkix-profiles-cabf` ships `SmimeProfile` and `CodeSigningProfile`
+`pkix-profiles-cabf` ships `SmimeMailboxValidated` and `CodeSigningProfile`
 profile types, but this crate currently has no corresponding lint
 modules. Per-predicate enforcement for those BR families is the job
 of `pkix-policy-zlint`.
