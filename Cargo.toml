@@ -45,6 +45,50 @@ members = [
 ]
 
 [workspace.package]
+# No crate version moves here. A twelfth gate: scripts/gates.sh now runs
+# the registry-divergence check on every sweep, scoped to the crates
+# whose own files changed. PKIX-yzw4.
+#
+# The blocks below say "gates.sh -q runs eleven gates and the tarball
+# diff is not one of them", three times, as the explanation for how the
+# #[expect] wave took eight published crates red with every gate green.
+# That was true when written this morning and is the reason this exists;
+# it is now out of date on purpose.
+#
+# Measured: 0.08s on a clean tree, two git commands and no network;
+# 0.40s with one changed crate, one version lookup and one ~15 KB
+# tarball. The full run is 318s, and that cost is check 1's per-package
+# builds rather than this check -- which is why the check that catches
+# the defect was behind a flag while the defect reached main four waves
+# running.
+#
+# The design in the bead was NOT built, and the reason is worth keeping.
+# It proposed a git heuristic: has src/ changed since the commit that
+# set this version. release-ready.py's own docstring records that this
+# heuristic was tried and removed, because publishing leaves no commit,
+# so a version set early, edited, and then published cannot be told from
+# one published and then edited. The gate therefore runs the existing
+# authoritative comparison -- SHA-256 of every file in the published
+# .crate -- and only narrows WHICH crates it asks about.
+#
+# Both halves of that narrowing are load-bearing: the working tree
+# against HEAD, and HEAD against the upstream branch. The sweep that
+# broke main was uncommitted when the gates passed and unpushed when the
+# push went out, so a guard watching one half would have missed it at
+# one of the two moments it was still catchable.
+#
+# An unreachable registry reports loudly and PASSES in gate mode, and
+# still fails the full pre-release run. Before a release, not knowing
+# must stop you; on a sweep that runs dozens of times a day, reddening
+# on a network blip teaches people to ignore the gate, and
+# scripts/check-registry-divergence.sh and its CI job remain the
+# authority.
+#
+# Also fixed, and already wrong before this change: gates.sh and
+# release-ready.py both said "the eight gates" while there were eleven.
+# The counts are gone rather than corrected -- a number in a comment
+# about a list that grows is a fact with an expiry date.
+
 # pkix-lint 0.13.3. Patch: `time` is now optional and gated on the
 # `oscal` feature, the same as serde_json beside it. Only
 # src/oscal/emit.rs uses it, for the RFC 3339 timestamp in an Assessment

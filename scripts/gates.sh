@@ -16,12 +16,15 @@
 #
 # Usage: scripts/gates.sh [-q] [--release-ready]
 #   -q               print only the summary and any failures
-#   --release-ready  also run scripts/release-ready.py, which checks the
-#                    two things the eight gates structurally cannot see:
+#   --release-ready  also run scripts/release-ready.py in full, which
+#                    checks the two things the per-run gates cannot:
 #                    that each crate builds on its own manifest rather
 #                    than on workspace feature unification, and that no
 #                    crate has changed its source at a version already
-#                    published. Off by default because both only have
+#                    published -- across EVERY crate rather than only
+#                    the ones that changed, which is what the
+#                    "divergence" gate below does. Off by default
+#                    because both only have
 #                    anything to say when a manifest or a version moves,
 #                    and the first half rebuilds every crate separately.
 #                    Run it before a release. PKIX-08yz, PKIX-7xdt.
@@ -103,6 +106,31 @@ run_gate "typos"            typos
 run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check
 run_gate "disagreements"    python3 -I pkix-difftest/scripts/check-disagreements.py --all
+
+# The twelfth, and it exists because the eleven above cannot see the
+# defect it catches: a published crate's source edited without its
+# version moving. crates.io versions are immutable, so that lands as a
+# repo claiming to be a tarball it is not, and `cargo build` in the
+# workspace resolves path dependencies and is always happy.
+#
+# It reached main FOUR waves running with every other gate green. The
+# worst was b6b42a7d, an #[allow]-to-#[expect] sweep that edited eight
+# published crates at once: eleven gates passed, the push went out, and
+# CI went red on `published versions still match`.
+#
+# The full check lives behind --release-ready because it takes minutes
+# -- but the minutes are check 1's per-package builds, not this. Scoped
+# to the crates whose own files changed, it is two git commands and no
+# network when nothing changed, and one version lookup plus one ~15 KB
+# tarball per crate that is both changed and sitting at a published
+# version. Measured: 0.08s clean, 0.40s with one suspect, against 318s
+# for the full run.
+#
+# Not a replacement for scripts/check-registry-divergence.sh, which
+# compares the whole published tarball and stays the authority before a
+# release. This is the guard that should make the authority boring.
+# PKIX-yzw4.
+run_gate "divergence"      python3 -I scripts/release-ready.py --gate
 
 # Release-readiness, behind a flag rather than always on. Both checks it
 # runs only have anything to say when a manifest or a version changes,

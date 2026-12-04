@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Checks that only matter before a release, and that the eight gates cannot see.
+"""Checks that only matter before a release, and that the gate sweep cannot see.
 
-The eight gates run `--workspace --all-features`. Two classes of defect
-hide from that, and both reached main in this workspace on 2026-12-01:
+Counts are deliberately absent from this file's prose. It said "the eight
+gates" while there were eleven, and scripts/gates.sh said the same, both
+stale without anyone noticing -- a number in a comment about a list that
+grows is a fact with an expiry date.
+
+The gates run `--workspace --all-features`. Two classes of defect hide
+from that, and both reached main in this workspace on 2026-12-01:
 
 1. A crate whose own manifest under-declares what its tests or examples
    need still builds, because workspace-wide feature unification has some
@@ -171,15 +176,78 @@ def local_src_hashes(name: str) -> dict[str, str]:
     return out
 
 
-def check_divergence(members: list[tuple[str, str]]) -> list[str]:
-    """A crate at an already-published version must match what was published."""
+def changed_crates(members: list[tuple[str, str]]) -> tuple[set[str], list[str]]:
+    """Crate names whose own files changed and are not yet on the remote.
+
+    Two sources, unioned, and both halves are needed. At the moment the
+    gates run, a change is either uncommitted or committed-and-unpushed;
+    neither half alone sees both. The sweep that broke `main` was
+    uncommitted when the gates passed and unpushed when the push went
+    out, so a guard watching only one of them would have missed it at one
+    of the two moments it could still have been caught.
+
+    Returns the names and a list of notes about what could not be
+    determined, so an unreadable remote is reported rather than read as
+    "nothing changed".
+    """
+    notes: list[str] = []
+    names = {name for name, _ in members}
+    paths: set[str] = set()
+
+    # (1) the working tree against HEAD, staged and unstaged alike.
+    porcelain = run(["git", "status", "--porcelain", "-z"])
+    if porcelain.returncode != 0:
+        notes.append("git status failed; the working tree was not inspected")
+    else:
+        for entry in porcelain.stdout.split("\0"):
+            if len(entry) > 3:
+                paths.add(entry[3:])
+
+    # (2) HEAD against the remote tracking branch.
+    upstream = run(["git", "rev-parse", "--verify", "--quiet", "@{upstream}"])
+    if upstream.returncode != 0 or not upstream.stdout.strip():
+        notes.append(
+            "no upstream branch, so commits that are not yet pushed were not "
+            "inspected; the working tree half still applies"
+        )
+    else:
+        diff = run(["git", "diff", "--name-only", "-z", "@{upstream}...HEAD"])
+        if diff.returncode != 0:
+            notes.append("git diff against the upstream failed")
+        else:
+            paths.update(p for p in diff.stdout.split("\0") if p)
+
+    # A path belongs to a crate when its first component is that crate's
+    # directory. Workspace files (Cargo.toml, scripts/) belong to none, and
+    # a change to one of those cannot make a published crate diverge --
+    # the published tarball carries the crate's own files.
+    changed = set()
+    for path in paths:
+        head = path.split("/", 1)[0]
+        if head in names:
+            changed.add(head)
+    return changed, notes
+
+
+def check_divergence(members: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """A crate at an already-published version must match what was published.
+
+    Returns (diverged, unchecked). The split matters because the two
+    deserve different answers depending on why you are asking. Before a
+    release, "I could not reach crates.io" must stop you as surely as a
+    real divergence: you cannot publish while unsure. On a gate sweep
+    that runs dozens of times a day, failing on a network blip teaches
+    people to ignore the gate, which costs more than the check is worth
+    -- and the pre-release run and the CI job are both still there.
+    """
     failures = []
+    unchecked = []
     unpublished = []
     for name, local in members:
         try:
             published = registry_version(name)
         except RegistryUnreachable as e:
-            failures.append(f"{name}: crates.io lookup failed ({e}); divergence unchecked")
+            unchecked.append(f"{name}: crates.io lookup failed ({e})")
             continue
         if published is None:
             # Never published, so there is nothing to diverge from. Named
@@ -191,9 +259,8 @@ def check_divergence(members: list[tuple[str, str]]) -> list[str]:
             continue  # bumped and unreleased: the normal pre-release state
         remote = published_src_hashes(name, local)
         if remote is None:
-            failures.append(
-                f"{name}: at published {local} but its .crate could not be read, "
-                "so divergence cannot be ruled out"
+            unchecked.append(
+                f"{name}: at published {local} but its .crate could not be read"
             )
             continue
         mine = local_src_hashes(name)
@@ -212,13 +279,78 @@ def check_divergence(members: list[tuple[str, str]]) -> list[str]:
             f"  {len(unpublished)} crate(s) not yet on crates.io, so nothing to "
             f"compare: {', '.join(unpublished)}"
         )
-    return failures
+    return failures, unchecked
+
+
+def gate(members: list[tuple[str, str]]) -> int:
+    """Check 2 alone, over the crates whose own files changed. PKIX-yzw4.
+
+    Cheap enough to run on every gate sweep, which is the point: check 2
+    is the one that catches a published crate being edited without a
+    bump, and it was reachable only through the full run. That run takes
+    minutes because of check 1's per-package builds, so it lived behind
+    a flag -- and the defect it guards reached main four waves running
+    while every other gate passed.
+
+    Scoped, it costs nothing when nothing changed: two git commands and
+    no network. When something did change it is one version lookup and
+    one ~15 KB tarball per crate that is BOTH changed and sitting at a
+    published version.
+
+    Not a replacement for scripts/check-registry-divergence.sh. That
+    compares the whole published tarball -- Cargo.toml.orig, build
+    scripts, tests, a file present in the package and absent from git --
+    and remains the authority before a release. This is the fast guard
+    that should make the authority boring to run.
+    """
+    changed, notes = changed_crates(members)
+    for note in notes:
+        print(f"  note: {note}")
+    if not changed:
+        print("  no published crate's own files changed; nothing to check")
+        return 0
+
+    suspect = [(n, v) for n, v in members if n in changed]
+    print(f"  {len(suspect)} changed crate(s): {', '.join(n for n, _ in suspect)}")
+    failures, unchecked = check_divergence(suspect)
+    for u in unchecked:
+        print(f"  COULD NOT CHECK: {u}")
+    if unchecked and not failures:
+        # Loud, and still a pass. scripts/check-registry-divergence.sh and
+        # the CI job that runs it are the authority; this guard exists to
+        # catch the author before a push, not to police network health.
+        print(
+            "  the registry was not reachable for every changed crate, so this "
+            "sweep proves less than usual"
+        )
+    if failures:
+        # Flushed first, or the gate's log shows the verdict above the
+        # lines that explain which crates were even looked at.
+        sys.stdout.flush()
+        print("\ndivergence guard: a published version no longer matches its code.\n",
+              file=sys.stderr)
+        for f in failures:
+            print(f"  {f}", file=sys.stderr)
+        print(
+            "\nBump each crate above. crates.io versions are immutable, so the "
+            "repo has to stop claiming to be one it is not.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"  clean -- {len(suspect)} changed crate(s) match what is published")
+    return 0
 
 
 def main(argv: list[str]) -> int:
-    offline = "--offline" in argv[1:]
+    args = argv[1:]
+    offline = "--offline" in args
     members = publishable_members()
     names = [n for n, _ in members]
+
+    if "--gate" in args:
+        print("divergence guard: changed crates only")
+        return gate(members)
+
     print(f"release-ready: {len(names)} publishable crates")
 
     print("\n(1/2) per-package builds")
@@ -228,7 +360,10 @@ def main(argv: list[str]) -> int:
     if offline:
         print("  skipped (--offline); check 2 needs one request per crate")
     else:
-        failures += check_divergence(members)
+        diverged, unchecked = check_divergence(members)
+        failures += diverged
+        # Before a release, not knowing is disqualifying.
+        failures += [f"{u}; divergence unchecked" for u in unchecked]
 
     if failures:
         print("\nrelease-ready: NOT ready.\n", file=sys.stderr)
