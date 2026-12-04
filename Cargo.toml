@@ -45,6 +45,27 @@ members = [
 ]
 
 [workspace.package]
+# pkix-lint 0.13.3. Patch: `time` is now optional and gated on the
+# `oscal` feature, the same as serde_json beside it. Only
+# src/oscal/emit.rs uses it, for the RFC 3339 timestamp in an Assessment
+# Results document, and that module is behind #[cfg(feature = "oscal")]
+# -- so an unconditional dependency made every consumer who does not
+# emit OSCAL compile `time` with `alloc` and `formatting` for nothing,
+# and `formatting` is ["std", ...], so it kept a std dependency in a
+# build with no use for one. Measured after: `time` is gone from the
+# default dependency tree and still present with --features oscal.
+#
+# Found by cargo's own manifest lint during the 0.13.2 publish, which
+# reported it as an unused dependency in the default build. Worth noting
+# how it surfaced: nothing in the eleven gates nor the per-package builds
+# looks at whether a declared dependency is reachable in the
+# configuration that declares it. `cargo publish` does.
+#
+# Also in this commit, touching no published crate: Cargo.lock moves
+# pin-project-lite 0.2.18 -> 0.2.19, because 0.2.18 has been yanked
+# upstream. The publish verification builds warned on it. Transitive, so
+# no manifest changes.
+
 # pkix-truststore 0.5.1. Adds LoadedAnchors::collapse_equal_anchors and
 # the free function it delegates to, opt-in, for anchors that are wholly
 # equal to an earlier one. Patch: additive, and nothing in the crate
@@ -561,7 +582,7 @@ pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.1" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.1" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.1" }
-pkix-lint             = { path = "pkix-lint",             version = "0.13.2" }
+pkix-lint             = { path = "pkix-lint",             version = "0.13.3" }
 pkix-ct               = { path = "pkix-ct",               version = "0.5.1" }
 pkix-ct-google        = { path = "pkix-ct-google",        version = "0.2.0" }
 pkix-composite        = { path = "pkix-composite",        version = "0.2.1" }

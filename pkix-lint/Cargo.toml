@@ -1,6 +1,6 @@
 [package]
 name        = "pkix-lint"
-version               = "0.13.2"
+version               = "0.13.3"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -18,11 +18,22 @@ serde = ["dep:serde"]
 # `EvaluationReport`. Pulls in `serde_json` as a real dependency. Architecture 2
 # (PKIX-ztmr): the emitter projects pkix-lint's internal types into OSCAL JSON
 # at serialization time; internal Rust types remain lean and lint-tailored.
-oscal = ["dep:serde_json"]
+oscal = ["dep:serde_json", "dep:time"]
 
 [dependencies]
 pkix-path          = { workspace = true }
-time = { workspace = true, features = ["alloc", "formatting"] }
+# Optional and gated on `oscal`, the same as serde_json below it. Only
+# src/oscal/emit.rs uses it -- for the RFC 3339 timestamp in an OSCAL
+# Assessment Results document -- and that module is behind
+# `#[cfg(feature = "oscal")]`, so an unconditional dependency made every
+# consumer who does not emit OSCAL compile `time` for nothing. Caught by
+# cargo's own manifest lint during the 0.13.2 publish, which reported it
+# as an unused dependency in the default build.
+#
+# `formatting` is `["std", ...]`, so this also kept a std dependency in a
+# build that had no use for one. That feature is what made pkix-tlsrpt
+# unbuildable for thumbv7em once before.
+time = { workspace = true, features = ["alloc", "formatting"], optional = true }
 x509-cert     = { workspace = true }
 der           = { workspace = true }
 serde         = { workspace = true, optional = true }
