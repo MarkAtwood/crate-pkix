@@ -135,6 +135,24 @@ pub(crate) fn load() -> Option<Found> {
     if !any_store_opened {
         return None;
     }
+
+    // Collapse anchors that are wholly equal, on top of the whole-DER
+    // deduplication above. Those are two different things: the DER pass
+    // removes the same certificate offered twice by two views of one
+    // store, and this removes two DIFFERENT certificates that yield the
+    // same anchor -- a root re-signed, or re-issued differing only in
+    // fields an anchor does not keep. Five of the 510 roots on the CI
+    // runner are the second kind (PKIX-eou0).
+    //
+    // Opt-in in pkix-truststore and opted into here. It is safe because
+    // every field a TrustAnchor carries is in its derived PartialEq and
+    // path validation reads nothing else from one, so the anchors this
+    // drops were interchangeable with the ones it keeps. What it buys is
+    // paid on failure: validate_path returns at the first anchor that
+    // works, so a duplicate behind a failing anchor is a second full
+    // chain walk on input that may be an attacker's.
+    pkix_truststore::collapse_equal_anchors(&mut anchors);
+
     Some(Found {
         anchors,
         skipped,

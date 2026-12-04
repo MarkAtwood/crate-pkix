@@ -78,10 +78,19 @@
 //! - **Duplicates are preserved, not deduplicated.** If the input contains
 //!   the same certificate N times, the output contains N [`TrustAnchor`]
 //!   values. Bundles in the wild sometimes ship a root multiple times
-//!   (e.g., distros that pull the same CA from two upstream packages);
-//!   callers wanting dedup must do it themselves (deriving a key from
-//!   `(subject, subject_public_key_info)` is the canonical approach).
-//!   `TrustAnchor` derives `PartialEq + Eq` so this is straightforward.
+//!   (e.g., distros that pull the same CA from two upstream packages).
+//!   A caller who wants them collapsed calls
+//!   [`LoadedAnchors::collapse_equal_anchors`], which keeps the first of
+//!   each set of wholly equal anchors and reports how many it removed.
+//!
+//!   Use that rather than a key of your own. This documentation used to
+//!   recommend `(subject, subject_public_key_info)` as "the canonical
+//!   approach", and that key is wrong: it collapses anchors differing in
+//!   `name_constraints` or `extended_key_usage`, which are two of the
+//!   things that decide what validates. Whole-anchor equality is safe
+//!   for the opposite reason -- every field a `TrustAnchor` carries is
+//!   covered by its derived `PartialEq`, and path validation reads
+//!   nothing else from one.
 //! - **No signature verification.** These loaders extract
 //!   `(subject, subject_public_key_info, NameConstraints)` from each
 //!   certificate and do **not** verify any signature on the certificate
@@ -721,6 +730,88 @@ impl LoadedAnchors {
     pub fn is_clean(&self) -> bool {
         self.rejected.is_empty()
     }
+
+    /// Collapse anchors that are wholly equal to an earlier one, keeping
+    /// the first of each set. Returns how many were removed.
+    ///
+    /// Opt-in, because this crate does not deduplicate on its own; see
+    /// the crate documentation. Nothing else here calls it.
+    ///
+    /// # This is not a judgement about certificate identity
+    ///
+    /// A [`TrustAnchor`] is not a certificate. It is the extract RFC
+    /// 5280 §6.1.1(d) needs -- subject, `subjectPublicKeyInfo`, name
+    /// constraints, validity, EKU, `cRLSign` and path length -- and the
+    /// certificate it came from is gone by the time one exists. Every
+    /// one of those fields is public and covered by the derived
+    /// `PartialEq`, and path validation reads nothing else from an
+    /// anchor, so two anchors that compare equal are interchangeable to
+    /// every consumer of the type. Collapsing them cannot change whether
+    /// a path validates or which anchor value validated it.
+    ///
+    /// That is why this is equality and not a weaker key. Deduplicating
+    /// on `(subject, subject_public_key_info)` would collapse anchors
+    /// differing in `name_constraints` or `extended_key_usage`, and
+    /// those decide what validates.
+    ///
+    /// `TrustAnchor` is `#[non_exhaustive]`, so a field added in a later
+    /// version joins the derived equality with it and this stays true
+    /// without being revisited.
+    ///
+    /// # What it does change
+    ///
+    /// Two things a caller can see: the length of
+    /// [`anchors`](Self::anchors), and the
+    /// [`anchor_index`](pkix_path::ValidatedPath::anchor_index) a
+    /// successful validation reports, which is a position in the slice
+    /// that was passed in. [`rejected`](Self::rejected) and
+    /// [`deviations`](Self::deviations) are untouched: their `index`
+    /// fields refer to the input sequence, not to this vector.
+    ///
+    /// # Why anyone would want it
+    ///
+    /// Real stores offer the same anchor twice. A root re-signed, or
+    /// re-issued differing only in fields an anchor does not keep --
+    /// `authorityKeyIdentifier`, `subjectKeyIdentifier`, CRL
+    /// distribution points, the signature -- yields two distinct
+    /// certificates and one anchor. Five of the 510 roots on a Windows
+    /// CI runner are exactly that (PKIX-eou0).
+    ///
+    /// The cost of keeping them is paid on failure, not on success.
+    /// `pkix_path::validate_path` returns as soon as an anchor works, so
+    /// a duplicate behind a working anchor is never reached; a duplicate
+    /// behind a *failing* one is a second full chain walk, signature
+    /// verifications included, on input that may be an attacker's.
+    ///
+    /// # Cost
+    ///
+    /// `O(n^2)` comparisons in the number of anchors, because
+    /// `TrustAnchor` is `Eq` but not `Hash` or `Ord`. At trust-store
+    /// sizes -- hundreds -- that is nothing, and it runs once per load.
+    pub fn collapse_equal_anchors(&mut self) -> usize {
+        collapse_equal_anchors(&mut self.anchors)
+    }
+}
+
+/// Collapse anchors that are wholly equal to an earlier one, keeping the
+/// first of each set. Returns how many were removed.
+///
+/// The same operation as
+/// [`LoadedAnchors::collapse_equal_anchors`], which delegates here, for
+/// a caller holding a bare `Vec`. The platform backends in
+/// `pkix-truststore-system` assemble one directly from an OS store
+/// rather than through a loader, so they need this shape; everything
+/// that matters about when and why to call it is on the method.
+pub fn collapse_equal_anchors(anchors: &mut Vec<TrustAnchor>) -> usize {
+    let before = anchors.len();
+    let mut kept: Vec<TrustAnchor> = Vec::with_capacity(before);
+    for anchor in anchors.drain(..) {
+        if !kept.contains(&anchor) {
+            kept.push(anchor);
+        }
+    }
+    *anchors = kept;
+    before - anchors.len()
 }
 
 /// One candidate certificate that could not become a trust anchor.

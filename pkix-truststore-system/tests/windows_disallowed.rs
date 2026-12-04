@@ -131,14 +131,17 @@ fn a_distrusted_root_is_not_returned_as_an_anchor() {
 /// a certificate store, so it does not run in the ordinary test step.
 /// This one needs no write and guards the property every time.
 ///
-/// WHAT THIS DELIBERATELY DOES NOT ASSERT: that no two anchors are equal
-/// to each other. Five of the runner's 510 are, and they should be. They
-/// are different certificates -- different DER, so not the hive overlap
-/// -- that happen to produce the same subject, key, validity window,
-/// name constraints, EKU, cRLSign bit and path length. Collapsing those
-/// would be this backend deciding that two certificates are one anchor,
-/// which is a judgement `pkix-truststore` declines to make by design.
-/// PKIX-eou0 records the question.
+/// TWO KINDS OF DUPLICATE, both now collapsed, and the distinction is
+/// worth keeping. The hive overlap is the same certificate offered twice
+/// by two views of one store, removed by whole-DER identity. The other
+/// kind is two DIFFERENT certificates -- different DER -- that produce
+/// the same subject, key, validity window, name constraints, EKU,
+/// cRLSign bit and path length; five of the runner's 510 are that, most
+/// likely a root re-signed. PKIX-eou0 decided those too, and this test
+/// asserts both properties, because collapsing equal anchors is safe for
+/// a reason that has nothing to do with certificate identity: every
+/// field a `TrustAnchor` carries is in its derived `PartialEq` and path
+/// validation reads nothing else from one.
 #[test]
 fn the_overlapping_root_hives_are_collapsed() {
     let mut raw = 0usize;
@@ -172,6 +175,20 @@ fn the_overlapping_root_hives_are_collapsed() {
         anchors.len(),
         distinct.len()
     );
+
+    // And no two of what remains are interchangeable. O(n^2) over a few
+    // hundred anchors, which is cheaper than the store read above.
+    // `TrustAnchor` is `Eq` but neither `Hash` nor `Ord`, so there is no
+    // set to put them in.
+    for (i, a) in anchors.iter().enumerate() {
+        for (j, b) in anchors.iter().enumerate().skip(i + 1) {
+            assert!(
+                a != b,
+                "anchors {i} and {j} are wholly equal; \
+                 collapse_equal_anchors did not run or did not catch them"
+            );
+        }
+    }
 }
 
 /// The control. With nothing added, the two loads agree.

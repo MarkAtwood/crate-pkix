@@ -100,6 +100,22 @@ pub(crate) fn load() -> Option<Found> {
     if !any_domain_read {
         return None;
     }
+
+    // Three domains may each hold the same root, and this backend does
+    // no deduplication of its own -- the System/Admin/User ordering
+    // above decides which copy is kept when they differ in encoding,
+    // and nothing removes a copy that does not differ at all. Collapse
+    // the anchors that come out wholly equal.
+    //
+    // Opt-in in pkix-truststore and opted into here, for the reason
+    // given at the same call in windows.rs: equal anchors are
+    // interchangeable to every consumer of the type, so this removes
+    // redundant work and no information. Unlike Windows there is no
+    // measured count here, because no CI runner reads these stores --
+    // PKIX-77k9.2.1 is the bead for verifying this backend on a real
+    // toolchain.
+    pkix_truststore::collapse_equal_anchors(&mut anchors);
+
     Some(Found {
         anchors,
         skipped,

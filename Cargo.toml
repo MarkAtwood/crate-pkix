@@ -45,6 +45,42 @@ members = [
 ]
 
 [workspace.package]
+# pkix-truststore 0.5.1. Adds LoadedAnchors::collapse_equal_anchors and
+# the free function it delegates to, opt-in, for anchors that are wholly
+# equal to an earlier one. Patch: additive, and nothing in the crate
+# calls it. PKIX-eou0.
+#
+# Safe for a reason that has nothing to do with certificate identity. A
+# TrustAnchor is the RFC 5280 6.1.1(d) extract -- seven fields, all
+# public, all covered by the derived PartialEq -- and the certificate is
+# gone by the time one exists. Path validation reads nothing else from
+# an anchor, so two that compare equal are interchangeable to every
+# consumer and collapsing them cannot change whether a path validates.
+# TrustAnchor is #[non_exhaustive], so a field added later joins the
+# equality with it.
+#
+# It is whole-anchor equality and not a weaker key on purpose, and this
+# release corrects the crate docs for saying otherwise. They named
+# (subject, subject_public_key_info) as "the canonical approach" for a
+# caller wanting dedup; that key collapses anchors differing in
+# name_constraints or extended_key_usage, which are two of the things
+# that decide what validates. A test builds exactly that pair and
+# asserts it is NOT collapsed.
+#
+# pkix-truststore-system opts both platform backends in, unreleased at
+# 0.5.0 so no bump. Windows already deduplicated by whole DER -- the
+# same certificate from two views of one hive -- and this is the other
+# kind: five of the CI runner's 510 roots are DIFFERENT certificates
+# yielding one anchor, most likely a root re-signed. Apple reads three
+# domains that may each hold the same root and had no deduplication at
+# all. What it buys is paid on failure: validate_path returns at the
+# first anchor that works, so a duplicate behind a FAILING anchor is a
+# second full chain walk on input that may be an attacker's.
+#
+# tests/windows_disallowed.rs previously recorded, as deliberate, that
+# it did not assert anchors were pairwise unequal. It now asserts both
+# kinds are collapsed.
+
 # pkix-lint 0.13.2. The rfc5280 module is x509_profile, and rfc8551 is
 # gone -- folded into email_identity, which already covered certificates
 # used for email. AGENTS.md #8: "A module is not named after a document.
@@ -520,7 +556,7 @@ pkix-mta-sts-resolver = { path = "pkix-mta-sts-resolver", version = "0.1.2" }
 pkix-tlsrpt           = { path = "pkix-tlsrpt",           version = "0.3.0" }
 pkix-net-guard        = { path = "pkix-net-guard",        version = "0.1.1" }
 pkix-chain            = { path = "pkix-chain",            version = "0.11.1" }
-pkix-truststore       = { path = "pkix-truststore",       version = "0.5.0" }
+pkix-truststore       = { path = "pkix-truststore",       version = "0.5.1" }
 # Namespace-reservation stubs (published at 0.1.0; real impl per the linked beads):
 pkix-profiles-cabf      = { path = "pkix-profiles-cabf",      version = "0.4.1" }
 pkix-lint-cabf          = { path = "pkix-lint-cabf",          version = "0.4.1" }
