@@ -45,6 +45,29 @@ members = [
 ]
 
 [workspace.package]
+# Dec-2026 AIA-recursion documentation wave. Three crates, all patch,
+# all found by scripts/check-registry-divergence.sh rather than by anyone
+# noticing. Third wave in a row for the PKIX-7xdt gate family, which is
+# the argument for running it before a release and not after one.
+#
+# pkix-revocation 0.6.1, pkix-aia 0.2.5, pkix-aia-http 0.3.5. The diff
+# against the published source adds 56 lines and every one of them is a
+# comment: no pub item, impl or attribute moved.
+#
+# pkix-aia and pkix-aia-http document a recursion a caller can build and
+# no cap in this workspace bounds. A `caIssuers` URI may be `https`, both
+# crates accept it, and fetching it is a TLS handshake -- a second path
+# validation that can itself want intermediates. AiaConfig's
+# AIA_MAX_DEPTH bounds the fetch rounds within ONE validation, so nesting
+# raises it to a power and nothing here can see the nesting depth: the
+# fetcher is handed a URI and knows nothing of AiaConfig. Public CAs
+# publish caIssuers over plain http precisely so this cannot arise, which
+# is convention and not a bound.
+#
+# pkix-revocation records that the RFC 5280 6.3.3(a) CRL issuer check
+# calls names_match rather than comparing DER bytes, and that this is a
+# deliberate divergence from the text rather than an oversight.
+
 # Trust-anchor validation wave. pkix-path 0.5.0 BREAKING: TrustAnchor
 # construction is fallible, so `impl From<&Certificate>` is gone and
 # `from_cert` / `from_cert_ref` / `try_from` all return
@@ -386,7 +409,7 @@ strip         = true
 [workspace.dependencies]
 # Internal crates
 pkix-path             = { path = "pkix-path",             version = "0.6.0" }
-pkix-revocation       = { path = "pkix-revocation",       version = "0.6.0" }
+pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.0" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.0" }
 pkix-profiles         = { path = "pkix-profiles",         version = "0.6.0" }
@@ -413,8 +436,8 @@ pkix-zlint-bridge       = { path = "pkix-zlint-bridge",       version = "0.2.3" 
 # oracle calls. See its manifest for why it is a crate of its own.
 pkix-capi-sys           = { path = "pkix-capi-sys" }
 pkix-policy-zlint       = { path = "pkix-policy-zlint",       version = "0.3.0" }
-pkix-aia                = { path = "pkix-aia",                version = "0.2.4" }
-pkix-aia-http           = { path = "pkix-aia-http",           version = "0.3.4" }
+pkix-aia                = { path = "pkix-aia",                version = "0.2.5" }
+pkix-aia-http           = { path = "pkix-aia-http",           version = "0.3.5" }
 pkix-dane               = { path = "pkix-dane",               version = "0.4.0" }
 pkix-dane-resolver      = { path = "pkix-dane-resolver",      version = "0.4.0" }
 pkix-dnssec-anchor      = { path = "pkix-dnssec-anchor",      version = "0.1.3" }
