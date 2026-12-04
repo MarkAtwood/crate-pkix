@@ -217,8 +217,9 @@ impl OracleName {
     /// cannot be told which purpose to require would vote on a question
     /// it was never asked, so it abstains on any chain that states one.
     ///
-    /// Only pkix-path applies it, and the other three are three
-    /// different reasons rather than one:
+    /// Only pkix-path applies it, and the five that do not abstain for
+    /// five different reasons rather than one. Three are about the
+    /// adapter's shape:
     ///
     /// * **webpki** does require a purpose, but not a *chosen* one. Its
     ///   entry points are per-purpose -- `verify_is_valid_tls_server_cert`
@@ -234,6 +235,13 @@ impl OracleName {
     /// * **pyca** builds a `ServerVerifier` or `ClientVerifier`, which
     ///   is the same per-purpose shape as webpki's.
     ///
+    /// The other two are about what the engine's own setting means, and
+    /// both are spelled out at the match arms below: **certval** has the
+    /// setting but asks a strictly more permissive question (PKIX-ypit.2
+    /// measured the three ways), and **CAPI2** takes a usage but turning
+    /// a usage match into a vote on `required_leaf_ekus` is a separate
+    /// decision (PKIX-nmya).
+    ///
     /// So unlike peer identity -- wirable for three of four -- this one
     /// is pkix-path alone until someone decides what a coarse purpose
     /// flag means as a vote. PKIX-bnh7 records that; the corpus states a
@@ -244,10 +252,42 @@ impl OracleName {
     pub fn honours_required_eku(self) -> bool {
         match self {
             Self::PkixPath => true,
-            // `certval` has `set_extended_key_usage`, but what it means
-            // there has not been checked against `required_leaf_ekus`
-            // here, and claiming it unverified is how an oracle gets a
-            // false column.
+            // `certval` has `set_extended_key_usage`, and PKIX-ypit.2
+            // checked what it does with it against `certval`'s own
+            // source rather than inferring it. It asks a DIFFERENT and
+            // strictly more permissive question, in three ways, so
+            // flipping this to true would give the oracle exactly the
+            // false column the abstention rule exists to prevent.
+            //
+            // `check_extended_key_usage` in certval's path_validator.rs
+            // vets the target against `PS_EXTENDED_KEY_USAGE`:
+            //
+            //   leaf with NO EKU extension   certval returns Ok.
+            //                                `required_leaf_eku` fails
+            //                                it (`Error::MissingEku`).
+            //   leaf asserting anyEKU        certval returns Ok on
+            //                                `*eku == ANY_EXTENDED_KEY_USAGE`.
+            //                                pkix-path refuses it: on a
+            //                                leaf, claiming every
+            //                                purpose is not evidence of
+            //                                the one asked about.
+            //   several required OIDs        certval returns Ok if ANY
+            //                                one matches. pkix-path
+            //                                requires EVERY one.
+            //
+            // So pkix-path asks "does the leaf assert every purpose I
+            // named", and certval asks "if the leaf has an EKU
+            // extension at all and does not claim anyEKU, does it share
+            // at least one OID with my set". A leaf asserting the wrong
+            // purpose, or none, passes certval and fails pkix-path --
+            // which would read as certval being looser than the wild
+            // rather than as the two answering different questions.
+            //
+            // Separately, certval's across-path EKU intersection -- the
+            // "unpublished but popular" chaining -- is gated on a
+            // different setting, PS_EXTENDED_KEY_USAGE_PATH, so it is
+            // not reachable through `set_extended_key_usage` and is not
+            // part of this comparison either way.
             // CAPI2 takes a purpose through CERT_CHAIN_PARA's
             // RequestedUsage, so it is wirable, but the same objection
             // as openssl applies: deciding what a usage match means as
