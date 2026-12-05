@@ -400,7 +400,7 @@ const OID_SUBJECT_KEY_IDENTIFIER: der::asn1::ObjectIdentifier =
 /// `AuthorityKeyIdentifier::from_der` produces an owned intermediate
 /// whose lifetime cannot be tied to the input `cert` reference; the
 /// inner `OctetString` bytes do not borrow from the cert's DER.
-fn cert_aki_key_id(cert: &Certificate) -> Option<Vec<u8>> {
+fn cert_aki_key_id(cert: &Certificate) -> Option<der::asn1::OctetString> {
     use x509_cert::ext::pkix::AuthorityKeyIdentifier;
 
     let extns = cert.tbs_certificate().extensions().map(|v| v.as_slice())?;
@@ -408,7 +408,7 @@ fn cert_aki_key_id(cert: &Certificate) -> Option<Vec<u8>> {
         .iter()
         .find(|e| e.extn_id == OID_AUTHORITY_KEY_IDENTIFIER)?;
     let aki = AuthorityKeyIdentifier::from_der(extn.extn_value.as_bytes()).ok()?;
-    aki.key_identifier.map(|oct| oct.as_bytes().to_vec())
+    aki.key_identifier
 }
 
 /// Return the bytes of `cert`'s `SubjectKeyIdentifier` extension, or
@@ -423,10 +423,14 @@ fn cert_aki_key_id(cert: &Certificate) -> Option<Vec<u8>> {
 /// own `subjectPublicKey` BIT STRING; we do not recompute, we only return
 /// the bytes the cert claims.
 ///
-/// **Note:** Returns `Vec<u8>` (owned) for the same reason as
-/// [`cert_aki_key_id`]: `SubjectKeyIdentifier::from_der` produces an
-/// owned `OctetString` that does not borrow from the cert's DER.
-fn cert_ski_key_id(cert: &Certificate) -> Option<Vec<u8>> {
+/// **Note:** Returns an owned `OctetString` rather than a borrow because
+/// `SubjectKeyIdentifier::from_der` produces one that does not borrow from
+/// the cert's DER -- x509-cert 0.3.1 has no `OctetStringRef` variant of
+/// either key-identifier extension, so there is nothing to borrow. It
+/// returns that `OctetString` directly rather than copying its bytes into
+/// a `Vec`: the decode already allocated once, and this is called once per
+/// candidate in the ranking loop.
+fn cert_ski_key_id(cert: &Certificate) -> Option<der::asn1::OctetString> {
     use x509_cert::ext::pkix::SubjectKeyIdentifier;
 
     let extns = cert.tbs_certificate().extensions().map(|v| v.as_slice())?;
@@ -434,7 +438,7 @@ fn cert_ski_key_id(cert: &Certificate) -> Option<Vec<u8>> {
         .iter()
         .find(|e| e.extn_id == OID_SUBJECT_KEY_IDENTIFIER)?;
     let ski = SubjectKeyIdentifier::from_der(extn.extn_value.as_bytes()).ok()?;
-    Some(ski.0.as_bytes().to_vec())
+    Some(ski.0)
 }
 
 /// Compute the DN-matching candidates of `cur` from `pool`, ordered by
@@ -483,8 +487,12 @@ fn rank_candidates<C: PathCertificate>(
             continue;
         }
         let tier: u8 = match (
-            target_aki_kid.as_deref(),
-            cert_ski_key_id(candidate).as_deref(),
+            target_aki_kid
+                .as_ref()
+                .map(der::asn1::OctetString::as_bytes),
+            cert_ski_key_id(candidate)
+                .as_ref()
+                .map(der::asn1::OctetString::as_bytes),
         ) {
             (Some(aki), Some(ski)) if aki == ski => 0,
             _ => 1,
@@ -1562,7 +1570,7 @@ mod tests {
         ];
         let ee = pkits_cert("ValidBasicSelfIssuedNewWithOldTest4EE");
         let aki = cert_aki_key_id(&ee).expect("Test4EE has an AKI extension");
-        assert_eq!(aki.as_slice(), &EXPECTED);
+        assert_eq!(aki.as_bytes(), &EXPECTED);
     }
 
     #[test]
@@ -1576,7 +1584,7 @@ mod tests {
         ];
         let oldkey = pkits_cert("BasicSelfIssuedOldKeyCACert");
         let ski = cert_ski_key_id(&oldkey).expect("OldKeyCACert has an SKI extension");
-        assert_eq!(ski.as_slice(), &EXPECTED);
+        assert_eq!(ski.as_bytes(), &EXPECTED);
     }
 
     #[test]
@@ -1591,7 +1599,7 @@ mod tests {
         ];
         let bridge = pkits_cert("BasicSelfIssuedOldKeyNewWithOldCACert");
         let ski = cert_ski_key_id(&bridge).expect("bridge cert has an SKI extension");
-        assert_eq!(ski.as_slice(), &EXPECTED);
+        assert_eq!(ski.as_bytes(), &EXPECTED);
     }
 
     #[test]
@@ -1616,6 +1624,6 @@ mod tests {
         ];
         let anchor = pkits_cert("TrustAnchorRootCertificate");
         let ski = cert_ski_key_id(&anchor).expect("trust anchor has an SKI");
-        assert_eq!(ski.as_slice(), &EXPECTED);
+        assert_eq!(ski.as_bytes(), &EXPECTED);
     }
 }
