@@ -167,7 +167,7 @@ pub trait AsyncTlsaResolver: Send + Sync {
     /// - [`DaneError::ResolutionFailed`] when the lookup could not be
     ///   completed: timeout, transport failure, `SERVFAIL`, or an answer that
     ///   could not be parsed.
-    async fn resolve(&self, name: &TlsaName) -> Result<TlsaResponse, DaneError>;
+    async fn resolve(&self, name: &TlsaName) -> std::result::Result<TlsaResponse, DaneError>;
 
     /// Looks up several names concurrently.
     ///
@@ -178,18 +178,24 @@ pub trait AsyncTlsaResolver: Send + Sync {
     ///
     /// Callers use this for RFC 7671 §7 CNAME candidates and for several
     /// services of one host.
-    async fn batch_resolve(&self, names: &[TlsaName]) -> Vec<Result<TlsaResponse, DaneError>> {
+    async fn batch_resolve(
+        &self,
+        names: &[TlsaName],
+    ) -> Vec<std::result::Result<TlsaResponse, DaneError>> {
         futures_util::future::join_all(names.iter().map(|name| self.resolve(name))).await
     }
 }
 
 #[async_trait]
 impl<T: AsyncTlsaResolver + ?Sized> AsyncTlsaResolver for Arc<T> {
-    async fn resolve(&self, name: &TlsaName) -> Result<TlsaResponse, DaneError> {
+    async fn resolve(&self, name: &TlsaName) -> std::result::Result<TlsaResponse, DaneError> {
         (**self).resolve(name).await
     }
 
-    async fn batch_resolve(&self, names: &[TlsaName]) -> Vec<Result<TlsaResponse, DaneError>> {
+    async fn batch_resolve(
+        &self,
+        names: &[TlsaName],
+    ) -> Vec<std::result::Result<TlsaResponse, DaneError>> {
         (**self).batch_resolve(names).await
     }
 }
@@ -204,13 +210,13 @@ pub struct NoAsyncTlsaResolver;
 
 #[async_trait]
 impl AsyncTlsaResolver for NoAsyncTlsaResolver {
-    async fn resolve(&self, _name: &TlsaName) -> Result<TlsaResponse, DaneError> {
+    async fn resolve(&self, _name: &TlsaName) -> std::result::Result<TlsaResponse, DaneError> {
         Err(DaneError::ResolutionDisabled)
     }
 }
 
 // ---------------------------------------------------------------------------
-// ResolverError
+// Error
 // ---------------------------------------------------------------------------
 
 /// Failure modes for building a resolver.
@@ -226,7 +232,7 @@ impl AsyncTlsaResolver for NoAsyncTlsaResolver {
 /// since `hickory`'s error types are neither `Clone` nor `Eq`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum ResolverError {
+pub enum Error {
     /// No DNSSEC trust anchor was supplied.
     ///
     /// A validating resolver with no anchor can determine nothing: every
@@ -269,7 +275,15 @@ pub enum ResolverError {
     Construction(String),
 }
 
-impl core::fmt::Display for ResolverError {
+/// A [`Result`](core::result::Result) whose error is this crate's
+/// [`Error`].
+///
+/// Every crate in this workspace whose error type is named `Error`
+/// carries this alias; see `PKIX-s5dj` for the rule and for why the
+/// crates with several error types deliberately do not.
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::NoTrustAnchor => f.write_str(
@@ -292,7 +306,7 @@ impl core::fmt::Display for ResolverError {
     }
 }
 
-impl std::error::Error for ResolverError {}
+impl std::error::Error for Error {}
 
 // ---------------------------------------------------------------------------
 // Non-negotiable #6 compile-time assertions
@@ -300,10 +314,10 @@ impl std::error::Error for ResolverError {}
 
 const _: fn() = || {
     fn _assert_send_sync<T: Send + Sync>() {}
-    _assert_send_sync::<ResolverError>();
+    _assert_send_sync::<Error>();
     _assert_send_sync::<NoAsyncTlsaResolver>();
     _assert_send_sync::<UpstreamConfig>();
 
     fn _assert_cache_friendly<T: Clone + core::fmt::Debug + PartialEq + Eq>() {}
-    _assert_cache_friendly::<ResolverError>();
+    _assert_cache_friendly::<Error>();
 };

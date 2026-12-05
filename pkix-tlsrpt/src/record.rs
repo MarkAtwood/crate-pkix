@@ -12,7 +12,7 @@ use crate::join_txt_strings;
 /// TLSRPT." The distinctions are for diagnosis.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum TlsRptError {
+pub enum Error {
     /// No record began with `v=TLSRPTv1`.
     NoTlsRptRecord,
 
@@ -42,7 +42,15 @@ pub enum TlsRptError {
     MalformedField(String),
 }
 
-impl core::fmt::Display for TlsRptError {
+/// A [`Result`](core::result::Result) whose error is this crate's
+/// [`Error`].
+///
+/// Every crate in this workspace whose error type is named `Error`
+/// carries this alias; see `PKIX-s5dj` for the rule and for why the
+/// crates with several error types deliberately do not.
+pub type Result<T> = core::result::Result<T, Error>;
+
+impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::NoTlsRptRecord => f.write_str("no TXT record begins with v=TLSRPTv1"),
@@ -67,7 +75,7 @@ impl core::fmt::Display for TlsRptError {
     }
 }
 
-impl core::error::Error for TlsRptError {}
+impl core::error::Error for Error {}
 
 /// Where a domain wants its reports sent (§3).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -111,18 +119,18 @@ impl ReportingEndpoint {
     }
 
     /// Parse one `rua` URI.
-    fn parse(raw: &str) -> Result<Self, TlsRptError> {
+    fn parse(raw: &str) -> Result<Self> {
         let uri = raw.trim();
         if let Some(addr) = strip_prefix_ascii_case(uri, "mailto:") {
             if addr.is_empty() {
-                return Err(TlsRptError::UnsupportedUriScheme(uri.to_string()));
+                return Err(Error::UnsupportedUriScheme(uri.to_string()));
             }
             return Ok(Self::Mailto(addr.to_string()));
         }
         if strip_prefix_ascii_case(uri, "https://").is_some() {
             return Ok(Self::Https(uri.to_string()));
         }
-        Err(TlsRptError::UnsupportedUriScheme(uri.to_string()))
+        Err(Error::UnsupportedUriScheme(uri.to_string()))
     }
 }
 
@@ -177,13 +185,13 @@ impl TlsRptRecord {
     ///
     /// # Errors
     ///
-    /// See [`TlsRptError`]. A record naming only unsupported schemes yields
-    /// [`TlsRptError::UnsupportedUriScheme`] rather than being treated as
+    /// See [`Error`]. A record naming only unsupported schemes yields
+    /// [`Error::UnsupportedUriScheme`] rather than being treated as
     /// absent, so an operator who published a `ftp:` endpoint can tell why no
     /// reports arrive.
-    pub fn parse(text: &str) -> Result<Self, TlsRptError> {
+    pub fn parse(text: &str) -> Result<Self> {
         if !begins_with_version_tag(text) {
-            return Err(TlsRptError::NoTlsRptRecord);
+            return Err(Error::NoTlsRptRecord);
         }
 
         let mut rua: Option<&str> = None;
@@ -193,7 +201,7 @@ impl TlsRptRecord {
                 continue;
             }
             let Some((key, value)) = field.split_once('=') else {
-                return Err(TlsRptError::MalformedField(field.to_string()));
+                return Err(Error::MalformedField(field.to_string()));
             };
             let key = key.trim();
             if key.eq_ignore_ascii_case("v") {
@@ -205,13 +213,13 @@ impl TlsRptRecord {
             // Anything else is an extension field. Ignored, per §3.
         }
 
-        let rua = rua.ok_or(TlsRptError::MissingRua)?;
+        let rua = rua.ok_or(Error::MissingRua)?;
         if rua.is_empty() {
-            return Err(TlsRptError::EmptyRua);
+            return Err(Error::EmptyRua);
         }
 
         let mut endpoints = Vec::new();
-        let mut first_error: Option<TlsRptError> = None;
+        let mut first_error: Option<Error> = None;
         for part in rua.split(',') {
             if part.trim().is_empty() {
                 continue;
@@ -225,7 +233,7 @@ impl TlsRptRecord {
         }
 
         if endpoints.is_empty() {
-            return Err(first_error.unwrap_or(TlsRptError::EmptyRua));
+            return Err(first_error.unwrap_or(Error::EmptyRua));
         }
         Ok(Self { endpoints })
     }
@@ -236,11 +244,11 @@ impl TlsRptRecord {
     ///
     /// # Errors
     ///
-    /// [`TlsRptError::NoTlsRptRecord`] if the joined bytes are not UTF-8,
+    /// [`Error::NoTlsRptRecord`] if the joined bytes are not UTF-8,
     /// since §3's ABNF admits only ASCII and §3 treats an unusable record as
     /// the domain not implementing TLSRPT. Otherwise as [`parse`](Self::parse).
-    pub fn from_txt_strings(strings: &[&[u8]]) -> Result<Self, TlsRptError> {
-        let text = join_txt_strings(strings).ok_or(TlsRptError::NoTlsRptRecord)?;
+    pub fn from_txt_strings(strings: &[&[u8]]) -> Result<Self> {
+        let text = join_txt_strings(strings).ok_or(Error::NoTlsRptRecord)?;
         Self::parse(&text)
     }
 
@@ -261,10 +269,10 @@ impl TlsRptRecord {
     ///
     /// # Errors
     ///
-    /// [`TlsRptError::NoTlsRptRecord`] or
-    /// [`TlsRptError::MultipleTlsRptRecords`] when the surviving count is not
+    /// [`Error::NoTlsRptRecord`] or
+    /// [`Error::MultipleTlsRptRecords`] when the surviving count is not
     /// one, else whatever [`parse`](Self::parse) reports.
-    pub fn select<'a, I>(records: I) -> Result<Self, TlsRptError>
+    pub fn select<'a, I>(records: I) -> Result<Self>
     where
         I: IntoIterator<Item = &'a str>,
     {
@@ -273,9 +281,9 @@ impl TlsRptRecord {
             .filter(|r| begins_with_version_tag(r))
             .collect();
         match candidates.as_slice() {
-            [] => Err(TlsRptError::NoTlsRptRecord),
+            [] => Err(Error::NoTlsRptRecord),
             [one] => Self::parse(one),
-            many => Err(TlsRptError::MultipleTlsRptRecords(many.len())),
+            many => Err(Error::MultipleTlsRptRecords(many.len())),
         }
     }
 

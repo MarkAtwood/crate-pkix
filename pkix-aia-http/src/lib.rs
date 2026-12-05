@@ -34,7 +34,7 @@
 //! let fetcher = HttpFetcher::new();
 //! let der_bytes = fetcher.fetch("http://ca.example/intermediate.crt")?;
 //! println!("fetched {} bytes", der_bytes.len());
-//! # Ok::<(), pkix_aia::AiaError>(())
+//! # Ok::<(), pkix_aia::Error>(())
 //! ```
 //!
 //! ## Design parallel: `pkix-revocation-http`
@@ -193,7 +193,7 @@ pub use async_fetcher::{AsyncHttpFetcher, GuardedAsyncResolver};
 use std::io::Read;
 use std::time::Duration;
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use ureq::unversioned::transport::DefaultConnector;
 
 /// Default cap on a single response body's size, in bytes.

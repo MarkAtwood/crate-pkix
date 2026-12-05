@@ -11,7 +11,7 @@
 //! would let a certificate's CN override its own SAN.
 
 use der::Decode as _;
-use pkix_identity::{IdentityError, ServerName, verify_dns_name, verify_dns_name_with_cn_fallback};
+use pkix_identity::{Error, ServerName, verify_dns_name, verify_dns_name_with_cn_fallback};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {
@@ -42,7 +42,7 @@ fn cn_hostname_mismatch_is_reported() {
     let cert = load("cn-hostname.der");
     assert_eq!(
         verify_dns_name_with_cn_fallback(&cert, &dns("other.example.com")),
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     );
 }
 
@@ -84,7 +84,7 @@ fn a_present_dns_id_means_the_cn_is_ignored() {
     let cert = load("san-dns-plus-cn.der");
     assert_eq!(
         verify_dns_name_with_cn_fallback(&cert, &dns("mx.example.com")),
-        Err(IdentityError::NoMatchingSan),
+        Err(Error::NoMatchingSan),
         "the CN must not be consulted when the certificate presents a DNS-ID"
     );
 }
@@ -118,7 +118,7 @@ fn a_wildcard_cn_does_not_match_two_labels() {
     let cert = load("cn-wildcard.der");
     assert_eq!(
         verify_dns_name_with_cn_fallback(&cert, &dns("a.mx.example.com")),
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     );
 }
 
@@ -127,7 +127,7 @@ fn a_wildcard_cn_does_not_match_the_bare_parent() {
     let cert = load("cn-wildcard.der");
     assert_eq!(
         verify_dns_name_with_cn_fallback(&cert, &dns("example.com")),
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     );
 }
 
@@ -145,7 +145,7 @@ fn no_san_and_no_cn_is_missing_san() {
     let cert = load("no-san-no-cn.der");
     assert_eq!(
         verify_dns_name_with_cn_fallback(&cert, &dns("mx.example.com")),
-        Err(IdentityError::MissingSan)
+        Err(Error::MissingSan)
     );
 }
 
@@ -171,7 +171,7 @@ fn an_ip_target_is_not_matched_against_the_cn() {
     let wrong = ServerName::ip_address("198.51.100.1").expect("valid IPv4 literal");
     assert_eq!(
         verify_dns_name_with_cn_fallback(&cert, &wrong),
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     );
 }
 
@@ -189,7 +189,7 @@ fn the_web_pki_function_still_refuses_a_cn_only_certificate() {
         let cert = load(fixture);
         assert_eq!(
             verify_dns_name(&cert, &dns("mx.example.com")),
-            Err(IdentityError::MissingSan),
+            Err(Error::MissingSan),
             "{fixture}: verify_dns_name must not consult the CN"
         );
     }
@@ -201,6 +201,6 @@ fn the_web_pki_function_ignores_the_cn_when_a_san_exists() {
     let cert = load("san-dns-plus-cn.der");
     assert_eq!(
         verify_dns_name(&cert, &dns("mx.example.com")),
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     );
 }

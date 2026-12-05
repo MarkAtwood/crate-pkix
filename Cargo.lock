@@ -1826,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-ac"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "der",
  "pkix-path",
@@ -1837,7 +1837,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-aia"
-version = "0.2.5"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1845,7 +1845,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-aia-http"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-chain-simple"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "der",
  "pkix-path",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-composite"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "der",
  "pkix-path",
@@ -1925,7 +1925,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-ct"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "base64 0.22.1",
  "der",
@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-ct-google"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pkix-ct",
  "pkix-path",
@@ -1951,7 +1951,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-dane"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "der",
  "pkix-identity",
@@ -1964,7 +1964,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-dane-resolver"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -2020,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-identity"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "der",
  "icu_normalizer",
@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-mta-sts"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pkix-identity",
  "serde",
@@ -2066,7 +2066,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-mta-sts-http"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "pkix-mta-sts",
  "pkix-mta-sts-resolver",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-mta-sts-resolver"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "hickory-proto",
  "hickory-resolver",
@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-net-guard"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "reqwest",
  "tokio",
@@ -2134,7 +2134,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-path-builder"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "der",
  "pkix-path",
@@ -2153,7 +2153,7 @@ version = "0.1.0"
 
 [[package]]
 name = "pkix-policy-zlint"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "der",
  "pkix-lint",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-revocation"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "der",
  "pkix-path",
@@ -2200,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-revocation-http"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "async-trait",
  "der",
@@ -2220,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-rustls"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "der",
  "pkix-chain",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-tlsrpt"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "pkix-chain",
  "pkix-dane",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-truststore"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "der",
  "pkix-path",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "pkix-zlint-bridge"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "pkix-lint",
  "rustix",

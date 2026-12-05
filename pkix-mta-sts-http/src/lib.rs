@@ -11,7 +11,7 @@
 //! // Fetches https://mta-sts.example.com/.well-known/mta-sts.txt
 //! let policy = fetcher.fetch("example.com")?;
 //! println!("mode: {:?}, max_age: {}", policy.mode(), policy.max_age());
-//! # Ok::<(), pkix_mta_sts_http::FetchError>(())
+//! # Ok::<(), pkix_mta_sts_http::Error>(())
 //! ```
 //!
 //! # What §3.3 requires, and why each one matters
@@ -78,6 +78,7 @@
 //! permits, configures the client itself and passes it in.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs, rust_2018_idioms)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // `fetch_and_record` and `PolicyFetcher::fetch` are gated on
 // `client-ureq`, and the `client-reqwest` functions' documentation links
@@ -114,7 +115,7 @@ pub use sync::PolicyFetcher;
 /// [`pkix_mta_sts::policy_to_apply`] as `None` and it applies that rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum FetchError {
+pub enum Error {
     /// The response status was not 200 (§3.3).
     ///
     /// Carries the status so a caller can distinguish a domain that has no
@@ -181,7 +182,15 @@ pub enum FetchError {
     Transport(String),
 }
 
-impl core::fmt::Display for FetchError {
+/// A [`Result`](core::result::Result) whose error is this crate's
+/// [`Error`].
+///
+/// Every crate in this workspace whose error type is named `Error`
+/// carries this alias; see `PKIX-s5dj` for the rule and for why the
+/// crates with several error types deliberately do not.
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::HttpStatus(code) => {
@@ -207,7 +216,7 @@ impl core::fmt::Display for FetchError {
     }
 }
 
-impl core::error::Error for FetchError {
+impl core::error::Error for Error {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Malformed(e) => Some(e),
@@ -270,13 +279,13 @@ impl Default for FetcherConfig {
 ///
 /// # Errors
 ///
-/// [`FetchError::RedirectRefused`] for 3xx, which §3.3 forbids following, and
-/// [`FetchError::HttpStatus`] for anything else that is not 200.
-pub fn check_status(status: u16) -> Result<(), FetchError> {
+/// [`Error::RedirectRefused`] for 3xx, which §3.3 forbids following, and
+/// [`Error::HttpStatus`] for anything else that is not 200.
+pub fn check_status(status: u16) -> Result<()> {
     match status {
         200 => Ok(()),
-        300..=399 => Err(FetchError::RedirectRefused(status)),
-        other => Err(FetchError::HttpStatus(other)),
+        300..=399 => Err(Error::RedirectRefused(status)),
+        other => Err(Error::HttpStatus(other)),
     }
 }
 
@@ -294,9 +303,9 @@ pub fn check_status(status: u16) -> Result<(), FetchError> {
 ///
 /// # Errors
 ///
-/// [`FetchError::UnexpectedMediaType`] when `require` is set and the type is
+/// [`Error::UnexpectedMediaType`] when `require` is set and the type is
 /// present but is not `text/plain`.
-pub fn check_media_type(content_type: Option<&str>, require: bool) -> Result<(), FetchError> {
+pub fn check_media_type(content_type: Option<&str>, require: bool) -> Result<()> {
     if !require {
         return Ok(());
     }
@@ -307,7 +316,7 @@ pub fn check_media_type(content_type: Option<&str>, require: bool) -> Result<(),
     if essence.eq_ignore_ascii_case("text/plain") {
         Ok(())
     } else {
-        Err(FetchError::UnexpectedMediaType(essence.to_owned()))
+        Err(Error::UnexpectedMediaType(essence.to_owned()))
     }
 }
 
@@ -352,7 +361,7 @@ pub fn check_media_type(content_type: Option<&str>, require: bool) -> Result<(),
 ///
 /// Needs a backend feature, because the exact pass downcasts to
 /// [`rustls::Error`] and `rustls` arrives with whichever HTTP client is
-/// enabled. [`FetchError::TlsValidation`] itself is always present, so a
+/// enabled. [`Error::TlsValidation`] itself is always present, so a
 /// consumer such as `pkix-tlsrpt` can classify one without either backend.
 #[cfg(any(feature = "client-ureq", feature = "client-reqwest"))]
 #[cfg_attr(
@@ -439,7 +448,7 @@ pub fn fetch_and_record<S>(
     policy_domain: &str,
     policy_id: &str,
     now_unix: u64,
-) -> Result<pkix_mta_sts::StsPolicy, FetchError>
+) -> Result<pkix_mta_sts::StsPolicy>
 where
     S: pkix_mta_sts::PolicyStore + ?Sized,
 {
@@ -474,7 +483,7 @@ pub async fn fetch_and_record_async<S>(
     policy_domain: &str,
     policy_id: &str,
     now_unix: u64,
-) -> Result<pkix_mta_sts::StsPolicy, FetchError>
+) -> Result<pkix_mta_sts::StsPolicy>
 where
     S: pkix_mta_sts::PolicyStore + ?Sized,
 {

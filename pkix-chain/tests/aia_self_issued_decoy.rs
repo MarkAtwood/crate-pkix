@@ -52,7 +52,7 @@
 
 use std::cell::RefCell;
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_chain::{DefaultVerifier, NoRevocation, verify_chain};
 use pkix_path::{TrustAnchor, ValidationPolicy};
 use x509_cert::Certificate;

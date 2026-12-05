@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_chain::{
     AiaConfig, DefaultVerifier, Error, NoAiaFetcher, NoRevocation, Verifier, verify_chain,
 };

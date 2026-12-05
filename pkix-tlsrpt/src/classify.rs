@@ -16,17 +16,17 @@
 //! # Notes on particular mappings
 //!
 //! **`sts-webpki-invalid` comes from
-//! [`FetchError::TlsValidation`](pkix_mta_sts_http::FetchError::TlsValidation),
+//! [`Error::TlsValidation`](pkix_mta_sts_http::Error::TlsValidation),
 //! and only from it.** §4.3.2.2 defines it as "the MTA-STS Policy could not
 //! be authenticated using PKIX validation", the most security-relevant thing
 //! a report can say about MTA-STS: the HTTPS certificate is the policy's only
 //! authentication, so a policy fetched over a connection that did not
 //! authenticate is a policy an attacker may have written.
 //!
-//! `FetchError::Transport` is deliberately **not** mapped to it. A refused
+//! `Error::Transport` is deliberately **not** mapped to it. A refused
 //! connection means the web server is down, and reporting that as a
 //! certificate failure would send an operator after a certificate that is
-//! fine. The two were one variant until `FetchError::TlsValidation` was
+//! fine. The two were one variant until `Error::TlsValidation` was
 //! added precisely so this distinction could be reported.
 //!
 //! **Transient failures are not classified.** §4.3.4: "Transient errors due
@@ -89,9 +89,9 @@ pub fn classify_policy_outcome(outcome: pkix_mta_sts::PolicyOutcome) -> Option<R
 #[cfg_attr(docsrs, doc(cfg(feature = "mta-sts-http")))]
 #[must_use]
 pub fn classify_fetch_error(
-    error: &pkix_mta_sts_http::FetchError,
+    error: &pkix_mta_sts_http::Error,
 ) -> (ResultType, Option<alloc::string::String>) {
-    use pkix_mta_sts_http::FetchError as E;
+    use pkix_mta_sts_http::Error as E;
     match error {
         // The policy was served and is not a policy. §4.3.2.2's
         // sts-policy-invalid: "a validation error for the overall MTA-STS
@@ -137,7 +137,7 @@ pub fn classify_fetch_error(
             ResultType::StsPolicyFetchError,
             Some("transport".to_string()),
         ),
-        // FetchError is non_exhaustive; an unknown variant is still a failure
+        // Error is non_exhaustive; an unknown variant is still a failure
         // to obtain a usable policy, which is the honest default.
         _ => (ResultType::StsPolicyFetchError, None),
     }

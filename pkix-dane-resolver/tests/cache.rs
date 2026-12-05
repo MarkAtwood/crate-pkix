@@ -26,7 +26,7 @@ struct Counting {
 
 #[async_trait]
 impl AsyncTlsaResolver for Counting {
-    async fn resolve(&self, _name: &TlsaName) -> Result<TlsaResponse, DaneError> {
+    async fn resolve(&self, _name: &TlsaName) -> std::result::Result<TlsaResponse, DaneError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(self.response.clone())
     }

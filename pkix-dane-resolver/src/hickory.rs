@@ -15,7 +15,7 @@ use pkix_dane::{
     TlsaUsage,
 };
 
-use crate::{AsyncTlsaResolver, ResolverError, UpstreamConfig, upstream_from_environment};
+use crate::{AsyncTlsaResolver, Error, UpstreamConfig, upstream_from_environment};
 
 /// A DNSSEC-validating TLSA resolver built on hickory.
 ///
@@ -29,7 +29,7 @@ use crate::{AsyncTlsaResolver, ResolverError, UpstreamConfig, upstream_from_envi
 /// use pkix_dane::{TlsaName, TlsaProtocol};
 /// use pkix_dane_resolver::{AsyncTlsaResolver, HickoryTlsaResolver};
 ///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn example() -> std::result::Result<(), Box<dyn std::error::Error>> {
 /// // IANA's anchors come from a separate, independently versioned crate.
 /// let resolver = HickoryTlsaResolver::new(pkix_dnssec_anchor::CURRENT)?;
 ///
@@ -78,18 +78,18 @@ impl HickoryTlsaResolver {
     ///
     /// # Errors
     ///
-    /// - [`ResolverError::NoTrustAnchor`] if `anchors` yields nothing usable.
-    /// - [`ResolverError::AnchorWithoutPublicKey`] if an anchor carries only a
+    /// - [`Error::NoTrustAnchor`] if `anchors` yields nothing usable.
+    /// - [`Error::AnchorWithoutPublicKey`] if an anchor carries only a
     ///   digest. IANA publishes some historical anchors that way; they cannot
     ///   seed a validator.
-    /// - [`ResolverError::AnchorAlgorithmUnsupported`] for a DNSSEC algorithm
+    /// - [`Error::AnchorAlgorithmUnsupported`] for a DNSSEC algorithm
     ///   this build cannot verify with.
-    /// - [`ResolverError::UpstreamUnavailable`] if `PKIX_DANE_RESOLVER` is set
+    /// - [`Error::UpstreamUnavailable`] if `PKIX_DANE_RESOLVER` is set
     ///   but unparsable.
-    /// - [`ResolverError::Construction`] if the DNS stack could not be built,
+    /// - [`Error::Construction`] if the DNS stack could not be built,
     ///   which on the system-configuration path includes being unable to read
     ///   that configuration.
-    pub fn new<'a, I>(anchors: I) -> Result<Self, ResolverError>
+    pub fn new<'a, I>(anchors: I) -> crate::Result<Self>
     where
         I: IntoIterator<Item = &'a pkix_dnssec_anchor::RootAnchor>,
     {
@@ -101,9 +101,9 @@ impl HickoryTlsaResolver {
     /// # Errors
     ///
     /// As [`new`](Self::new), except that no environment lookup occurs so
-    /// [`ResolverError::UpstreamUnavailable`] cannot arise from a malformed
+    /// [`Error::UpstreamUnavailable`] cannot arise from a malformed
     /// override.
-    pub fn with_upstream<'a, I>(anchors: I, upstream: UpstreamConfig) -> Result<Self, ResolverError>
+    pub fn with_upstream<'a, I>(anchors: I, upstream: UpstreamConfig) -> crate::Result<Self>
     where
         I: IntoIterator<Item = &'a pkix_dnssec_anchor::RootAnchor>,
     {
@@ -120,8 +120,9 @@ impl HickoryTlsaResolver {
                     TokioRuntimeProvider::default(),
                 )
             }
-            UpstreamConfig::System => TokioResolver::builder_tokio()
-                .map_err(|e| ResolverError::Construction(e.to_string()))?,
+            UpstreamConfig::System => {
+                TokioResolver::builder_tokio().map_err(|e| Error::Construction(e.to_string()))?
+            }
         };
 
         // Without this, hickory returns records without attempting
@@ -131,7 +132,7 @@ impl HickoryTlsaResolver {
         let resolver = builder
             .with_trust_anchor(Arc::new(trust_anchors))
             .build()
-            .map_err(|e| ResolverError::Construction(e.to_string()))?;
+            .map_err(|e| Error::Construction(e.to_string()))?;
         Ok(Self {
             inner: Arc::new(resolver),
         })
@@ -140,7 +141,7 @@ impl HickoryTlsaResolver {
 
 #[async_trait]
 impl AsyncTlsaResolver for HickoryTlsaResolver {
-    async fn resolve(&self, name: &TlsaName) -> Result<TlsaResponse, DaneError> {
+    async fn resolve(&self, name: &TlsaName) -> std::result::Result<TlsaResponse, DaneError> {
         let lookup = match self.inner.lookup(name.as_str(), RecordType::TLSA).await {
             Ok(lookup) => lookup,
             Err(err) => return classify_lookup_error(&err),
@@ -227,7 +228,7 @@ fn answer_status(answers: &[Record]) -> Option<DnssecStatus> {
 }
 
 /// Builds hickory's trust-anchor set from caller-supplied anchors.
-fn build_trust_anchors<'a, I>(anchors: I) -> Result<TrustAnchors, ResolverError>
+fn build_trust_anchors<'a, I>(anchors: I) -> crate::Result<TrustAnchors>
 where
     I: IntoIterator<Item = &'a pkix_dnssec_anchor::RootAnchor>,
 {
@@ -241,12 +242,12 @@ where
             } else {
                 anchor.id.to_string()
             };
-            return Err(ResolverError::AnchorWithoutPublicKey { anchor: label });
+            return Err(Error::AnchorWithoutPublicKey { anchor: label });
         }
 
         let algorithm = Algorithm::from_u8(anchor.algorithm);
         if matches!(algorithm, Algorithm::Unknown(_)) {
-            return Err(ResolverError::AnchorAlgorithmUnsupported {
+            return Err(Error::AnchorAlgorithmUnsupported {
                 algorithm: anchor.algorithm,
             });
         }
@@ -256,7 +257,7 @@ where
     }
 
     if inserted == 0 {
-        return Err(ResolverError::NoTrustAnchor);
+        return Err(Error::NoTrustAnchor);
     }
     Ok(out)
 }
@@ -312,7 +313,7 @@ fn convert_record(tlsa: &hickory_proto::rr::rdata::TLSA) -> TlsaRecord {
 /// and the DNSSEC state hickory attached to the negative answer is what
 /// distinguishes "the domain signed that it publishes no TLSA record" from
 /// "something ate the answer".
-fn classify_lookup_error(err: &NetError) -> Result<TlsaResponse, DaneError> {
+fn classify_lookup_error(err: &NetError) -> std::result::Result<TlsaResponse, DaneError> {
     // DNS answered that the name holds no TLSA records. Whether that is an
     // authenticated denial — the zone has signed a statement that it
     // publishes no TLSA record — or an unsigned nothing that an attacker

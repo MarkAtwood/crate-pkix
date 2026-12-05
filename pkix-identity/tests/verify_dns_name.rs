@@ -9,7 +9,7 @@
 //! validate chains, so no chain context is needed.
 
 use der::Decode as _;
-use pkix_identity::{IdentityError, MailboxName, ServerName, verify_dns_name};
+use pkix_identity::{Error, MailboxName, ServerName, verify_dns_name};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {
@@ -33,10 +33,7 @@ fn exact_dns_match() {
 fn exact_dns_mismatch_returns_no_matching_san() {
     let cert = load("san-exact-dns.der");
     let name = ServerName::dns_name("api.example.com").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &name),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &name), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -69,20 +66,14 @@ fn wildcard_matches_single_label() {
 fn wildcard_does_not_match_apex() {
     let cert = load("san-wildcard-dns.der");
     let name = ServerName::dns_name("example.com").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &name),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &name), Err(Error::NoMatchingSan));
 }
 
 #[test]
 fn wildcard_does_not_span_multiple_labels() {
     let cert = load("san-wildcard-dns.der");
     let name = ServerName::dns_name("a.b.example.com").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &name),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &name), Err(Error::NoMatchingSan));
 }
 
 // ---------------------------------------------------------------------------
@@ -103,10 +94,7 @@ fn multi_san_matches_any_dns_entry() {
     assert_eq!(verify_dns_name(&cert, &n3), Ok(()));
     // Not present.
     let n4 = ServerName::dns_name("other.example.com").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &n4),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &n4), Err(Error::NoMatchingSan));
 }
 
 // ---------------------------------------------------------------------------
@@ -124,10 +112,7 @@ fn ipv4_san_matches() {
 fn ipv4_san_mismatch_rejects() {
     let cert = load("san-ipv4.der");
     let name = ServerName::ip_address("192.0.2.6").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &name),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &name), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -136,10 +121,7 @@ fn ipv4_target_does_not_match_dns_san() {
     // match a DnsName.
     let cert = load("san-exact-dns.der");
     let name = ServerName::ip_address("192.0.2.5").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &name),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &name), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -171,7 +153,7 @@ fn mixed_san_dispatch_by_target_type() {
     let dns_lookalike = ServerName::dns_name("203.0.113.10").unwrap();
     assert_eq!(
         verify_dns_name(&cert, &dns_lookalike),
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     );
 }
 
@@ -204,10 +186,7 @@ fn idn_a_label_target_matches_a_label_san() {
 fn missing_san_returns_missing_san() {
     let cert = load("san-missing.der");
     let name = ServerName::dns_name("anything.example.com").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &name),
-        Err(IdentityError::MissingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &name), Err(Error::MissingSan));
 }
 
 #[test]
@@ -215,10 +194,7 @@ fn cn_only_rejected_with_missing_san() {
     // The CN attribute is `leaf`; we deliberately don't fall back to it.
     let cert = load("cn-only.der");
     let cn_target = ServerName::dns_name("leaf").unwrap();
-    assert_eq!(
-        verify_dns_name(&cert, &cn_target),
-        Err(IdentityError::MissingSan)
-    );
+    assert_eq!(verify_dns_name(&cert, &cn_target), Err(Error::MissingSan));
 }
 
 /// A certificate with two SubjectAltName extensions is rejected, not
@@ -250,7 +226,7 @@ fn duplicate_san_extensions_are_rejected() {
         .expect_err("a certificate with two SAN extensions must be refused");
     assert_eq!(
         err,
-        IdentityError::DuplicateSan,
+        Error::DuplicateSan,
         "the duplicate must be named as the problem, not reported as a name mismatch"
     );
 }

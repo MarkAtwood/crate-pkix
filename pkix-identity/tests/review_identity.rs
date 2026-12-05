@@ -9,7 +9,7 @@
 //!   otherName(SmtpUTF8Mailbox, UTF8String "用户@bücher.example").
 
 use der::Decode as _;
-use pkix_identity::{IdentityError, MailboxName, ServerName, verify_mailbox};
+use pkix_identity::{Error, MailboxName, ServerName, verify_mailbox};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {
@@ -34,10 +34,7 @@ fn load(name: &str) -> Certificate {
 fn review_ascii_mailbox_must_not_match_smtputf8mailbox_san() {
     let cert = load("smtputf8_ascii_local_leaf.der");
     let target = MailboxName::parse("alice@evil.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &target),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &target), Err(Error::NoMatchingSan));
 }
 
 /// `parse_ipv4` uses `u32::from_str`, which accepts a leading '+'.
@@ -45,7 +42,7 @@ fn review_ascii_mailbox_must_not_match_smtputf8mailbox_san() {
 fn review_ipv4_rejects_plus_sign() {
     assert_eq!(
         ServerName::ip_address("+1.+2.+3.+4").err(),
-        Some(IdentityError::MalformedInput)
+        Some(Error::MalformedInput)
     );
 }
 
@@ -54,11 +51,11 @@ fn review_ipv4_rejects_plus_sign() {
 fn review_ipv6_rejects_plus_sign() {
     assert_eq!(
         ServerName::ip_address("+1::").err(),
-        Some(IdentityError::MalformedInput)
+        Some(Error::MalformedInput)
     );
     assert_eq!(
         ServerName::ip_address("2001:db8::+1").err(),
-        Some(IdentityError::MalformedInput)
+        Some(Error::MalformedInput)
     );
 }
 

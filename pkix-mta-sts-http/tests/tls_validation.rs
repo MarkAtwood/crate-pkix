@@ -15,7 +15,7 @@
 //! The bad-certificate cases need a server presenting one, so they use
 //! `badssl.com` and are `#[ignore]`d. Run with `cargo test -- --ignored`.
 
-use pkix_mta_sts_http::{FetchError, certificate_failure};
+use pkix_mta_sts_http::{Error, certificate_failure};
 
 const BAD_CERT_HOSTS: &[&str] = &["expired", "self-signed", "untrusted-root"];
 
@@ -38,7 +38,7 @@ fn a_refused_connection_is_not_a_certificate_failure() {
     });
     let got = fetcher.fetch("localhost");
     assert!(
-        !matches!(got, Err(FetchError::TlsValidation(_))),
+        !matches!(got, Err(Error::TlsValidation(_))),
         "a refused connection must not be reported as a certificate \
          failure — it would send an operator after a certificate that is \
          fine; got {got:?}"
@@ -56,7 +56,7 @@ fn a_destination_refusal_is_not_a_certificate_failure() {
     use pkix_mta_sts_http::PolicyFetcher;
     let got = PolicyFetcher::new().fetch("localhost");
     assert!(
-        matches!(got, Err(FetchError::DestinationRefused(_))),
+        matches!(got, Err(Error::DestinationRefused(_))),
         "expected a destination refusal, got {got:?}"
     );
 }
@@ -69,7 +69,7 @@ fn an_unresolvable_host_is_not_a_certificate_failure() {
     use pkix_mta_sts_http::PolicyFetcher;
     let got = PolicyFetcher::new().fetch("no-such-mta-sts-host.invalid");
     assert!(
-        !matches!(got, Err(FetchError::TlsValidation(_))),
+        !matches!(got, Err(Error::TlsValidation(_))),
         "a DNS failure must not be reported as a certificate failure: {got:?}"
     );
     assert!(got.is_err());
@@ -213,8 +213,8 @@ fn the_fallback_marker_does_not_match_unrelated_errors() {
 
 #[test]
 fn a_certificate_failure_is_distinct_from_a_transport_failure() {
-    let cert = FetchError::TlsValidation(String::from("invalid peer certificate: UnknownIssuer"));
-    let transport = FetchError::Transport(String::from("invalid peer certificate: UnknownIssuer"));
+    let cert = Error::TlsValidation(String::from("invalid peer certificate: UnknownIssuer"));
+    let transport = Error::Transport(String::from("invalid peer certificate: UnknownIssuer"));
     assert_ne!(
         cert, transport,
         "the whole point of the split is that these are different events"

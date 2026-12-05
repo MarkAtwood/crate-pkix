@@ -368,9 +368,9 @@ pub fn verify_smtp_name<'a>(
 
         match pkix_identity::verify_dns_name_with_cn_fallback(cert, &name) {
             Ok(()) => return Ok(SmtpNameCheck::Matched(identity)),
-            Err(pkix_identity::IdentityError::NoMatchingSan) => saw_a_presented_name = true,
-            Err(pkix_identity::IdentityError::MissingSan) => {}
-            Err(pkix_identity::IdentityError::MalformedSan) => {
+            Err(pkix_identity::Error::NoMatchingSan) => saw_a_presented_name = true,
+            Err(pkix_identity::Error::MissingSan) => {}
+            Err(pkix_identity::Error::MalformedSan) => {
                 return Err(SmtpNameError::MalformedSan);
             }
             // IdentityError is #[non_exhaustive]; a variant added later is

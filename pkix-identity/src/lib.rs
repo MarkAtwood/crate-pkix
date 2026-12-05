@@ -102,12 +102,12 @@
 //!
 //! # Thread-safety and panic contract
 //!
-//! - All public types ([`ServerName`], [`MailboxName`], [`IdentityError`])
+//! - All public types ([`ServerName`], [`MailboxName`], [`Error`])
 //!   are `Send + Sync`. Compile-time assertions enforce this.
 //! - No public function panics on valid input. The only reachable panics
 //!   are in `OID::new_unwrap` (const-evaluated at compile time, never at
 //!   runtime).
-//! - All errors are returned as [`IdentityError`] values — no `abort`,
+//! - All errors are returned as [`Error`] values — no `abort`,
 //!   `exit`, or `process::exit` paths exist.
 //!
 //! [`pkix-chain`]: https://docs.rs/pkix-chain
@@ -140,7 +140,7 @@ const _: () = {
     fn _assertions() {
         _assert_send_sync::<ServerName<'static>>();
         _assert_send_sync::<MailboxName<'static>>();
-        _assert_send_sync::<IdentityError>();
+        _assert_send_sync::<Error>();
     }
 };
 
@@ -262,7 +262,7 @@ impl<'a> ServerName<'a> {
     /// The input is validated and normalized:
     ///
     /// - Empty input, inputs longer than 253 octets, or labels longer
-    ///   than 63 octets are rejected with [`IdentityError::MalformedInput`].
+    ///   than 63 octets are rejected with [`Error::MalformedInput`].
     /// - Pure-ASCII inputs are validated against the LDH (letter / digit /
     ///   hyphen) rule of RFC 1035 §2.3.1 (hyphens may not start or end a
     ///   label), **plus underscore**, and lower-cased. `_` is non-LDH
@@ -276,7 +276,7 @@ impl<'a> ServerName<'a> {
     ///   leading dots, embedded empty labels, and the bare string `"."` are
     ///   rejected.
     ///
-    /// Every one of those reports [`IdentityError::MalformedInput`],
+    /// Every one of those reports [`Error::MalformedInput`],
     /// deliberately. A caller does not branch on *which* rule a string
     /// broke -- the disposition is the same for all of them, reject the
     /// input -- so a variant per rule would be API surface nobody
@@ -289,10 +289,10 @@ impl<'a> ServerName<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`IdentityError::MalformedInput`] for empty, overlong, or
+    /// Returns [`Error::MalformedInput`] for empty, overlong, or
     /// non-LDH inputs (underscore excepted), and for inputs that fail
     /// UTS #46 conversion.
-    pub fn dns_name(name: &'a str) -> Result<Self, IdentityError> {
+    pub fn dns_name(name: &'a str) -> Result<Self> {
         let normalized = normalize_dns_name(name)?;
         Ok(Self {
             repr: ServerNameRepr::Dns(normalized),
@@ -357,21 +357,21 @@ impl<'a> ServerName<'a> {
     /// The crate-level Limitations section says why.
     ///
     /// IPv6 zone identifiers (the `%zone` suffix in RFC 6874) are not
-    /// supported and cause [`IdentityError::MalformedInput`].
+    /// supported and cause [`Error::MalformedInput`].
     ///
     /// # Errors
     ///
-    /// Returns [`IdentityError::MalformedInput`] for inputs that do not
+    /// Returns [`Error::MalformedInput`] for inputs that do not
     /// parse as IPv4 or IPv6.
-    pub fn ip_address(ip: &'a str) -> Result<Self, IdentityError> {
+    pub fn ip_address(ip: &'a str) -> Result<Self> {
         let trimmed = ip
             .strip_prefix('[')
             .and_then(|rest| rest.strip_suffix(']'))
             .unwrap_or(ip);
         if trimmed.contains('%') {
-            return Err(IdentityError::MalformedInput);
+            return Err(Error::MalformedInput);
         }
-        let parsed = parse_ip_literal(trimmed).ok_or(IdentityError::MalformedInput)?;
+        let parsed = parse_ip_literal(trimmed).ok_or(Error::MalformedInput)?;
         Ok(Self {
             repr: ServerNameRepr::Ip(parsed),
         })
@@ -386,17 +386,17 @@ impl<'a> ServerName<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`IdentityError::MalformedInput`] if the input is valid as
+    /// Returns [`Error::MalformedInput`] if the input is valid as
     /// neither an IP literal nor a DNS hostname.
-    pub fn parse(input: &'a str) -> Result<Self, IdentityError> {
+    pub fn parse(input: &'a str) -> Result<Self> {
         Self::ip_address(input).or_else(|_| Self::dns_name(input))
     }
 }
 
 impl core::str::FromStr for ServerName<'static> {
-    type Err = IdentityError;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
+    fn from_str(s: &str) -> core::result::Result<Self, Self::Err> {
         ServerName::parse(s).map(ServerName::into_owned)
     }
 }
@@ -610,22 +610,20 @@ impl<'a> MailboxName<'a> {
     ///
     /// Quoted local-parts (`"a b"@example.com`), comments, and folding
     /// whitespace are not supported; such inputs are rejected with
-    /// [`IdentityError::MalformedInput`].
+    /// [`Error::MalformedInput`].
     ///
     /// # Errors
     ///
-    /// Returns [`IdentityError::MalformedInput`] for inputs that do not
+    /// Returns [`Error::MalformedInput`] for inputs that do not
     /// parse as a mailbox under the above rules.
-    pub fn parse(mailbox: &'a str) -> Result<Self, IdentityError> {
-        let (local_raw, domain_raw) = mailbox
-            .rsplit_once('@')
-            .ok_or(IdentityError::MalformedInput)?;
+    pub fn parse(mailbox: &'a str) -> Result<Self> {
+        let (local_raw, domain_raw) = mailbox.rsplit_once('@').ok_or(Error::MalformedInput)?;
         if local_raw.is_empty() || domain_raw.is_empty() {
-            return Err(IdentityError::MalformedInput);
+            return Err(Error::MalformedInput);
         }
         // Local-part: no further `@`, no whitespace, no NUL.
         if local_raw.contains('@') {
-            return Err(IdentityError::MalformedInput);
+            return Err(Error::MalformedInput);
         }
         // Invisible non-ASCII characters are ACCEPTED here, and that is
         // RFC 6532 rather than an oversight. §3.2 extends the grammar
@@ -655,7 +653,7 @@ impl<'a> MailboxName<'a> {
         // `local_part`.
         for c in local_raw.chars() {
             if c.is_whitespace() || c == '\0' || c == '<' || c == '>' || c == ',' || c == '"' {
-                return Err(IdentityError::MalformedInput);
+                return Err(Error::MalformedInput);
             }
         }
         let is_internationalized = !local_raw.is_ascii();
@@ -673,9 +671,9 @@ impl<'a> MailboxName<'a> {
 }
 
 impl core::str::FromStr for MailboxName<'static> {
-    type Err = IdentityError;
+    type Err = Error;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
+    fn from_str(s: &str) -> core::result::Result<Self, Self::Err> {
         MailboxName::parse(s).map(MailboxName::into_owned)
     }
 }
@@ -688,14 +686,14 @@ impl core::fmt::Display for MailboxName<'_> {
 
 /// Validate an ASCII local-part against the `atext` rule of RFC 5322
 /// §3.2.3 (extended with `.` as a separator per §3.2.3 "dot-atom").
-fn validate_ascii_local_part(s: &str) -> Result<(), IdentityError> {
+fn validate_ascii_local_part(s: &str) -> Result<()> {
     if s.is_empty() {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     // RFC 5322 §3.2.3 dot-atom: at least one atext, separated by single
     // dots; cannot start or end with `.`, cannot have consecutive dots.
     if s.starts_with('.') || s.ends_with('.') || s.contains("..") {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     for &b in s.as_bytes() {
         let ok = b.is_ascii_alphanumeric()
@@ -722,7 +720,7 @@ fn validate_ascii_local_part(s: &str) -> Result<(), IdentityError> {
                     | b'.'
             );
         if !ok {
-            return Err(IdentityError::MalformedInput);
+            return Err(Error::MalformedInput);
         }
     }
     Ok(())
@@ -759,7 +757,7 @@ fn validate_ascii_local_part(s: &str) -> Result<(), IdentityError> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
-pub enum IdentityError {
+pub enum Error {
     /// Input string did not parse as the expected identity form.
     MalformedInput,
     /// The certificate's Subject Alternative Name extension was present
@@ -790,11 +788,19 @@ pub enum IdentityError {
     DuplicateSan,
 }
 
+/// A [`Result`](core::result::Result) whose error is this crate's
+/// [`Error`].
+///
+/// Every crate in this workspace whose error type is named `Error`
+/// carries this alias; see `PKIX-s5dj` for the rule and for why the
+/// crates with several error types deliberately do not.
+pub type Result<T> = core::result::Result<T, Error>;
+
 /// Human-readable text for a log or a message to a person.
 ///
-/// Not stable across releases: see [`IdentityError`] on what is and is
+/// Not stable across releases: see [`Error`] on what is and is
 /// not part of the contract.
-impl core::fmt::Display for IdentityError {
+impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::MalformedInput => f.write_str("malformed identity input"),
@@ -815,7 +821,7 @@ impl core::fmt::Display for IdentityError {
     }
 }
 
-impl core::error::Error for IdentityError {}
+impl core::error::Error for Error {}
 
 /// Which SAN entry satisfied a match, borrowed from the
 /// [`CertIdentities`] it came from.
@@ -866,7 +872,7 @@ pub enum SanMatch<'a> {
 ///             log::info!("{candidate} matched via {pattern}");
 ///         }
 ///         Ok(m) => log::info!("{candidate} matched {m:?}"),
-///         Err(IdentityError::NoMatchingSan) => continue,
+///         Err(Error::NoMatchingSan) => continue,
 ///         Err(e) => return Err(e),
 ///     }
 /// }
@@ -881,12 +887,12 @@ impl CertIdentities {
     ///
     /// # Errors
     ///
-    /// [`IdentityError::MissingSan`] when the extension is absent,
-    /// [`IdentityError::DuplicateSan`] when it appears more than once,
-    /// and [`IdentityError::MalformedSan`] when it does not decode —
+    /// [`Error::MissingSan`] when the extension is absent,
+    /// [`Error::DuplicateSan`] when it appears more than once,
+    /// and [`Error::MalformedSan`] when it does not decode —
     /// the same three the `verify_*` functions report, raised once here
     /// instead of once per question.
-    pub fn from_cert(cert: &Certificate) -> Result<Self, IdentityError> {
+    pub fn from_cert(cert: &Certificate) -> Result<Self> {
         Ok(Self {
             san: find_san(cert)?,
         })
@@ -934,8 +940,8 @@ impl CertIdentities {
     ///
     /// # Errors
     ///
-    /// [`IdentityError::NoMatchingSan`] when no entry matches.
-    pub fn match_dns_name(&self, name: &ServerName<'_>) -> Result<SanMatch<'_>, IdentityError> {
+    /// [`Error::NoMatchingSan`] when no entry matches.
+    pub fn match_dns_name(&self, name: &ServerName<'_>) -> Result<SanMatch<'_>> {
         match &name.repr {
             ServerNameRepr::Dns(target) => {
                 for entry in self.san.0.iter() {
@@ -961,7 +967,7 @@ impl CertIdentities {
                 }
             }
         }
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     }
 
     /// Match a mailbox identity, reporting which entry bound it.
@@ -970,8 +976,8 @@ impl CertIdentities {
     ///
     /// # Errors
     ///
-    /// [`IdentityError::NoMatchingSan`] when no entry matches.
-    pub fn match_mailbox(&self, mailbox: &MailboxName<'_>) -> Result<SanMatch<'_>, IdentityError> {
+    /// [`Error::NoMatchingSan`] when no entry matches.
+    pub fn match_mailbox(&self, mailbox: &MailboxName<'_>) -> Result<SanMatch<'_>> {
         for entry in self.san.0.iter() {
             if !san_entry_matches_mailbox(entry, mailbox) {
                 continue;
@@ -984,21 +990,21 @@ impl CertIdentities {
                 GeneralName::OtherName(other) => {
                     match der::asn1::Utf8StringRef::try_from(&other.value) {
                         Ok(s) => SanMatch::SmtpUtf8Mailbox(s.as_str()),
-                        Err(_) => return Err(IdentityError::MalformedSan),
+                        Err(_) => return Err(Error::MalformedSan),
                     }
                 }
-                _ => return Err(IdentityError::NoMatchingSan),
+                _ => return Err(Error::NoMatchingSan),
             });
         }
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     }
 }
 
 /// Verify that `cert` authorizes `name` per RFC 6125 §6.4.
 ///
 /// Walks `cert`'s Subject Alternative Name extension. Returns `Ok(())`
-/// if any SAN entry matches `name`; otherwise [`IdentityError::NoMatchingSan`]
-/// or [`IdentityError::MissingSan`].
+/// if any SAN entry matches `name`; otherwise [`Error::NoMatchingSan`]
+/// or [`Error::MissingSan`].
 ///
 /// Matching rules:
 ///
@@ -1018,7 +1024,7 @@ impl CertIdentities {
 /// Does **not** consult the certificate's Subject DN CN attribute — CN
 /// fallback was deprecated by RFC 6125 §6.4.4 and is intentionally not
 /// performed. A certificate that carries identity only in its CN is
-/// rejected with [`IdentityError::MissingSan`].
+/// rejected with [`Error::MissingSan`].
 ///
 /// SMTP DANE is the one exception, because RFC 7672 §3.2.3 still requires
 /// CN fallback for MTA-to-MTA delivery. That rule lives in
@@ -1026,13 +1032,13 @@ impl CertIdentities {
 ///
 /// # Errors
 ///
-/// - [`IdentityError::MissingSan`] — the certificate has no SAN
+/// - [`Error::MissingSan`] — the certificate has no SAN
 ///   extension at all.
-/// - [`IdentityError::MalformedSan`] — the SAN extension is present but
+/// - [`Error::MalformedSan`] — the SAN extension is present but
 ///   cannot be parsed as a valid `SubjectAltName` SEQUENCE.
-/// - [`IdentityError::NoMatchingSan`] — the SAN extension is present and
+/// - [`Error::NoMatchingSan`] — the SAN extension is present and
 ///   well-formed, but no entry matches the requested identity.
-pub fn verify_dns_name(cert: &Certificate, name: &ServerName<'_>) -> Result<(), IdentityError> {
+pub fn verify_dns_name(cert: &Certificate, name: &ServerName<'_>) -> Result<()> {
     // Delegates so there is one matching implementation rather than two
     // that can drift. A caller who wants to know WHICH entry matched, or
     // who is asking about several identities and does not want to decode
@@ -1113,19 +1119,16 @@ pub fn verify_dns_name(cert: &Certificate, name: &ServerName<'_>) -> Result<(), 
 ///
 /// # Errors
 ///
-/// - [`IdentityError::MissingSan`] — the certificate presents no identity at
+/// - [`Error::MissingSan`] — the certificate presents no identity at
 ///   all: no SAN DNS-ID and no usable `commonName`.
-/// - [`IdentityError::MalformedSan`] — a SAN extension is present but cannot
+/// - [`Error::MalformedSan`] — a SAN extension is present but cannot
 ///   be parsed.
-/// - [`IdentityError::NoMatchingSan`] — an identity was presented, as DNS-IDs
+/// - [`Error::NoMatchingSan`] — an identity was presented, as DNS-IDs
 ///   or as a CN, but none matched `name`. The variant does not distinguish
 ///   which form was tried: to a caller both mean the server is not the one
 ///   named, and RFC 7672's logging requirements turn on whether the lookup
 ///   was secure rather than on which identifier form failed.
-pub fn verify_dns_name_with_cn_fallback(
-    cert: &Certificate,
-    name: &ServerName<'_>,
-) -> Result<(), IdentityError> {
+pub fn verify_dns_name_with_cn_fallback(cert: &Certificate, name: &ServerName<'_>) -> Result<()> {
     // IP literals: nothing in RFC 7672 §3.2.3 concerns them.
     let ServerNameRepr::Dns(target) = &name.repr else {
         return verify_dns_name(cert, name);
@@ -1140,7 +1143,7 @@ pub fn verify_dns_name_with_cn_fallback(
             .0
             .iter()
             .any(|entry| matches!(entry, GeneralName::DnsName(_))),
-        Err(IdentityError::MissingSan) => false,
+        Err(Error::MissingSan) => false,
         Err(other) => return Err(other),
     };
 
@@ -1169,9 +1172,9 @@ pub fn verify_dns_name_with_cn_fallback(
     }
 
     if saw_a_common_name {
-        Err(IdentityError::NoMatchingSan)
+        Err(Error::NoMatchingSan)
     } else {
-        Err(IdentityError::MissingSan)
+        Err(Error::MissingSan)
     }
 }
 
@@ -1203,8 +1206,8 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 /// Walks `cert`'s Subject Alternative Name extension for `rfc822Name`
 /// (ASCII mailbox) and `otherName` with the SmtpUTF8Mailbox OID
 /// `1.3.6.1.5.5.7.8.9` (internationalized mailbox). Returns `Ok(())` if
-/// any entry matches `mailbox`; otherwise [`IdentityError::NoMatchingSan`]
-/// or [`IdentityError::MissingSan`].
+/// any entry matches `mailbox`; otherwise [`Error::NoMatchingSan`]
+/// or [`Error::MissingSan`].
 ///
 /// Matching rules:
 ///
@@ -1228,11 +1231,11 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 ///
 /// # Errors
 ///
-/// - [`IdentityError::MissingSan`] — the certificate has no SAN extension.
-/// - [`IdentityError::MalformedSan`] — the SAN **extension** is present
+/// - [`Error::MissingSan`] — the certificate has no SAN extension.
+/// - [`Error::MalformedSan`] — the SAN **extension** is present
 ///   but cannot be parsed. An individual malformed *entry* does not
 ///   produce this; see below.
-/// - [`IdentityError::NoMatchingSan`] — the SAN extension is well-formed
+/// - [`Error::NoMatchingSan`] — the SAN extension is well-formed
 ///   but no entry matches.
 ///
 /// # A malformed entry is skipped, not reported
@@ -1253,9 +1256,9 @@ fn directory_string_as_str(value: &der::Any) -> Option<&str> {
 /// Distinguishing them means returning per-entry outcomes rather than a
 /// single verdict, which is a larger API than this function.
 ///
-/// [`NoMatchingSan`]: IdentityError::NoMatchingSan
-/// [`MalformedSan`]: IdentityError::MalformedSan
-pub fn verify_mailbox(cert: &Certificate, mailbox: &MailboxName<'_>) -> Result<(), IdentityError> {
+/// [`NoMatchingSan`]: Error::NoMatchingSan
+/// [`MalformedSan`]: Error::MalformedSan
+pub fn verify_mailbox(cert: &Certificate, mailbox: &MailboxName<'_>) -> Result<()> {
     // See `verify_dns_name` on why this delegates.
     CertIdentities::from_cert(cert)?
         .match_mailbox(mailbox)
@@ -1317,9 +1320,9 @@ fn san_entry_matches_mailbox(entry: &GeneralName, target: &MailboxName<'_>) -> b
 /// Decode an [`der::Any`] that wraps a `UTF8String` into its contained
 /// string. Used to extract the inner mailbox bytes from an
 /// `otherName(SmtpUTF8Mailbox)` SAN entry.
-fn decode_utf8_string_any(any: &der::Any) -> Result<alloc::string::String, IdentityError> {
+fn decode_utf8_string_any(any: &der::Any) -> Result<alloc::string::String> {
     use der::asn1::Utf8StringRef;
-    let s = Utf8StringRef::try_from(any).map_err(|_| IdentityError::MalformedSan)?;
+    let s = Utf8StringRef::try_from(any).map_err(|_| Error::MalformedSan)?;
     Ok(s.as_str().into())
 }
 
@@ -1406,19 +1409,19 @@ fn matches_smtp_utf8_mailbox(san_value: &str, target: &MailboxName<'_>) -> bool 
 /// Pure-ASCII inputs are LDH-validated and lower-cased; non-ASCII
 /// inputs are A-label-encoded via UTS #46, then held to the same
 /// ASCII rules.
-fn normalize_dns_name(name: &str) -> Result<Cow<'_, str>, IdentityError> {
+fn normalize_dns_name(name: &str) -> Result<Cow<'_, str>> {
     if name.is_empty() {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     if name.contains('*') {
         // Wildcards are only meaningful as SAN entries on a cert, not as
         // a target identity to match against. RFC 6125 §7.2.
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     // Strip a single trailing dot (absolute form, RFC 1035 §5.1).
     let trimmed = name.strip_suffix('.').unwrap_or(name);
     if trimmed.is_empty() {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     if trimmed.is_ascii() {
         validate_ascii_dns(trimmed)?;
@@ -1456,7 +1459,7 @@ fn normalize_dns_name(name: &str) -> Result<Cow<'_, str>, IdentityError> {
         // pseudo-hosts used by various TXT record-based protocols" --
         // and a name-matching library that cannot express a name a CA
         // has already issued for is useless at the only job it has.
-        let ascii = idna::domain_to_ascii(trimmed).map_err(|_| IdentityError::MalformedInput)?;
+        let ascii = idna::domain_to_ascii(trimmed).map_err(|_| Error::MalformedInput)?;
         validate_ascii_dns(&ascii)?;
         Ok(Cow::Owned(ascii))
     }
@@ -1464,9 +1467,9 @@ fn normalize_dns_name(name: &str) -> Result<Cow<'_, str>, IdentityError> {
 
 /// Validate an already-ASCII DNS name against RFC 1035 LDH rules and
 /// length limits. The input must not contain a trailing dot.
-fn validate_ascii_dns(name: &str) -> Result<(), IdentityError> {
+fn validate_ascii_dns(name: &str) -> Result<()> {
     if name.len() > DNS_NAME_MAX_LEN {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     let mut label_start = 0usize;
     let bytes = name.as_bytes();
@@ -1480,12 +1483,12 @@ fn validate_ascii_dns(name: &str) -> Result<(), IdentityError> {
     validate_ascii_label(&bytes[label_start..])
 }
 
-fn validate_ascii_label(label: &[u8]) -> Result<(), IdentityError> {
+fn validate_ascii_label(label: &[u8]) -> Result<()> {
     if label.is_empty() || label.len() > DNS_LABEL_MAX_LEN {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     if label[0] == b'-' || label[label.len() - 1] == b'-' {
-        return Err(IdentityError::MalformedInput);
+        return Err(Error::MalformedInput);
     }
     for &b in label {
         if !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -1503,7 +1506,7 @@ fn validate_ascii_label(label: &[u8]) -> Result<(), IdentityError> {
             // RFC 1035 because `_` appears in names certificates are
             // issued for -- `_dmarc`, service labels, and the
             // underscore-prefixed names RFC 8552 registers.
-            return Err(IdentityError::MalformedInput);
+            return Err(Error::MalformedInput);
         }
     }
     Ok(())
@@ -1761,22 +1764,22 @@ fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
 // SAN extension extraction
 // ---------------------------------------------------------------------------
 
-fn find_san(cert: &Certificate) -> Result<SubjectAltName, IdentityError> {
+fn find_san(cert: &Certificate) -> Result<SubjectAltName> {
     let exts = cert
         .tbs_certificate()
         .extensions()
-        .ok_or(IdentityError::MissingSan)?;
+        .ok_or(Error::MissingSan)?;
     // Counted rather than found: `find` would silently take the first of
     // several, and which instance a validator reads is exactly the thing
     // an attacker exploits when two implementations choose differently.
     // `pkix-path::check_duplicate_extensions` rejects these during path
     // validation; this keeps the standalone path in agreement.
     let mut found = exts.iter().filter(|e| e.extn_id == OID_SUBJECT_ALT_NAME);
-    let ext = found.next().ok_or(IdentityError::MissingSan)?;
+    let ext = found.next().ok_or(Error::MissingSan)?;
     if found.next().is_some() {
-        return Err(IdentityError::DuplicateSan);
+        return Err(Error::DuplicateSan);
     }
-    SubjectAltName::from_der(ext.extn_value.as_bytes()).map_err(|_| IdentityError::MalformedSan)
+    SubjectAltName::from_der(ext.extn_value.as_bytes()).map_err(|_| Error::MalformedSan)
 }
 
 #[cfg(test)]
@@ -1816,25 +1819,19 @@ mod tests {
 
     #[test]
     fn dns_name_rejects_empty() {
-        assert_eq!(
-            ServerName::dns_name("").err(),
-            Some(IdentityError::MalformedInput),
-        );
-        assert_eq!(
-            ServerName::dns_name(".").err(),
-            Some(IdentityError::MalformedInput),
-        );
+        assert_eq!(ServerName::dns_name("").err(), Some(Error::MalformedInput),);
+        assert_eq!(ServerName::dns_name(".").err(), Some(Error::MalformedInput),);
     }
 
     #[test]
     fn dns_name_rejects_leading_or_embedded_dot() {
         assert_eq!(
             ServerName::dns_name(".example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         assert_eq!(
             ServerName::dns_name("foo..bar").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -1843,23 +1840,20 @@ mod tests {
         // Wildcards belong on certs, not on target identities.
         assert_eq!(
             ServerName::dns_name("*.example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
-        assert_eq!(
-            ServerName::dns_name("*").err(),
-            Some(IdentityError::MalformedInput),
-        );
+        assert_eq!(ServerName::dns_name("*").err(), Some(Error::MalformedInput),);
     }
 
     #[test]
     fn dns_name_rejects_hyphen_at_label_boundary() {
         assert_eq!(
             ServerName::dns_name("-bad.example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         assert_eq!(
             ServerName::dns_name("bad-.example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -1871,13 +1865,13 @@ mod tests {
         assert!(long.len() == 254);
         assert_eq!(
             ServerName::dns_name(&long).err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         // Single label over 63 octets.
         let toolong_label = "x".repeat(64) + ".example.com";
         assert_eq!(
             ServerName::dns_name(&toolong_label).err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2118,16 +2112,16 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // IdentityError Display
+    // Error Display
     // -----------------------------------------------------------------
 
     #[test]
     fn identity_error_display_covers_all_variants() {
         for err in [
-            IdentityError::MalformedInput,
-            IdentityError::NoMatchingSan,
-            IdentityError::MissingSan,
-            IdentityError::MalformedSan,
+            Error::MalformedInput,
+            Error::NoMatchingSan,
+            Error::MissingSan,
+            Error::MalformedSan,
         ] {
             let s = alloc::format!("{err}");
             assert!(!s.is_empty());
@@ -2177,7 +2171,7 @@ mod tests {
     fn mailbox_parse_rejects_missing_at() {
         assert_eq!(
             MailboxName::parse("alice.example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2185,23 +2179,20 @@ mod tests {
     fn mailbox_parse_rejects_empty_parts() {
         assert_eq!(
             MailboxName::parse("@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         assert_eq!(
             MailboxName::parse("alice@").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
-        assert_eq!(
-            MailboxName::parse("@").err(),
-            Some(IdentityError::MalformedInput)
-        );
+        assert_eq!(MailboxName::parse("@").err(), Some(Error::MalformedInput));
     }
 
     #[test]
     fn mailbox_parse_rejects_whitespace_in_local() {
         assert_eq!(
             MailboxName::parse("a b@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2209,7 +2200,7 @@ mod tests {
     fn mailbox_parse_rejects_quoted_local() {
         assert_eq!(
             MailboxName::parse("\"a b\"@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2217,7 +2208,7 @@ mod tests {
     fn mailbox_parse_rejects_double_at() {
         assert_eq!(
             MailboxName::parse("a@b@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2225,15 +2216,15 @@ mod tests {
     fn mailbox_parse_rejects_leading_or_double_dot_in_local() {
         assert_eq!(
             MailboxName::parse(".alice@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         assert_eq!(
             MailboxName::parse("alice.@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         assert_eq!(
             MailboxName::parse("ali..ce@example.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2253,11 +2244,11 @@ mod tests {
     fn mailbox_parse_rejects_bad_domain() {
         assert_eq!(
             MailboxName::parse("alice@-bad.com").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
         assert_eq!(
             MailboxName::parse("alice@..").err(),
-            Some(IdentityError::MalformedInput),
+            Some(Error::MalformedInput),
         );
     }
 
@@ -2282,7 +2273,7 @@ mod tests {
             let s = alloc::format!("用户{ch}x@example.com");
             assert_eq!(
                 MailboxName::parse(&s).err(),
-                Some(IdentityError::MalformedInput),
+                Some(Error::MalformedInput),
                 "should reject {ch:?} in a non-ASCII local-part"
             );
         }

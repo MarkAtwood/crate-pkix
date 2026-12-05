@@ -31,7 +31,7 @@ use pkix_mta_sts_http::{PolicyFetcher, fetch_and_record};
 use pkix_mta_sts_resolver::MtaStsResolver;
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let domains: Vec<String> = std::env::args().skip(1).collect();
     if domains.is_empty() {
         eprintln!("usage: discover <domain>...");

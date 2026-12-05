@@ -5,7 +5,7 @@
 //! behaviour that needs a live server — redirects not followed, the
 //! destination policy — is in `live_server.rs`.
 
-use pkix_mta_sts_http::{FetchError, FetcherConfig, policy_request_url, well_known_path};
+use pkix_mta_sts_http::{Error, FetcherConfig, policy_request_url, well_known_path};
 
 // ---------------------------------------------------------------------------
 // §3.3 status rules
@@ -18,9 +18,9 @@ use pkix_mta_sts_http::{FetchError, FetcherConfig, policy_request_url, well_know
 /// seeing it must not conclude the domain has no policy.
 #[test]
 fn a_redirect_is_reported_as_refused_not_as_absent() {
-    let e = FetchError::RedirectRefused(301);
+    let e = Error::RedirectRefused(301);
     assert!(e.to_string().contains("forbids"), "{e}");
-    assert_ne!(e, FetchError::HttpStatus(301));
+    assert_ne!(e, Error::HttpStatus(301));
 }
 
 // ---------------------------------------------------------------------------
@@ -80,7 +80,7 @@ fn a_subdomain_gets_its_own_policy_host() {
 fn a_malformed_policy_exposes_the_parse_error_as_its_source() {
     use std::error::Error as _;
     let inner = pkix_mta_sts::PolicyError::MissingMode;
-    let e = FetchError::Malformed(inner.clone());
+    let e = Error::Malformed(inner.clone());
     assert_eq!(e.source().map(ToString::to_string), Some(inner.to_string()));
     assert!(
         !e.to_string().ends_with(&inner.to_string())
@@ -95,8 +95,8 @@ fn a_malformed_policy_exposes_the_parse_error_as_its_source() {
 /// recipient domain, the other is a network problem.
 #[test]
 fn a_destination_refusal_is_distinct_from_a_transport_failure() {
-    let refused = FetchError::DestinationRefused(String::from("mta-sts.x.test"));
-    let transport = FetchError::Transport(String::from("mta-sts.x.test"));
+    let refused = Error::DestinationRefused(String::from("mta-sts.x.test"));
+    let transport = Error::Transport(String::from("mta-sts.x.test"));
     assert_ne!(refused, transport);
     assert!(refused.to_string().contains("refused"));
 }
@@ -113,7 +113,7 @@ fn check_status_accepts_only_200() {
     for code in [201, 204, 400, 403, 404, 410, 500, 502, 503] {
         assert_eq!(
             check_status(code),
-            Err(FetchError::HttpStatus(code)),
+            Err(Error::HttpStatus(code)),
             "HTTP {code} is not a policy"
         );
     }
@@ -126,7 +126,7 @@ fn check_status_reports_every_3xx_as_a_refused_redirect() {
     for code in [300, 301, 302, 303, 307, 308, 399] {
         assert_eq!(
             check_status(code),
-            Err(FetchError::RedirectRefused(code)),
+            Err(Error::RedirectRefused(code)),
             "HTTP {code} must be a refused redirect"
         );
     }
@@ -172,7 +172,7 @@ fn check_media_type_refuses_non_text_types() {
         assert!(
             matches!(
                 check_media_type(Some(ct), true),
-                Err(FetchError::UnexpectedMediaType(_))
+                Err(Error::UnexpectedMediaType(_))
             ),
             "{ct:?} must be refused"
         );

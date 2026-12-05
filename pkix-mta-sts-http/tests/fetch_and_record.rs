@@ -10,7 +10,7 @@
 #![cfg(feature = "client-ureq")]
 
 use pkix_mta_sts::{InMemoryPolicyStore, PolicyStore, in_backoff};
-use pkix_mta_sts_http::{FetchError, PolicyFetcher, fetch_and_record};
+use pkix_mta_sts_http::{Error, PolicyFetcher, fetch_and_record};
 
 const NOW: u64 = 1_700_000_000;
 const BACKOFF: u64 = 300;
@@ -32,7 +32,7 @@ fn a_failed_fetch_is_recorded_for_the_backoff() {
 
     let got = fetch_and_record(&fetcher, &store, "localhost", "abc123", NOW);
     assert!(
-        matches!(got, Err(FetchError::DestinationRefused(_))),
+        matches!(got, Err(Error::DestinationRefused(_))),
         "expected the loopback policy host to be refused, got {got:?}"
     );
 

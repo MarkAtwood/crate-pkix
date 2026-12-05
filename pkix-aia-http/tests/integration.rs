@@ -17,7 +17,7 @@
 //! `mock.assert()`) for the HTTP-shape assertions; bytes echoed
 //! verbatim from the mock body for the payload assertions.
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_aia_http::{DEFAULT_MAX_RESPONSE_SIZE, HttpFetcher};
 
 // A small DER-shaped byte blob the mock returns. We do not assert

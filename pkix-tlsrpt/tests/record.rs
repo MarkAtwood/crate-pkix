@@ -1,6 +1,6 @@
 //! The `_smtp._tls` TXT record — RFC 8460 §3.
 
-use pkix_tlsrpt::{ReportingEndpoint, TlsRptError, TlsRptRecord, txt_name};
+use pkix_tlsrpt::{Error, ReportingEndpoint, TlsRptRecord, txt_name};
 
 fn rec(text: &str) -> TlsRptRecord {
     TlsRptRecord::parse(text).expect("record should parse")
@@ -89,7 +89,7 @@ fn an_unsupported_scheme_alongside_a_usable_one_keeps_the_usable_one() {
 fn only_unsupported_schemes_is_reported_as_a_scheme_error() {
     assert_eq!(
         TlsRptRecord::parse("v=TLSRPTv1; rua=ftp://nope.example.com"),
-        Err(TlsRptError::UnsupportedUriScheme(String::from(
+        Err(Error::UnsupportedUriScheme(String::from(
             "ftp://nope.example.com"
         )))
     );
@@ -104,7 +104,7 @@ fn only_unsupported_schemes_is_reported_as_a_scheme_error() {
 fn plain_http_is_not_a_supported_scheme() {
     assert!(matches!(
         TlsRptRecord::parse("v=TLSRPTv1; rua=http://reporting.example.com/x"),
-        Err(TlsRptError::UnsupportedUriScheme(_))
+        Err(Error::UnsupportedUriScheme(_))
     ));
 }
 
@@ -127,7 +127,7 @@ fn uri_schemes_are_matched_case_insensitively() {
 fn an_empty_mailto_address_is_refused() {
     assert!(matches!(
         TlsRptRecord::parse("v=TLSRPTv1; rua=mailto:"),
-        Err(TlsRptError::UnsupportedUriScheme(_))
+        Err(Error::UnsupportedUriScheme(_))
     ));
 }
 
@@ -138,21 +138,15 @@ fn an_empty_mailto_address_is_refused() {
 /// `rua` is required; a record without one names nowhere to report.
 #[test]
 fn rua_is_required() {
-    assert_eq!(
-        TlsRptRecord::parse("v=TLSRPTv1;"),
-        Err(TlsRptError::MissingRua)
-    );
-    assert_eq!(
-        TlsRptRecord::parse("v=TLSRPTv1"),
-        Err(TlsRptError::MissingRua)
-    );
+    assert_eq!(TlsRptRecord::parse("v=TLSRPTv1;"), Err(Error::MissingRua));
+    assert_eq!(TlsRptRecord::parse("v=TLSRPTv1"), Err(Error::MissingRua));
 }
 
 #[test]
 fn an_empty_rua_is_refused() {
     assert_eq!(
         TlsRptRecord::parse("v=TLSRPTv1; rua="),
-        Err(TlsRptError::EmptyRua)
+        Err(Error::EmptyRua)
     );
 }
 
@@ -168,7 +162,7 @@ fn a_record_not_beginning_with_the_version_tag_is_not_a_tlsrpt_record() {
     ] {
         assert_eq!(
             TlsRptRecord::parse(bad),
-            Err(TlsRptError::NoTlsRptRecord),
+            Err(Error::NoTlsRptRecord),
             "{bad:?} is not a TLSRPT record"
         );
     }
@@ -190,7 +184,7 @@ fn unknown_fields_must_be_ignored() {
 fn a_line_without_an_equals_is_malformed() {
     assert_eq!(
         TlsRptRecord::parse("v=TLSRPTv1; rua=mailto:a@example.com; garbage"),
-        Err(TlsRptError::MalformedField(String::from("garbage")))
+        Err(Error::MalformedField(String::from("garbage")))
     );
 }
 
@@ -222,7 +216,7 @@ fn two_tlsrpt_records_are_ambiguous_rather_than_resolved() {
             "v=TLSRPTv1; rua=mailto:a@example.com",
             "v=TLSRPTv1; rua=mailto:b@example.com",
         ]),
-        Err(TlsRptError::MultipleTlsRptRecords(2))
+        Err(Error::MultipleTlsRptRecords(2))
     );
 }
 
@@ -230,9 +224,9 @@ fn two_tlsrpt_records_are_ambiguous_rather_than_resolved() {
 fn no_tlsrpt_record_among_several_is_reported_as_none() {
     assert_eq!(
         TlsRptRecord::select(["v=spf1 -all", "unrelated"]),
-        Err(TlsRptError::NoTlsRptRecord)
+        Err(Error::NoTlsRptRecord)
     );
-    assert_eq!(TlsRptRecord::select([]), Err(TlsRptError::NoTlsRptRecord));
+    assert_eq!(TlsRptRecord::select([]), Err(Error::NoTlsRptRecord));
 }
 
 // ---------------------------------------------------------------------------
@@ -289,7 +283,7 @@ fn the_discard_test_applies_to_split_strings() {
 fn a_non_utf8_record_is_not_a_tlsrpt_record() {
     assert_eq!(
         TlsRptRecord::from_txt_strings(&[b"v=TLSRPTv1; rua=mailto:\xff\xfe"]),
-        Err(TlsRptError::NoTlsRptRecord)
+        Err(Error::NoTlsRptRecord)
     );
 }
 

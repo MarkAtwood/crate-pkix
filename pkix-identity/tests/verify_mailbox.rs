@@ -9,7 +9,7 @@
 //! validate chains, so no chain context is needed.
 
 use der::Decode as _;
-use pkix_identity::{IdentityError, MailboxName, verify_mailbox};
+use pkix_identity::{Error, MailboxName, verify_mailbox};
 use x509_cert::Certificate;
 
 fn load(name: &str) -> Certificate {
@@ -34,10 +34,7 @@ fn rfc822_local_part_case_sensitive() {
     // SAN entry is `alice@example.com`; target is `Alice@...` — must NOT match.
     let cert = load("san-rfc822.der");
     let mailbox = MailboxName::parse("Alice@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -60,20 +57,14 @@ fn rfc822_domain_case_insensitive_san() {
 fn rfc822_mismatch_local() {
     let cert = load("san-rfc822.der");
     let mailbox = MailboxName::parse("bob@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 #[test]
 fn rfc822_mismatch_domain() {
     let cert = load("san-rfc822.der");
     let mailbox = MailboxName::parse("alice@other.example").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 // ---------------------------------------------------------------------------
@@ -96,10 +87,7 @@ fn smtputf8_local_part_case_sensitive() {
     // Substitute one of the characters with a visually-similar but
     // distinct UTF-8 codepoint — should not match.
     let mailbox = MailboxName::parse("用戶@example.com").unwrap(); // 戶 != 户
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -111,10 +99,7 @@ fn smtputf8_ascii_local_part_u_label_san_does_not_match_u_label_target() {
     // local-part + U-label domain) is covered in `review_identity.rs`.
     let cert = load("san-smtputf8-u-label-domain.der");
     let mailbox = MailboxName::parse("user@bücher.example").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -123,10 +108,7 @@ fn smtputf8_ascii_local_part_u_label_san_does_not_match_a_label_target() {
     // does not bind either.
     let cert = load("san-smtputf8-u-label-domain.der");
     let mailbox = MailboxName::parse("user@xn--bcher-kva.example").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -136,10 +118,7 @@ fn ascii_target_does_not_match_smtputf8_san() {
     // (different local-part, even though the SAN domain is ASCII).
     let cert = load("san-smtputf8.der");
     let mailbox = MailboxName::parse("user@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 #[test]
@@ -149,10 +128,7 @@ fn internationalized_target_does_not_match_rfc822_san() {
     // IA5String (ASCII-only on the wire).
     let cert = load("san-rfc822.der");
     let mailbox = MailboxName::parse("用户@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 // ---------------------------------------------------------------------------
@@ -177,10 +153,7 @@ fn mixed_mailbox_san_matches_utf8_path() {
 fn mixed_mailbox_san_rejects_unrelated_mailbox() {
     let cert = load("san-mailbox-mixed.der");
     let mailbox = MailboxName::parse("bob@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }
 
 // ---------------------------------------------------------------------------
@@ -191,10 +164,7 @@ fn mixed_mailbox_san_rejects_unrelated_mailbox() {
 fn missing_san_returns_missing_san() {
     let cert = load("san-missing.der");
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::MissingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::MissingSan));
 }
 
 /// A legacy `emailAddress` in the subject DN is not an identity.
@@ -220,7 +190,7 @@ fn a_dn_email_address_is_not_consulted() {
     let mailbox = MailboxName::parse("alice@example.com").unwrap();
     assert_eq!(
         verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::MissingSan),
+        Err(Error::MissingSan),
         "the DN carries this exact mailbox; only the SAN may supply one"
     );
 }
@@ -231,8 +201,5 @@ fn dns_only_san_returns_no_matching_san_for_mailbox_target() {
     // find no rfc822/otherName entries.
     let cert = load("san-exact-dns.der");
     let mailbox = MailboxName::parse("anyone@example.com").unwrap();
-    assert_eq!(
-        verify_mailbox(&cert, &mailbox),
-        Err(IdentityError::NoMatchingSan)
-    );
+    assert_eq!(verify_mailbox(&cert, &mailbox), Err(Error::NoMatchingSan));
 }

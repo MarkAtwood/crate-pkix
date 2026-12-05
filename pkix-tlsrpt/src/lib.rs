@@ -53,7 +53,7 @@
 //! dependency this crate does not otherwise want, and
 //! [`ReportFilename::extension`] already distinguishes the two cases.
 
-// Documentation links to `pkix_mta_sts_http::FetchError`, which sits
+// Documentation links to `pkix_mta_sts_http::Error`, which sits
 // behind `mta-sts-http`. Without it the item does not exist, so the
 // link cannot resolve and `cargo doc` on a consumer's own feature
 // selection reports an error.
@@ -67,6 +67,7 @@
 #![cfg_attr(not(feature = "mta-sts-http"), allow(rustdoc::broken_intra_doc_links))]
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(missing_docs, rust_2018_idioms)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 extern crate alloc;
@@ -80,7 +81,7 @@ mod record;
 mod report;
 mod result_type;
 
-pub use record::{ReportingEndpoint, TlsRptError, TlsRptRecord};
+pub use record::{Error, ReportingEndpoint, TlsRptRecord};
 pub use report::{
     DateRange, FailureDetail, PolicyBlock, PolicyDescriptor, PolicyType, Report, ReportFilename,
     Summary, sts_policy_string,

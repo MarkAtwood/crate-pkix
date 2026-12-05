@@ -1,4 +1,4 @@
-//! JSON serialization round-trip tests for [`pkix_aia::AiaError`].
+//! JSON serialization round-trip tests for [`pkix_aia::Error`].
 //!
 //! Required features: `serde` + `std`. The `[[test]]` entry in
 //! `Cargo.toml` gates this test on both being enabled.
@@ -14,32 +14,32 @@
 //! stability of result-type serializations) and by AGENTS.md
 //! non-negotiable #6 (cache-friendly result types support serde).
 
-use pkix_aia::AiaError;
+use pkix_aia::Error;
 
 /// Helper: serialize → deserialize → compare equal. Returns the
 /// serialized form so the caller can additionally pin its bytes.
-fn round_trip(error: &AiaError) -> String {
+fn round_trip(error: &Error) -> String {
     let json = serde_json::to_string(error).expect("serialize");
-    let back: AiaError = serde_json::from_str(&json).expect("deserialize");
+    let back: Error = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(*error, back, "round-trip identity failed");
     json
 }
 
 #[test]
 fn round_trip_fetching_disabled() {
-    let json = round_trip(&AiaError::FetchingDisabled);
+    let json = round_trip(&Error::FetchingDisabled);
     assert_eq!(json, r#""FetchingDisabled""#);
 }
 
 #[test]
 fn round_trip_http_status() {
-    let json = round_trip(&AiaError::HttpStatus(503));
+    let json = round_trip(&Error::HttpStatus(503));
     assert_eq!(json, r#"{"HttpStatus":503}"#);
 }
 
 #[test]
 fn round_trip_response_too_large() {
-    let json = round_trip(&AiaError::ResponseTooLarge {
+    let json = round_trip(&Error::ResponseTooLarge {
         limit: 65_536,
         actual: 131_072,
     });
@@ -51,7 +51,7 @@ fn round_trip_response_too_large() {
 
 #[test]
 fn round_trip_malformed_certificate() {
-    let json = round_trip(&AiaError::MalformedCertificate(
+    let json = round_trip(&Error::MalformedCertificate(
         "expected SEQUENCE got SET".into(),
     ));
     assert_eq!(
@@ -62,15 +62,13 @@ fn round_trip_malformed_certificate() {
 
 #[test]
 fn round_trip_timeout() {
-    let json = round_trip(&AiaError::Timeout);
+    let json = round_trip(&Error::Timeout);
     assert_eq!(json, r#""Timeout""#);
 }
 
 #[test]
 fn round_trip_uri_unsupported() {
-    let json = round_trip(&AiaError::UriUnsupported(
-        "ldap://ca.example.com/cn=ca".into(),
-    ));
+    let json = round_trip(&Error::UriUnsupported("ldap://ca.example.com/cn=ca".into()));
     assert_eq!(json, r#"{"UriUnsupported":"ldap://ca.example.com/cn=ca"}"#,);
 }
 
@@ -80,7 +78,7 @@ fn round_trip_io_failure() {
     // `kind: std::io::ErrorKind` too, which needed a bespoke serde helper
     // because ErrorKind does not derive Serialize upstream; folding the kind
     // into the message removed that helper and the crate's std feature with
-    // it. See AiaError::IoFailure.
+    // it. See Error::IoFailure.
     for message in [
         "connection refused by 10.0.0.1:443",
         "deadline exceeded after 30s",
@@ -89,7 +87,7 @@ fn round_trip_io_failure() {
         // the message, so this is the shape that now reaches a log.
         "ConnectionRefused: connection refused",
     ] {
-        let error = AiaError::IoFailure(message.into());
+        let error = Error::IoFailure(message.into());
         let json = round_trip(&error);
         assert_eq!(json, format!(r#"{{"IoFailure":"{message}"}}"#));
     }
@@ -102,16 +100,16 @@ fn round_trip_io_failure() {
 #[test]
 fn io_failure_wire_form_is_a_bare_string() {
     let json = r#"{"IoFailure":"anything at all"}"#;
-    let parsed: AiaError = serde_json::from_str(json).expect("deserialize");
-    assert_eq!(parsed, AiaError::IoFailure("anything at all".into()));
+    let parsed: Error = serde_json::from_str(json).expect("deserialize");
+    assert_eq!(parsed, Error::IoFailure("anything at all".into()));
 }
 
-/// Bytewise stability: two equal `AiaError` values produce equal
+/// Bytewise stability: two equal `Error` values produce equal
 /// JSON. This is the property cache-key replay relies on.
 #[test]
 fn equal_errors_produce_equal_json() {
-    let a = AiaError::IoFailure("host unreachable".into());
-    let b = AiaError::IoFailure("host unreachable".into());
+    let a = Error::IoFailure("host unreachable".into());
+    let b = Error::IoFailure("host unreachable".into());
     assert_eq!(a, b);
     assert_eq!(
         serde_json::to_string(&a).expect("a"),

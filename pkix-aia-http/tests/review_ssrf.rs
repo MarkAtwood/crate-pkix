@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_aia_http::HttpFetcher;
 
 /// Spawn a one-shot HTTP/1.1 server answering `response` to the first

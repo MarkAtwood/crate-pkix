@@ -47,10 +47,8 @@ fn successful_outcomes_produce_no_result_type() {
 /// A policy that was served and is not a policy is `sts-policy-invalid`.
 #[test]
 fn a_malformed_policy_is_sts_policy_invalid() {
-    use pkix_mta_sts_http::FetchError;
-    let (t, _) = classify_fetch_error(&FetchError::Malformed(
-        pkix_mta_sts::PolicyError::MissingMode,
-    ));
+    use pkix_mta_sts_http::Error;
+    let (t, _) = classify_fetch_error(&Error::Malformed(pkix_mta_sts::PolicyError::MissingMode));
     assert_eq!(t, ResultType::StsPolicyInvalid);
     assert!(t.is_sts_policy_failure());
 }
@@ -58,15 +56,15 @@ fn a_malformed_policy_is_sts_policy_invalid() {
 /// Failures to retrieve are `sts-policy-fetch-error`.
 #[test]
 fn retrieval_failures_are_sts_policy_fetch_error() {
-    use pkix_mta_sts_http::FetchError;
+    use pkix_mta_sts_http::Error;
     for e in [
-        FetchError::HttpStatus(404),
-        FetchError::HttpStatus(500),
-        FetchError::RedirectRefused(301),
-        FetchError::BodyTooLarge(65_536),
-        FetchError::DestinationRefused(String::from("mta-sts.x.test")),
-        FetchError::Timeout,
-        FetchError::Transport(String::from("connection refused")),
+        Error::HttpStatus(404),
+        Error::HttpStatus(500),
+        Error::RedirectRefused(301),
+        Error::BodyTooLarge(65_536),
+        Error::DestinationRefused(String::from("mta-sts.x.test")),
+        Error::Timeout,
+        Error::Transport(String::from("connection refused")),
     ] {
         let (t, _) = classify_fetch_error(&e);
         assert_eq!(
@@ -86,8 +84,8 @@ fn retrieval_failures_are_sts_policy_fetch_error() {
 /// the path".
 #[test]
 fn a_certificate_failure_is_sts_webpki_invalid() {
-    use pkix_mta_sts_http::FetchError;
-    let (t, _) = classify_fetch_error(&FetchError::TlsValidation(String::from(
+    use pkix_mta_sts_http::Error;
+    let (t, _) = classify_fetch_error(&Error::TlsValidation(String::from(
         "invalid peer certificate: UnknownIssuer",
     )));
     assert_eq!(t, ResultType::StsWebpkiInvalid);
@@ -96,7 +94,7 @@ fn a_certificate_failure_is_sts_webpki_invalid() {
 
 /// Nothing else maps to `sts-webpki-invalid`.
 ///
-/// This was the documented gap until `FetchError` gained a variant for a
+/// This was the documented gap until `Error` gained a variant for a
 /// certificate failure: `Transport` carried both that and a refused
 /// connection, so claiming the stronger type would have told a domain its
 /// certificate was broken whenever its policy host was merely down.
@@ -107,16 +105,16 @@ fn a_certificate_failure_is_sts_webpki_invalid() {
 /// classified a network error as a certificate one, fails here.
 #[test]
 fn only_a_certificate_failure_maps_to_sts_webpki_invalid() {
-    use pkix_mta_sts_http::FetchError;
+    use pkix_mta_sts_http::Error;
     for e in [
-        FetchError::Transport(String::from("connection refused")),
-        FetchError::Transport(String::from("invalid peer certificate: UnknownIssuer")),
-        FetchError::Timeout,
-        FetchError::HttpStatus(500),
-        FetchError::DestinationRefused(String::from("h")),
-        FetchError::UnexpectedMediaType(String::from("text/html")),
-        FetchError::BodyTooLarge(1),
-        FetchError::RedirectRefused(302),
+        Error::Transport(String::from("connection refused")),
+        Error::Transport(String::from("invalid peer certificate: UnknownIssuer")),
+        Error::Timeout,
+        Error::HttpStatus(500),
+        Error::DestinationRefused(String::from("h")),
+        Error::UnexpectedMediaType(String::from("text/html")),
+        Error::BodyTooLarge(1),
+        Error::RedirectRefused(302),
     ] {
         let (t, _) = classify_fetch_error(&e);
         assert_ne!(
@@ -135,12 +133,12 @@ fn only_a_certificate_failure_maps_to_sts_webpki_invalid() {
 /// an error code or error text", which is a classification, not a message.
 #[test]
 fn reason_codes_do_not_leak_the_error_text() {
-    use pkix_mta_sts_http::FetchError;
+    use pkix_mta_sts_http::Error;
     let secret = "https://mta-sts.internal.corp.example/secret-path";
     for e in [
-        FetchError::Transport(String::from(secret)),
-        FetchError::DestinationRefused(String::from(secret)),
-        FetchError::UnexpectedMediaType(String::from(secret)),
+        Error::Transport(String::from(secret)),
+        Error::DestinationRefused(String::from(secret)),
+        Error::UnexpectedMediaType(String::from(secret)),
     ] {
         let (_, code) = classify_fetch_error(&e);
         if let Some(code) = code {
@@ -155,8 +153,8 @@ fn reason_codes_do_not_leak_the_error_text() {
 /// A status code's class is kept, since it is diagnostic and not sensitive.
 #[test]
 fn the_http_status_is_kept_in_the_reason_code() {
-    use pkix_mta_sts_http::FetchError;
-    let (_, code) = classify_fetch_error(&FetchError::HttpStatus(404));
+    use pkix_mta_sts_http::Error;
+    let (_, code) = classify_fetch_error(&Error::HttpStatus(404));
     assert_eq!(code.as_deref(), Some("http-status-404"));
 }
 
@@ -298,7 +296,7 @@ fn broad_labels_always_come_with_a_reason_code() {
         classify_chain_error(&pkix_chain::Error::Revocation(
             pkix_revocation::Error::CrlIssuerMismatch,
         )),
-        classify_fetch_error(&pkix_mta_sts_http::FetchError::Timeout),
+        classify_fetch_error(&pkix_mta_sts_http::Error::Timeout),
         classify_dane_failure(&pkix_chain::SmtpDaneFailure::OnlyPkixUsages),
     ];
     for (t, code) in cases {

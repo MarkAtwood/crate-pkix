@@ -264,7 +264,7 @@ where
     R: AsyncTlsaResolver,
     C: Fn() -> u64 + Send + Sync,
 {
-    async fn resolve(&self, name: &TlsaName) -> Result<TlsaResponse, DaneError> {
+    async fn resolve(&self, name: &TlsaName) -> std::result::Result<TlsaResponse, DaneError> {
         let now = (self.clock)();
 
         // Serve a live entry, and drop an expired one as we pass it so a

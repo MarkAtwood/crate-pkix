@@ -10,7 +10,7 @@
 
 #![cfg(feature = "client-ureq")]
 
-use pkix_mta_sts_http::{FetchError, FetcherConfig, PolicyFetcher};
+use pkix_mta_sts_http::{Error, FetcherConfig, PolicyFetcher};
 
 /// A loopback policy host is refused, not contacted.
 ///
@@ -21,7 +21,7 @@ use pkix_mta_sts_http::{FetchError, FetcherConfig, PolicyFetcher};
 fn a_loopback_policy_host_is_refused() {
     let fetcher = PolicyFetcher::new();
     match fetcher.fetch("localhost") {
-        Err(FetchError::DestinationRefused(msg)) => {
+        Err(Error::DestinationRefused(msg)) => {
             assert!(
                 msg.contains("mta-sts.localhost"),
                 "the refusal should name the host it refused: {msg}"
@@ -45,7 +45,7 @@ fn with_the_guard_disabled_the_fetch_is_attempted() {
     });
     let got = fetcher.fetch("localhost");
     assert!(
-        !matches!(got, Err(FetchError::DestinationRefused(_))),
+        !matches!(got, Err(Error::DestinationRefused(_))),
         "with the guard off nothing should be refused on address grounds; got {got:?}"
     );
     assert!(

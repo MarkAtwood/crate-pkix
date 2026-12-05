@@ -24,8 +24,7 @@
 
 use der::Decode as _;
 use pkix_identity::{
-    CertIdentities, IdentityError, MailboxName, SanMatch, ServerName, verify_dns_name,
-    verify_mailbox,
+    CertIdentities, Error, MailboxName, SanMatch, ServerName, verify_dns_name, verify_mailbox,
 };
 use x509_cert::Certificate;
 
@@ -131,7 +130,7 @@ fn no_match_reports_no_matching_san() {
     let target = ServerName::dns_name("not-in-the-cert.example").expect("a valid name");
     assert_eq!(
         ids.match_dns_name(&target).expect_err("must not match"),
-        IdentityError::NoMatchingSan
+        Error::NoMatchingSan
     );
 }
 
@@ -142,11 +141,11 @@ fn no_match_reports_no_matching_san() {
 fn structural_errors_are_raised_at_construction() {
     assert_eq!(
         CertIdentities::from_cert(&load("san-missing.der")).expect_err("no SAN"),
-        IdentityError::MissingSan
+        Error::MissingSan
     );
     assert_eq!(
         CertIdentities::from_cert(&load("san-duplicate-ext.der")).expect_err("two SANs"),
-        IdentityError::DuplicateSan
+        Error::DuplicateSan
     );
 }
 

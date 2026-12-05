@@ -20,7 +20,7 @@ use rustls::{CertificateError, OtherError};
 use x509_cert::Certificate;
 
 use pkix_chain::Error as ChainError;
-use pkix_identity::IdentityError;
+use pkix_identity::Error as IdentityError;
 use pkix_path::Error as PathError;
 use pkix_path_builder::Error as PathBuildError;
 use pkix_revocation::Error as RevocationError;

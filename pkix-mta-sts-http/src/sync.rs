@@ -7,7 +7,7 @@ use std::time::Duration;
 use pkix_mta_sts::{StsPolicy, policy_url};
 use pkix_net_guard::{GuardedResolver, RefusedDestination};
 
-use crate::{FetchError, FetcherConfig, check_media_type, check_status};
+use crate::{Error, FetcherConfig, check_media_type, check_status};
 
 /// Fetches MTA-STS policies over HTTPS, enforcing RFC 8461 §3.3.
 ///
@@ -70,11 +70,11 @@ impl PolicyFetcher {
     ///
     /// # Errors
     ///
-    /// See [`FetchError`]. §3.3 treats every failure alike for delivery:
+    /// See [`Error`]. §3.3 treats every failure alike for delivery:
     /// continue as though the domain has not implemented MTA-STS, unless a
     /// live cached policy exists. Pass `None` to
     /// [`pkix_mta_sts::policy_to_apply`] and it applies that rule.
-    pub fn fetch(&self, policy_domain: &str) -> Result<StsPolicy, FetchError> {
+    pub fn fetch(&self, policy_domain: &str) -> crate::Result<StsPolicy> {
         let url = policy_url(policy_domain);
         let mut response = match self.agent.get(&url).call() {
             Ok(r) => r,
@@ -99,14 +99,14 @@ impl PolicyFetcher {
             .as_reader()
             .take(cap as u64 + 1)
             .read_to_end(&mut body)
-            .map_err(|e| FetchError::Transport(e.to_string()))?;
+            .map_err(|e| Error::Transport(e.to_string()))?;
         if body.len() > cap {
-            return Err(FetchError::BodyTooLarge(cap));
+            return Err(Error::BodyTooLarge(cap));
         }
 
         let text = String::from_utf8(body)
-            .map_err(|_| FetchError::UnexpectedMediaType(String::from("non-UTF-8 body")))?;
-        StsPolicy::parse(&text).map_err(FetchError::Malformed)
+            .map_err(|_| Error::UnexpectedMediaType(String::from("non-UTF-8 body")))?;
+        StsPolicy::parse(&text).map_err(Error::Malformed)
     }
 }
 
@@ -116,34 +116,34 @@ impl PolicyFetcher {
 /// error is flattened to a string: this crate's own destination refusal, and
 /// a `rustls::Error` from a failed handshake. Both carry more meaning than
 /// "transport failed".
-fn map_ureq_error(e: ureq::Error, policy_domain: &str) -> FetchError {
+fn map_ureq_error(e: ureq::Error, policy_domain: &str) -> Error {
     if let ureq::Error::Io(io) = &e {
         if let Some(refused) = io
             .get_ref()
             .and_then(|i| i.downcast_ref::<RefusedDestination>())
         {
-            return FetchError::DestinationRefused(refused.0.clone());
+            return Error::DestinationRefused(refused.0.clone());
         }
         // ureq reports a handshake failure here, with the concrete
         // rustls::Error as the payload, so this is an exact determination.
         if let Some(inner) = io.get_ref()
             && let Some(cert) = crate::certificate_failure(inner)
         {
-            return FetchError::TlsValidation(cert);
+            return Error::TlsValidation(cert);
         }
     }
     if let Some(cert) = crate::certificate_failure(&e) {
-        return FetchError::TlsValidation(cert);
+        return Error::TlsValidation(cert);
     }
     match e {
         // A 3xx with max_redirects(0) surfaces as a status code rather than
         // being followed, which is exactly what §3.3 requires.
         ureq::Error::StatusCode(code) if (300..=399).contains(&code) => {
-            FetchError::RedirectRefused(code)
+            Error::RedirectRefused(code)
         }
-        ureq::Error::StatusCode(code) => FetchError::HttpStatus(code),
-        ureq::Error::Timeout(_) => FetchError::Timeout,
-        other => FetchError::Transport(format!("{policy_domain}: {other}")),
+        ureq::Error::StatusCode(code) => Error::HttpStatus(code),
+        ureq::Error::Timeout(_) => Error::Timeout,
+        other => Error::Transport(format!("{policy_domain}: {other}")),
     }
 }
 

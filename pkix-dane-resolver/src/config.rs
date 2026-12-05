@@ -29,7 +29,7 @@
 
 use core::net::{IpAddr, SocketAddr};
 
-use crate::ResolverError;
+use crate::Error;
 
 /// Name of the environment variable that overrides upstream server discovery.
 pub const ENV_VAR: &str = "PKIX_DANE_RESOLVER";
@@ -64,7 +64,7 @@ pub enum UpstreamConfig {
 ///
 /// # Errors
 ///
-/// [`ResolverError::UpstreamUnavailable`] if the variable is set but no entry
+/// [`Error::UpstreamUnavailable`] if the variable is set but no entry
 /// parses. A set-but-unusable override is an error rather than a silent
 /// fallback to system configuration: an operator who set it meant to redirect
 /// DANE queries, and quietly ignoring a typo would send them somewhere they
@@ -81,9 +81,9 @@ pub enum UpstreamConfig {
 /// // With the variable unset, the system configuration is used.
 /// # unsafe { std::env::remove_var("PKIX_DANE_RESOLVER") };
 /// assert_eq!(upstream_from_environment()?, UpstreamConfig::System);
-/// # Ok::<(), pkix_dane_resolver::ResolverError>(())
+/// # Ok::<(), pkix_dane_resolver::Error>(())
 /// ```
-pub fn upstream_from_environment() -> Result<UpstreamConfig, ResolverError> {
+pub fn upstream_from_environment() -> crate::Result<UpstreamConfig> {
     match std::env::var(ENV_VAR) {
         Ok(raw) => parse_upstream(&raw),
         Err(_) => Ok(UpstreamConfig::System),
@@ -98,9 +98,9 @@ pub fn upstream_from_environment() -> Result<UpstreamConfig, ResolverError> {
 ///
 /// # Errors
 ///
-/// [`ResolverError::UpstreamUnavailable`] if no entry parses. See
+/// [`Error::UpstreamUnavailable`] if no entry parses. See
 /// [`upstream_from_environment`] for why that is an error.
-pub fn parse_upstream(raw: &str) -> Result<UpstreamConfig, ResolverError> {
+pub fn parse_upstream(raw: &str) -> crate::Result<UpstreamConfig> {
     let entries: Vec<&str> = raw
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|s| !s.is_empty())
@@ -121,7 +121,7 @@ pub fn parse_upstream(raw: &str) -> Result<UpstreamConfig, ResolverError> {
     }
 
     if servers.is_empty() {
-        return Err(ResolverError::UpstreamUnavailable(format!(
+        return Err(Error::UpstreamUnavailable(format!(
             "{ENV_VAR} is set but no entry parsed as an address: {}",
             rejected.join(", ")
         )));
@@ -226,7 +226,7 @@ mod tests {
         for raw in ["not-an-address", "example.com", "999.999.999.999", "1.2.3"] {
             let err = parse_upstream(raw).expect_err("should be rejected");
             assert!(
-                matches!(err, ResolverError::UpstreamUnavailable(_)),
+                matches!(err, Error::UpstreamUnavailable(_)),
                 "{raw:?} gave {err:?}"
             );
             assert!(

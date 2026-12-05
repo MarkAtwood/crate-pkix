@@ -23,7 +23,7 @@
 //!
 //! Fixtures are NIST PKITS certificates, shared with `e2e.rs`.
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_chain::{
     CertificateWithDer, DefaultVerifier, Error, NoRevocation, TrustAnchor, ValidationPolicy,
     verify_chain, verify_chain_default,

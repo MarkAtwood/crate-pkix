@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use pkix_aia::AiaError;
+use pkix_aia::Error as AiaError;
 use pkix_aia_http::{AsyncAiaFetcher, AsyncHttpFetcher};
 
 /// Spawns a one-shot HTTP/1.1 server answering `response`. Returns its port

@@ -340,6 +340,23 @@ pub enum Error {
     Cert(PerCertError),
 }
 
+// NO `pub type Result<T>` HERE, and that is the decision rather than an
+// omission. PKIX-s5dj's rule is that a crate gets the alias when its
+// public API returns ONE primary error named `Error`. This crate returns
+// three from three different entry points: `Error` for the single-cert
+// convenience call, `BridgeError` for subprocess and parse failures, and
+// `PerCertError` per index in a batch. A one-parameter `Result<T>` would
+// shadow the prelude and make `Result<_, BridgeError>` and
+// `Result<_, PerCertError>` -- which this file uses throughout -- stop
+// compiling, which is how this was found: the alias was added, and 14
+// call sites broke at once.
+//
+// `pkix-lint` and `pkix-revocation-http` are the same shape and also have
+// no alias. `pkix-path` does have one despite declaring `DerError` and
+// `VerificationError` alongside `Error`, because those are wrappers
+// reachable FROM `Error` rather than peers returned by other entry
+// points.
+
 impl From<BridgeError> for Error {
     fn from(e: BridgeError) -> Self {
         Self::Bridge(e)

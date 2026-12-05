@@ -57,13 +57,13 @@ impl From<&str> for PolicyType {
 }
 
 impl serde::Serialize for PolicyType {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> core::result::Result<S::Ok, S::Error> {
         s.serialize_str(self.as_str())
     }
 }
 
 impl<'de> serde::Deserialize<'de> for PolicyType {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> core::result::Result<Self, D::Error> {
         let s = String::deserialize(d)?;
         Ok(Self::from(s.as_str()))
     }
@@ -294,7 +294,7 @@ impl Report {
     /// allocation failure.
     #[cfg(feature = "json")]
     #[cfg_attr(docsrs, doc(cfg(feature = "json")))]
-    pub fn to_json_string(&self) -> Result<String, serde_json::Error> {
+    pub fn to_json_string(&self) -> core::result::Result<String, serde_json::Error> {
         serde_json::to_string(self)
     }
 
@@ -305,7 +305,7 @@ impl Report {
     /// As [`to_json_string`](Self::to_json_string).
     #[cfg(feature = "json")]
     #[cfg_attr(docsrs, doc(cfg(feature = "json")))]
-    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+    pub fn to_json_pretty(&self) -> core::result::Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
     }
 
@@ -316,7 +316,7 @@ impl Report {
     /// Whatever `serde_json` reports for malformed or non-conforming input.
     #[cfg(feature = "json")]
     #[cfg_attr(docsrs, doc(cfg(feature = "json")))]
-    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+    pub fn from_json(json: &str) -> core::result::Result<Self, serde_json::Error> {
         serde_json::from_str(json)
     }
 

@@ -16,7 +16,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pkix_aia::AiaError;
+use pkix_aia::Error as AiaError;
 use pkix_chain::sans_io::{BuildStep, ChainBuildState, ChainBuilder, RevocationTarget};
 use pkix_chain::{AiaConfig, DefaultVerifier, Error};
 use pkix_path::{TrustAnchor, ValidationPolicy};

@@ -57,7 +57,7 @@ pub(crate) fn ca_issuers_http_uris(cert: &Certificate) -> impl Iterator<Item = S
 /// see their fetcher constructed, never called, and the build fail with a
 /// bare `NoPathFound` — with nothing anywhere saying that a URI was found
 /// and then dropped. The driver turns the first of these into
-/// [`AiaError::UriUnsupported`](pkix_aia::AiaError::UriUnsupported), which
+/// [`AiaError::UriUnsupported`](pkix_aia::Error::UriUnsupported), which
 /// names the URI and the fact that it was this crate, not the fetcher, that
 /// declined it.
 ///

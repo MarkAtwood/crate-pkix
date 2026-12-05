@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_aia_http::HttpFetcher;
 use pkix_chain::{DefaultVerifier, NoAiaFetcher, NoRevocation, verify_chain};
 use pkix_path::{TrustAnchor, ValidationPolicy};

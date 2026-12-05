@@ -195,8 +195,8 @@ pub use pkix_ac::{
     AcRevocation, AttributeCertificate, Error as AttributeCertError,
     ProfileViolation as AttributeCertProfileViolation, Targeting,
 };
-pub use pkix_aia::{AiaError, AiaFetcher, NoAiaFetcher};
-pub use pkix_identity::{IdentityError, MailboxName, ServerName};
+pub use pkix_aia::{AiaFetcher, Error as AiaError, NoAiaFetcher};
+pub use pkix_identity::{Error as IdentityError, MailboxName, ServerName};
 pub use pkix_path::{
     CertificateWithDer, DecodeCertificate, DefaultVerifier, Error as PathError, PathCertificate,
     Profile, RetainedCertificate, SignatureVerifier, TrustAnchor, ValidatedPath, ValidationPolicy,
@@ -261,7 +261,7 @@ pub const AIA_MAX_DEPTH: usize = 5;
 ///
 /// This is defence in depth, not the primary control. A transport
 /// adapter caps the body as it reads it — `pkix-aia-http` does, and
-/// reports [`pkix_aia::AiaError::ResponseTooLarge`] — which is the right
+/// reports [`pkix_aia::Error::ResponseTooLarge`] — which is the right
 /// place, because it can stop reading. This limit exists because that
 /// cap lives in an adapter and is per-fetcher configuration: a
 /// caller-supplied fetcher, a cache wrapper, or a different transport
@@ -359,7 +359,7 @@ pub struct AiaConfig {
     pub max_certs_per_response: usize,
     /// Maximum bytes of one caIssuers response that will be decoded.
     /// A larger response is refused with
-    /// [`pkix_aia::AiaError::ResponseTooLarge`] before any parsing.
+    /// [`pkix_aia::Error::ResponseTooLarge`] before any parsing.
     /// Default: [`AIA_MAX_RESPONSE_BYTES`].
     ///
     /// Defence in depth behind the fetcher's own body cap — see
@@ -511,14 +511,14 @@ impl core::fmt::Display for OcspDelegationKind {
 ///
 /// Wraps path validation errors ([`pkix_path::Error`]),
 /// revocation checking errors ([`pkix_revocation::Error`]), and identity
-/// binding errors ([`pkix_identity::IdentityError`]).
+/// binding errors ([`pkix_identity::Error`]).
 ///
 /// # Serde wire format
 ///
 /// With the `serde` feature, this type's representation is the union of
 /// its own variants and the serde formats of every error it wraps —
 /// `pkix_path::Error`, `pkix_revocation::Error`,
-/// `pkix_identity::IdentityError`, `pkix_aia::AiaError` and
+/// `pkix_identity::Error`, `pkix_aia::Error` and
 /// `pkix_path_builder::Error`. Enabling `serde` here enables it on all
 /// five.
 ///
@@ -557,7 +557,7 @@ pub enum Error {
     /// `verify_smime_signer`, …). The lower-level [`verify_chain`] and
     /// [`verify_chain_default`] entry points do not perform identity
     /// binding and never return this variant.
-    Identity(pkix_identity::IdentityError),
+    Identity(pkix_identity::Error),
     /// RFC 5755 attribute certificate validation failed.
     ///
     /// Only produced by [`verify_attribute_cert`]. Carries the
@@ -621,7 +621,7 @@ pub enum Error {
     /// `Error::Aia(AiaError::FetchingDisabled)` on the first incomplete
     /// chain.
     ///
-    /// Carries the underlying [`pkix_aia::AiaError`] from the most
+    /// Carries the underlying [`pkix_aia::Error`] from the most
     /// recent failing fetch. Earlier failures are discarded, and the
     /// surviving one has no special standing: it is whichever attempt
     /// happened to be processed last, not the most severe or the most
@@ -632,7 +632,7 @@ pub enum Error {
     /// round-major, then by orphaned certificate within a round, then by
     /// `caIssuers` encoding order within a certificate — but nothing here
     /// is a contract, and a caller that needs to know which URI failed
-    /// should read it off the [`pkix_aia::AiaError`] rather than infer it
+    /// should read it off the [`pkix_aia::Error`] rather than infer it
     /// from position.
     ///
     /// The order is the **certificate's**, not the caller's: the URIs
@@ -641,7 +641,7 @@ pub enum Error {
     /// caller supplies no URI list at all — only the fetcher that
     /// answers them. This used to say "caller-supplied order", which
     /// would have had a caller looking for a knob that does not exist.
-    Aia(pkix_aia::AiaError),
+    Aia(pkix_aia::Error),
     /// DANE verification failed.
     ///
     /// Either DANE was required and could not be satisfied — a `Bogus`
@@ -759,8 +759,8 @@ impl From<pkix_revocation::Error> for Error {
     }
 }
 
-impl From<pkix_identity::IdentityError> for Error {
-    fn from(e: pkix_identity::IdentityError) -> Self {
+impl From<pkix_identity::Error> for Error {
+    fn from(e: pkix_identity::Error) -> Self {
         Self::Identity(e)
     }
 }
@@ -772,8 +772,8 @@ impl From<pkix_ac::Error> for Error {
     }
 }
 
-impl From<pkix_aia::AiaError> for Error {
-    fn from(e: pkix_aia::AiaError) -> Self {
+impl From<pkix_aia::Error> for Error {
+    fn from(e: pkix_aia::Error) -> Self {
         Self::Aia(e)
     }
 }
@@ -2938,7 +2938,7 @@ mod tests {
     ///
     /// The inner half is asserted against `IdentityError`'s own Display
     /// rather than against the words it currently produces.
-    /// `pkix_identity::IdentityError` documents its Display text as not
+    /// `pkix_identity::Error` documents its Display text as not
     /// part of its API contract, so a literal here would make this crate
     /// a consumer of exactly the thing that crate refuses to promise --
     /// and would fail on a rewording that broke nothing.

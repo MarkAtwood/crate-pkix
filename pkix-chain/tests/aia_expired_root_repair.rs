@@ -40,7 +40,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 use pkix_chain::{DefaultVerifier, NoRevocation, Verifier};
 use pkix_path::{TrustAnchor, ValidationPolicy};
 use x509_cert::Certificate;

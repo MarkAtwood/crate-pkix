@@ -27,7 +27,7 @@
 
 use der::asn1::{AnyRef, ObjectIdentifier};
 use der::{Decode, Reader, SliceReader, Tag, TagNumber, Tagged as _};
-use pkix_aia::AiaError;
+use pkix_aia::Error as AiaError;
 use pkix_path::DecodeCertificate;
 use x509_cert::Certificate;
 

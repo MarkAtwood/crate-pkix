@@ -32,7 +32,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use pkix_aia::{AiaError, AiaFetcher};
+use pkix_aia::{AiaFetcher, Error as AiaError};
 
 /// Async source of certificates named by AIA `caIssuers` URIs.
 ///
@@ -145,7 +145,7 @@ mod reqwest_backend {
     use std::time::Duration;
 
     use async_trait::async_trait;
-    use pkix_aia::AiaError;
+    use pkix_aia::Error as AiaError;
 
     use super::{AsyncAiaFetcher, DEFAULT_MAX_RESPONSE_SIZE, DEFAULT_TIMEOUT};
     use crate::is_http_scheme;

@@ -12,7 +12,7 @@
 //! fetch missing intermediate certificates when the caller-supplied
 //! chain is incomplete.
 //!
-//! This crate ships only the *trait surface*: the [`AiaError`] type, the
+//! This crate ships only the *trait surface*: the [`Error`] type, the
 //! [`AiaFetcher`] trait (`PKIX-zkjb.3`) and the [`NoAiaFetcher`] zero-cost
 //! default (`PKIX-zkjb.4`). Real HTTP fetching lives in a separate adapter
 //! crate, `pkix-aia-http` (`PKIX-zkjb.5`), which `pkix-chain::Verifier`
@@ -34,14 +34,14 @@
 //!
 //! ## `no_std` and feature flags
 //!
-//! The build is `no_std + alloc`; there is no `std` feature. [`AiaError`]
+//! The build is `no_std + alloc`; there is no `std` feature. [`Error`]
 //! implements [`core::error::Error`] unconditionally, and every variant is
 //! `core`-only — the variant that previously needed `std` carried a
 //! `std::io::ErrorKind` that has since been folded into its message, for
-//! the reasons recorded on [`AiaError::IoFailure`]. Enabling `serde`
-//! derives `serde::Serialize` / `serde::Deserialize` on [`AiaError`].
+//! the reasons recorded on [`Error::IoFailure`]. Enabling `serde`
+//! derives `serde::Serialize` / `serde::Deserialize` on [`Error`].
 //!
-//! Per AGENTS.md non-negotiable #6, [`AiaError`] is
+//! Per AGENTS.md non-negotiable #6, [`Error`] is
 //! `Clone + Debug + PartialEq + Eq + Send + Sync` (compile-time
 //! asserted) and is `#[non_exhaustive]`.
 
@@ -51,15 +51,15 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 // ---------------------------------------------------------------------------
-// AiaError
+// Error
 // ---------------------------------------------------------------------------
 
 /// Failure modes for `AiaFetcher` implementations.
 ///
-/// The trait surface returns `Result<Vec<u8>, AiaError>` for both the
+/// The trait surface returns `Result<Vec<u8>>` for both the
 /// single-URI `fetch` path and the per-URI entries of a `batch_fetch`
 /// call (both methods land in `PKIX-zkjb.3`). A caller's chain-build
-/// layer translates a non-fatal `AiaError` into a chain-build
+/// layer translates a non-fatal `Error` into a chain-build
 /// failure — typically "could not retrieve missing intermediate" —
 /// and continues to the next candidate path if one is available.
 ///
@@ -74,7 +74,7 @@ use alloc::vec::Vec;
 /// - `Send + Sync` — auto-derived; compile-time asserted at the
 ///   bottom of this module.
 /// - No embedded `std::io::Error`. Transport-level I/O failures
-///   surface through the [`AiaError::IoFailure`] variant, whose owned
+///   surface through the [`Error::IoFailure`] variant, whose owned
 ///   `String` captures the relevant information in a
 ///   `Clone + Eq + Serialize` shape.
 /// - `#[non_exhaustive]`.
@@ -97,7 +97,7 @@ use alloc::vec::Vec;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
-pub enum AiaError {
+pub enum Error {
     /// Fetching is intentionally disabled at this layer.
     ///
     /// Emitted by `NoAiaFetcher` (PKIX-zkjb.4) and by any fetcher
@@ -140,9 +140,9 @@ pub enum AiaError {
     /// Tuple variant for ergonomic pattern matching:
     ///
     /// ```
-    /// # use pkix_aia::AiaError;
-    /// let e = AiaError::HttpStatus(404);
-    /// matches!(e, AiaError::HttpStatus(404));
+    /// # use pkix_aia::Error;
+    /// let e = Error::HttpStatus(404);
+    /// matches!(e, Error::HttpStatus(404));
     /// ```
     ///
     /// # The `Display` message does not say what class the code is in
@@ -253,7 +253,7 @@ pub enum AiaError {
     /// What an adapter writes instead:
     ///
     /// ```ignore
-    /// let bytes = read_it(uri).map_err(|e| AiaError::IoFailure(e.to_string()))?;
+    /// let bytes = read_it(uri).map_err(|e| Error::IoFailure(e.to_string()))?;
     /// ```
     ///
     /// `e.to_string()` is the right conversion and not a lossy
@@ -264,11 +264,19 @@ pub enum AiaError {
     IoFailure(String),
 }
 
+/// A [`Result`](core::result::Result) whose error is this crate's
+/// [`Error`].
+///
+/// Every crate in this workspace whose error type is named `Error`
+/// carries this alias; see `PKIX-s5dj` for the rule and for why the
+/// crates with several error types deliberately do not.
+pub type Result<T> = core::result::Result<T, Error>;
+
 // ---------------------------------------------------------------------------
 // Display
 // ---------------------------------------------------------------------------
 
-impl core::fmt::Display for AiaError {
+impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::FetchingDisabled => f.write_str("AIA fetching is disabled"),
@@ -296,7 +304,7 @@ impl core::fmt::Display for AiaError {
     }
 }
 
-impl core::error::Error for AiaError {}
+impl core::error::Error for Error {}
 
 // ---------------------------------------------------------------------------
 // AiaFetcher trait
@@ -330,7 +338,7 @@ impl core::error::Error for AiaError {}
 ///   runtime.
 ///
 /// - **Raw bytes, not parsed certificates.** Returns
-///   `Result<Vec<u8>, AiaError>` of certificate DER. Parsing the
+///   `Result<Vec<u8>>` of certificate DER. Parsing the
 ///   bytes into an `x509_cert::Certificate` is the chain-build
 ///   layer's job. The fetcher is a dumb-bytes-fetch surface; an
 ///   adapter that knows how to parse can still parse internally,
@@ -347,7 +355,7 @@ impl core::error::Error for AiaError {}
 ///   loop over `fetch`. Implementers MAY override `batch_fetch` to
 ///   pipeline requests (HTTP/2 multiplexing, connection-pool
 ///   parallelism, etc.) when doing so produces a real speedup.
-///   The return shape is `Vec<Result<_, _>>` aligned by index with
+///   The return shape is `Vec<core::result::Result<_, _>>` aligned by index with
 ///   `uris`: per-URI success/failure is preserved even when some
 ///   subset of the batch fails.
 ///
@@ -366,7 +374,7 @@ impl core::error::Error for AiaError {}
 ///
 /// # Errors
 ///
-/// All failure modes surface through [`AiaError`]. See its
+/// All failure modes surface through [`Error`]. See its
 /// per-variant rustdoc for adapter semantics.
 ///
 /// # Example: caching wrapper
@@ -387,25 +395,25 @@ impl core::error::Error for AiaError {}
 /// use alloc::vec::Vec;
 /// use core::cell::RefCell;
 ///
-/// use pkix_aia::{AiaError, AiaFetcher};
+/// use pkix_aia::{AiaFetcher, Error, Result};
 ///
 /// /// Caching wrapper over any [`AiaFetcher`]. URIs already in the
 /// /// cache return the stored result without delegating to the
 /// /// inner fetcher. The inner result — success or failure — is
-/// /// what gets cached; the wrapper treats every `AiaError` as
+/// /// what gets cached; the wrapper treats every `Error` as
 /// /// "the inner fetcher said no for this URI" and records it,
 /// /// which is appropriate for callers who don't want to retry
 /// /// fast-failing URIs.
 /// ///
 /// /// Caching EVERY error is what makes this an example rather than
-/// /// a recommendation. [`AiaError::FetchingDisabled`] is the one to
+/// /// a recommendation. [`Error::FetchingDisabled`] is the one to
 /// /// think about: it does not describe the URI at all, it describes
 /// /// the fetcher's own state. A deployment that turns fetching off
 /// /// behind a kill switch and later turns it back on would find
 /// /// every URI tried while it was off still answering
 /// /// `FetchingDisabled` from the cache, with nothing to invalidate
 /// /// against — the URIs never changed. The same argument applies
-/// /// more weakly to [`AiaError::Timeout`], which describes a moment
+/// /// more weakly to [`Error::Timeout`], which describes a moment
 /// /// rather than a URI.
 /// ///
 /// /// A real cache usually wants to store successes and a narrow set
@@ -413,7 +421,7 @@ impl core::error::Error for AiaError {}
 /// /// change on retry — and let the rest fall through.
 /// pub struct CachingFetcher<F: AiaFetcher> {
 ///     inner: F,
-///     cache: RefCell<BTreeMap<String, Result<Vec<u8>, AiaError>>>,
+///     cache: RefCell<BTreeMap<String, Result<Vec<u8>>>>,
 /// }
 ///
 /// impl<F: AiaFetcher> CachingFetcher<F> {
@@ -423,7 +431,7 @@ impl core::error::Error for AiaError {}
 /// }
 ///
 /// impl<F: AiaFetcher> AiaFetcher for CachingFetcher<F> {
-///     fn fetch(&self, uri: &str) -> Result<Vec<u8>, AiaError> {
+///     fn fetch(&self, uri: &str) -> Result<Vec<u8>> {
 ///         // Interior mutability via `RefCell` keeps `fetch` on
 ///         // `&self`. The trait surface never sees the borrow.
 ///         if let Some(cached) = self.cache.borrow().get(uri) {
@@ -438,18 +446,18 @@ impl core::error::Error for AiaError {}
 /// // Demonstration: a stub inner fetcher and a single cached call.
 /// struct AlwaysDisabled;
 /// impl AiaFetcher for AlwaysDisabled {
-///     fn fetch(&self, _uri: &str) -> Result<Vec<u8>, AiaError> {
-///         Err(AiaError::FetchingDisabled)
+///     fn fetch(&self, _uri: &str) -> Result<Vec<u8>> {
+///         Err(Error::FetchingDisabled)
 ///     }
 /// }
 ///
 /// let cache = CachingFetcher::new(AlwaysDisabled);
 /// // First call: delegates to the inner fetcher and records the result.
 /// assert_eq!(cache.fetch("http://ca.example/ca.crt"),
-///            Err(AiaError::FetchingDisabled));
+///            Err(Error::FetchingDisabled));
 /// // Second call: returns the cached failure, no inner delegation.
 /// assert_eq!(cache.fetch("http://ca.example/ca.crt"),
-///            Err(AiaError::FetchingDisabled));
+///            Err(Error::FetchingDisabled));
 /// ```
 pub trait AiaFetcher {
     /// Fetch the certificate object at `uri`.
@@ -485,20 +493,20 @@ pub trait AiaFetcher {
     ///
     /// # Errors
     ///
-    /// All failure modes surface through [`AiaError`]:
+    /// All failure modes surface through [`Error`]:
     ///
-    /// - [`AiaError::FetchingDisabled`] for fetchers that are
+    /// - [`Error::FetchingDisabled`] for fetchers that are
     ///   intentionally off (e.g. `NoAiaFetcher`, planned at
     ///   PKIX-zkjb.4).
-    /// - [`AiaError::UriUnsupported`] for URIs whose scheme this
+    /// - [`Error::UriUnsupported`] for URIs whose scheme this
     ///   fetcher does not handle.
-    /// - [`AiaError::DestinationNotAllowed`] for URIs whose target the
+    /// - [`Error::DestinationNotAllowed`] for URIs whose target the
     ///   fetcher's destination policy refuses.
-    /// - [`AiaError::HttpStatus`], [`AiaError::Timeout`],
-    ///   [`AiaError::ResponseTooLarge`], or
-    ///   [`AiaError::IoFailure`] for transport-level
+    /// - [`Error::HttpStatus`], [`Error::Timeout`],
+    ///   [`Error::ResponseTooLarge`], or
+    ///   [`Error::IoFailure`] for transport-level
     ///   issues.
-    /// - [`AiaError::MalformedCertificate`] if the adapter
+    /// - [`Error::MalformedCertificate`] if the adapter
     ///   pre-parsed the response and the bytes do not look like a
     ///   DER certificate. Adapters that return the bytes verbatim
     ///   leave that classification to the caller.
@@ -534,7 +542,7 @@ pub trait AiaFetcher {
     /// that same response exists to enable. If a profile ever shows
     /// this mattering, the number to compare it against is one RSA
     /// verification, not zero.
-    fn fetch(&self, uri: &str) -> Result<Vec<u8>, AiaError>;
+    fn fetch(&self, uri: &str) -> Result<Vec<u8>>;
 
     /// Fetch multiple URIs in a single call.
     ///
@@ -553,7 +561,7 @@ pub trait AiaFetcher {
     /// continue processing remaining URIs. Whole-batch atomic
     /// failure is not a contract anyone relies on; per-URI errors
     /// are what callers act on.
-    fn batch_fetch(&self, uris: &[&str]) -> Vec<Result<Vec<u8>, AiaError>> {
+    fn batch_fetch(&self, uris: &[&str]) -> Vec<Result<Vec<u8>>> {
         uris.iter().map(|uri| self.fetch(uri)).collect()
     }
 }
@@ -565,10 +573,10 @@ pub trait AiaFetcher {
 /// Zero-cost [`AiaFetcher`] default that never fetches.
 ///
 /// Every call to [`fetch`](Self::fetch) returns
-/// [`AiaError::FetchingDisabled`]; [`batch_fetch`](AiaFetcher::batch_fetch)
+/// [`Error::FetchingDisabled`]; [`batch_fetch`](AiaFetcher::batch_fetch)
 /// returns a `Vec` of the same error, one per input URI. Never
 /// panics; performs no I/O; performs no allocation beyond what the
-/// `Err` discriminant requires (the [`AiaError::FetchingDisabled`]
+/// `Err` discriminant requires (the [`Error::FetchingDisabled`]
 /// variant carries no payload).
 ///
 /// `NoAiaFetcher` is the default placeholder in
@@ -581,14 +589,14 @@ pub trait AiaFetcher {
 /// # Example
 ///
 /// ```
-/// use pkix_aia::{AiaError, AiaFetcher, NoAiaFetcher};
+/// use pkix_aia::{Error, AiaFetcher, NoAiaFetcher};
 ///
 /// let fetcher = NoAiaFetcher;
 ///
 /// // Single fetch returns `FetchingDisabled` regardless of URI.
 /// assert_eq!(
 ///     fetcher.fetch("http://ca.example/intermediate.crt"),
-///     Err(AiaError::FetchingDisabled),
+///     Err(Error::FetchingDisabled),
 /// );
 ///
 /// // Batch returns one `FetchingDisabled` per URI in input order.
@@ -597,7 +605,7 @@ pub trait AiaFetcher {
 ///     "http://ca.example/b.crt",
 /// ]);
 /// assert_eq!(batch.len(), 2);
-/// assert!(batch.iter().all(|r| matches!(r, Err(AiaError::FetchingDisabled))));
+/// assert!(batch.iter().all(|r| matches!(r, Err(Error::FetchingDisabled))));
 /// ```
 ///
 /// # Why `Copy` is intentional
@@ -611,8 +619,8 @@ pub trait AiaFetcher {
 pub struct NoAiaFetcher;
 
 impl AiaFetcher for NoAiaFetcher {
-    fn fetch(&self, _uri: &str) -> Result<Vec<u8>, AiaError> {
-        Err(AiaError::FetchingDisabled)
+    fn fetch(&self, _uri: &str) -> Result<Vec<u8>> {
+        Err(Error::FetchingDisabled)
     }
     // `batch_fetch` deliberately uses the trait's default-impl.
     // Overriding to short-circuit (return a single allocation of N
@@ -628,13 +636,13 @@ impl AiaFetcher for NoAiaFetcher {
 
 // Compile-time assertion that the public types are `Send + Sync`.
 // A future field that breaks this invariant (e.g. an `Rc<T>` or
-// raw-pointer field on `AiaError`) fails the workspace build
+// raw-pointer field on `Error`) fails the workspace build
 // immediately, not a runtime test. Pattern is the workspace
 // standard recorded in memory
 // `send-sync-invariant-in-pkix-workspace-pkix-2l0v`.
 const _: fn() = || {
     fn _assert_send_sync<T: Send + Sync>() {}
-    _assert_send_sync::<AiaError>();
+    _assert_send_sync::<Error>();
 
     // Unconditional via core::error::Error. This used to read "the `std`
     // feature still gates the IoFailure variant, but no longer the Error
@@ -642,7 +650,7 @@ const _: fn() = || {
     // no `std` feature, and `IoFailure` carries no cfg. Both halves of
     // the enum are unconditional now.
     fn _assert_error<E: core::error::Error>() {}
-    _assert_error::<AiaError>();
+    _assert_error::<Error>();
     _assert_send_sync::<NoAiaFetcher>();
 };
 
@@ -658,7 +666,7 @@ mod tests {
     #[test]
     fn display_fetching_disabled() {
         assert_eq!(
-            AiaError::FetchingDisabled.to_string(),
+            Error::FetchingDisabled.to_string(),
             "AIA fetching is disabled"
         );
     }
@@ -666,7 +674,7 @@ mod tests {
     #[test]
     fn display_http_status() {
         assert_eq!(
-            AiaError::HttpStatus(503).to_string(),
+            Error::HttpStatus(503).to_string(),
             "AIA fetch returned HTTP status 503"
         );
     }
@@ -674,7 +682,7 @@ mod tests {
     #[test]
     fn display_response_too_large() {
         assert_eq!(
-            AiaError::ResponseTooLarge {
+            Error::ResponseTooLarge {
                 limit: 65_536,
                 actual: 131_072,
             }
@@ -686,27 +694,27 @@ mod tests {
     #[test]
     fn display_malformed_certificate() {
         assert_eq!(
-            AiaError::MalformedCertificate("expected SEQUENCE got SET".into()).to_string(),
+            Error::MalformedCertificate("expected SEQUENCE got SET".into()).to_string(),
             "AIA-fetched bytes did not parse as a certificate: expected SEQUENCE got SET",
         );
     }
 
     #[test]
     fn display_timeout() {
-        assert_eq!(AiaError::Timeout.to_string(), "AIA fetch timed out");
+        assert_eq!(Error::Timeout.to_string(), "AIA fetch timed out");
     }
 
     #[test]
     fn display_uri_unsupported() {
         assert_eq!(
-            AiaError::UriUnsupported("ldap://ca.example.com".into()).to_string(),
+            Error::UriUnsupported("ldap://ca.example.com".into()).to_string(),
             "AIA URI scheme not supported: ldap://ca.example.com",
         );
     }
 
     #[test]
     fn display_io_failure() {
-        let e = AiaError::IoFailure("connection refused by 10.0.0.1:443".into());
+        let e = Error::IoFailure("connection refused by 10.0.0.1:443".into());
         assert_eq!(
             e.to_string(),
             "AIA fetch I/O failure: connection refused by 10.0.0.1:443"
@@ -715,43 +723,40 @@ mod tests {
 
     #[test]
     fn clone_and_eq_unit_variants() {
-        assert_eq!(
-            AiaError::FetchingDisabled,
-            AiaError::FetchingDisabled.clone()
-        );
-        assert_eq!(AiaError::Timeout, AiaError::Timeout.clone());
+        assert_eq!(Error::FetchingDisabled, Error::FetchingDisabled.clone());
+        assert_eq!(Error::Timeout, Error::Timeout.clone());
     }
 
     #[test]
     fn clone_and_eq_carrying_variants() {
-        let a = AiaError::HttpStatus(404);
+        let a = Error::HttpStatus(404);
         assert_eq!(a, a.clone());
-        let b = AiaError::ResponseTooLarge {
+        let b = Error::ResponseTooLarge {
             limit: 1024,
             actual: 2048,
         };
         assert_eq!(b, b.clone());
-        let c = AiaError::MalformedCertificate("parse error at offset 7".into());
+        let c = Error::MalformedCertificate("parse error at offset 7".into());
         assert_eq!(c, c.clone());
-        let d = AiaError::UriUnsupported("ldap".into());
+        let d = Error::UriUnsupported("ldap".into());
         assert_eq!(d, d.clone());
     }
 
     #[test]
     fn distinct_variants_are_not_equal() {
-        assert_ne!(AiaError::FetchingDisabled, AiaError::Timeout);
-        assert_ne!(AiaError::HttpStatus(404), AiaError::HttpStatus(503));
+        assert_ne!(Error::FetchingDisabled, Error::Timeout);
+        assert_ne!(Error::HttpStatus(404), Error::HttpStatus(503));
         assert_ne!(
-            AiaError::UriUnsupported("ldap".into()),
-            AiaError::UriUnsupported("file".into()),
+            Error::UriUnsupported("ldap".into()),
+            Error::UriUnsupported("file".into()),
         );
     }
 
     #[test]
     fn io_failure_clone_and_eq() {
-        let a = AiaError::IoFailure("deadline exceeded".into());
+        let a = Error::IoFailure("deadline exceeded".into());
         assert_eq!(a, a.clone());
-        let b = AiaError::IoFailure("different message".into());
+        let b = Error::IoFailure("different message".into());
         assert_ne!(a, b);
     }
 
@@ -780,7 +785,7 @@ mod tests {
     }
 
     impl AiaFetcher for RecordingFetcher {
-        fn fetch(&self, uri: &str) -> Result<Vec<u8>, AiaError> {
+        fn fetch(&self, uri: &str) -> Result<Vec<u8>> {
             self.call_count.set(self.call_count.get() + 1);
             // Echo the URI bytes back as the "DER" — not a real
             // certificate, but the trait surface is byte-level so
@@ -789,7 +794,7 @@ mod tests {
             if uri.starts_with("http://") || uri.starts_with("https://") {
                 Ok(uri.as_bytes().to_vec())
             } else {
-                Err(AiaError::UriUnsupported(uri.into()))
+                Err(Error::UriUnsupported(uri.into()))
             }
         }
     }
@@ -812,7 +817,7 @@ mod tests {
         let r = f.fetch("ldap://ca.example/cn=ca");
         assert_eq!(
             r,
-            Err(AiaError::UriUnsupported("ldap://ca.example/cn=ca".into())),
+            Err(Error::UriUnsupported("ldap://ca.example/cn=ca".into())),
         );
         assert_eq!(f.call_count.get(), 1);
     }
@@ -830,7 +835,7 @@ mod tests {
         assert_eq!(results[0], Ok(b"http://ca.example/a.crt".to_vec()));
         assert_eq!(
             results[1],
-            Err(AiaError::UriUnsupported("ldap://ca.example/b".into())),
+            Err(Error::UriUnsupported("ldap://ca.example/b".into())),
         );
         assert_eq!(results[2], Ok(b"https://ca.example/c.crt".to_vec()));
         // Default-impl is sequential: one call per URI.
@@ -870,15 +875,15 @@ mod tests {
     }
 
     impl AiaFetcher for OverriddenBatchFetcher {
-        fn fetch(&self, _uri: &str) -> Result<Vec<u8>, AiaError> {
+        fn fetch(&self, _uri: &str) -> Result<Vec<u8>> {
             // Should never be called by tests below; if it is, the
             // override didn't dispatch.
             unreachable!("override should not delegate to fetch")
         }
 
-        fn batch_fetch(&self, uris: &[&str]) -> Vec<Result<Vec<u8>, AiaError>> {
+        fn batch_fetch(&self, uris: &[&str]) -> Vec<Result<Vec<u8>>> {
             self.batch_calls.set(self.batch_calls.get() + 1);
-            uris.iter().map(|_| Err(AiaError::Timeout)).collect()
+            uris.iter().map(|_| Err(Error::Timeout)).collect()
         }
     }
 
@@ -889,8 +894,8 @@ mod tests {
         };
         let results = f.batch_fetch(&["http://a", "http://b"]);
         assert_eq!(results.len(), 2);
-        assert_eq!(results[0], Err(AiaError::Timeout));
-        assert_eq!(results[1], Err(AiaError::Timeout));
+        assert_eq!(results[0], Err(Error::Timeout));
+        assert_eq!(results[1], Err(Error::Timeout));
         assert_eq!(f.batch_calls.get(), 1);
     }
 
@@ -911,11 +916,7 @@ mod tests {
             "file:///etc/ssl/ca.pem",
             "",
         ] {
-            assert_eq!(
-                f.fetch(uri),
-                Err(AiaError::FetchingDisabled),
-                "fetch({uri:?})",
-            );
+            assert_eq!(f.fetch(uri), Err(Error::FetchingDisabled), "fetch({uri:?})",);
         }
     }
 
@@ -932,7 +933,7 @@ mod tests {
         for (i, result) in results.iter().enumerate() {
             assert_eq!(
                 *result,
-                Err(AiaError::FetchingDisabled),
+                Err(Error::FetchingDisabled),
                 "batch_fetch index {i}",
             );
         }
@@ -962,7 +963,7 @@ mod tests {
         // `A: AiaFetcher + Default` bound) get the same zero-cost
         // unit value.
         let f: NoAiaFetcher = Default::default();
-        assert_eq!(f.fetch("http://x"), Err(AiaError::FetchingDisabled));
+        assert_eq!(f.fetch("http://x"), Err(Error::FetchingDisabled));
     }
 
     #[test]
@@ -975,7 +976,7 @@ mod tests {
         let b = a;
         // After the move-by-copy above, `a` is still usable —
         // that's the Copy semantics this test pins.
-        assert_eq!(a.fetch("http://x"), Err(AiaError::FetchingDisabled));
-        assert_eq!(b.fetch("http://x"), Err(AiaError::FetchingDisabled));
+        assert_eq!(a.fetch("http://x"), Err(Error::FetchingDisabled));
+        assert_eq!(b.fetch("http://x"), Err(Error::FetchingDisabled));
     }
 }

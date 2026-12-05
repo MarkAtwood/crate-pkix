@@ -42,7 +42,7 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use pkix_aia::AiaError;
+use pkix_aia::Error as AiaError;
 use pkix_path::{DecodeCertificate, PathCertificate};
 use pkix_path::{SignatureVerifier, TrustAnchor, ValidationPolicy};
 use pkix_path_builder::CertPool;

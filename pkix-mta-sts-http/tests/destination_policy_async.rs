@@ -7,13 +7,13 @@
 
 #![cfg(feature = "client-reqwest")]
 
-use pkix_mta_sts_http::{AsyncPolicyFetcher, FetchError, FetcherConfig};
+use pkix_mta_sts_http::{AsyncPolicyFetcher, Error, FetcherConfig};
 
 #[tokio::test]
 async fn a_loopback_policy_host_is_refused() {
     let fetcher = AsyncPolicyFetcher::new();
     match fetcher.fetch("localhost").await {
-        Err(FetchError::DestinationRefused(msg)) => {
+        Err(Error::DestinationRefused(msg)) => {
             assert!(msg.contains("non-public"), "and why it refused: {msg}");
         }
         other => panic!("expected a destination refusal for a loopback policy host, got {other:?}"),
@@ -28,7 +28,7 @@ async fn with_the_guard_disabled_the_fetch_is_attempted() {
     });
     let got = fetcher.fetch("localhost").await;
     assert!(
-        !matches!(got, Err(FetchError::DestinationRefused(_))),
+        !matches!(got, Err(Error::DestinationRefused(_))),
         "with the guard off nothing should be refused on address grounds; got {got:?}"
     );
     assert!(got.is_err(), "nothing is listening: {got:?}");

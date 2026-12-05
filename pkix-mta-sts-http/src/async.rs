@@ -12,7 +12,7 @@ use std::time::Duration;
 use pkix_mta_sts::{StsPolicy, policy_url};
 use pkix_net_guard::GuardedAsyncResolver;
 
-use crate::{FetchError, FetcherConfig, check_media_type, check_status};
+use crate::{Error, FetcherConfig, check_media_type, check_status};
 
 /// Fetches MTA-STS policies over HTTPS, asynchronously.
 #[derive(Debug, Clone)]
@@ -64,9 +64,9 @@ impl AsyncPolicyFetcher {
     ///
     /// # Errors
     ///
-    /// See [`FetchError`], and [`crate::PolicyFetcher::fetch`] for how §3.3
+    /// See [`Error`], and [`crate::PolicyFetcher::fetch`] for how §3.3
     /// has a sender treat a failure.
-    pub async fn fetch(&self, policy_domain: &str) -> Result<StsPolicy, FetchError> {
+    pub async fn fetch(&self, policy_domain: &str) -> crate::Result<StsPolicy> {
         let url = policy_url(policy_domain);
         let response = self
             .client
@@ -88,7 +88,7 @@ impl AsyncPolicyFetcher {
         // refused before it is transferred rather than after.
         let cap = self.config.max_body_bytes;
         if response.content_length().is_some_and(|n| n > cap as u64) {
-            return Err(FetchError::BodyTooLarge(cap));
+            return Err(Error::BodyTooLarge(cap));
         }
 
         let body = response
@@ -96,12 +96,12 @@ impl AsyncPolicyFetcher {
             .await
             .map_err(|e| map_reqwest_error(&e, policy_domain))?;
         if body.len() > cap {
-            return Err(FetchError::BodyTooLarge(cap));
+            return Err(Error::BodyTooLarge(cap));
         }
 
         let text = core::str::from_utf8(&body)
-            .map_err(|_| FetchError::UnexpectedMediaType(String::from("non-UTF-8 body")))?;
-        StsPolicy::parse(text).map_err(FetchError::Malformed)
+            .map_err(|_| Error::UnexpectedMediaType(String::from("non-UTF-8 body")))?;
+        StsPolicy::parse(text).map_err(Error::Malformed)
     }
 }
 
@@ -111,16 +111,16 @@ impl Default for AsyncPolicyFetcher {
     }
 }
 
-fn map_reqwest_error(e: &reqwest::Error, policy_domain: &str) -> FetchError {
+fn map_reqwest_error(e: &reqwest::Error, policy_domain: &str) -> Error {
     if e.is_timeout() {
-        return FetchError::Timeout;
+        return Error::Timeout;
     }
     // Before flattening to a string: a certificate that did not validate is
     // the one failure here with security meaning, and §4.3.2.2 reports it
     // separately. reqwest does not preserve the rustls type, so this walk
     // falls back to rustls's own message — see `certificate_failure`.
     if let Some(cert) = crate::certificate_failure(e) {
-        return FetchError::TlsValidation(cert);
+        return Error::TlsValidation(cert);
     }
     // A destination refusal arrives as a connect error wrapping the
     // resolver's PermissionDenied. reqwest erases the type, so the message is
@@ -137,9 +137,9 @@ fn map_reqwest_error(e: &reqwest::Error, policy_domain: &str) -> FetchError {
         s
     };
     if chain.contains("non-public addresses") {
-        return FetchError::DestinationRefused(chain);
+        return Error::DestinationRefused(chain);
     }
-    FetchError::Transport(format!("{policy_domain}: {chain}"))
+    Error::Transport(format!("{policy_domain}: {chain}"))
 }
 
 const _: fn() = || {

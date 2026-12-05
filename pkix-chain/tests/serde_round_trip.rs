@@ -1,7 +1,7 @@
 //! Round-trip tests for `pkix-chain`'s serde feature.
 //!
 //! `pkix-chain::Error` wraps `pkix_path::Error`, `pkix_revocation::Error`,
-//! and `pkix_identity::IdentityError`; each of those is independently
+//! and `pkix_identity::Error`; each of those is independently
 //! tested under its own crate's `tests/serde_round_trip.rs`. This file
 //! exercises only:
 //!
@@ -15,7 +15,7 @@
 #![cfg(feature = "serde")]
 
 use pkix_chain::{Error, OcspDelegationKind, ProfileViolationKind};
-use pkix_identity::IdentityError;
+use pkix_identity::Error as IdentityError;
 
 /// `Error::Identity` round-trips, preserving the inner `IdentityError`
 /// variant identity.
@@ -130,20 +130,20 @@ fn profile_violation_wire_form_is_externally_tagged() {
     assert_eq!(json, r#"{"ProfileViolation":{"kind":"TsaEkuNotCritical"}}"#);
 }
 
-/// `Error::Aia` forwards a `pkix_aia::AiaError` through serde. Variant
+/// `Error::Aia` forwards a `pkix_aia::Error` through serde. Variant
 /// coverage parity with the `Path` / `Revocation` / `Identity` wrapper
 /// tests above. The companion `pkix_aia` crate exercises full per-variant
 /// coverage in its own round-trip suite.
 #[test]
 fn error_aia_forwards_inner_serde() {
-    let inner = pkix_aia::AiaError::FetchingDisabled;
+    let inner = pkix_aia::Error::FetchingDisabled;
     let err = Error::Aia(inner);
     let json = serde_json::to_string(&err).expect("serialize");
     let back: Error = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(err, back);
     assert!(matches!(
         back,
-        Error::Aia(pkix_aia::AiaError::FetchingDisabled)
+        Error::Aia(pkix_aia::Error::FetchingDisabled)
     ));
 }
 

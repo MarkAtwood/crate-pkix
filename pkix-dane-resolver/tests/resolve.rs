@@ -26,7 +26,7 @@
 
 use pkix_dane::{TlsaName, TlsaProtocol};
 use pkix_dane_resolver::{
-    AsyncTlsaResolver, DnssecStatus, HickoryTlsaResolver, NoAsyncTlsaResolver, ResolverError,
+    AsyncTlsaResolver, DnssecStatus, Error, HickoryTlsaResolver, NoAsyncTlsaResolver,
     UpstreamConfig,
 };
 use pkix_dnssec_anchor::RootAnchor;
@@ -103,7 +103,7 @@ fn no_anchors_is_refused() {
     let empty: [&RootAnchor; 0] = [];
     assert_eq!(
         HickoryTlsaResolver::with_upstream(empty, UpstreamConfig::System).unwrap_err(),
-        ResolverError::NoTrustAnchor
+        Error::NoTrustAnchor
     );
 }
 
@@ -118,7 +118,7 @@ fn a_digest_only_anchor_is_refused() {
         .expect_err("a digest-only anchor cannot seed a validator");
     assert_eq!(
         err,
-        ResolverError::AnchorWithoutPublicKey {
+        Error::AnchorWithoutPublicKey {
             anchor: "Kjqmt7v".into()
         }
     );
@@ -132,7 +132,7 @@ fn an_unnamed_digest_only_anchor_is_identified_by_key_tag() {
     let anchor = RootAnchor::new(4242, 8, 2, &[0xab; 32]);
     assert_eq!(
         HickoryTlsaResolver::with_upstream([&anchor], UpstreamConfig::System).unwrap_err(),
-        ResolverError::AnchorWithoutPublicKey {
+        Error::AnchorWithoutPublicKey {
             anchor: "4242".into()
         }
     );
@@ -144,7 +144,7 @@ fn an_unsupported_algorithm_is_refused() {
     let anchor = RootAnchor::new(1, 99, 2, &[0xab; 32]).with_public_key(&[0xcd; 260]);
     assert_eq!(
         HickoryTlsaResolver::with_upstream([&anchor], UpstreamConfig::System).unwrap_err(),
-        ResolverError::AnchorAlgorithmUnsupported { algorithm: 99 }
+        Error::AnchorAlgorithmUnsupported { algorithm: 99 }
     );
 }
 
@@ -157,7 +157,7 @@ fn ianas_current_anchors_are_accepted() {
         Ok(_) => {}
         // Reading the system DNS configuration can fail in a sandbox; that is
         // not an anchor problem.
-        Err(ResolverError::Construction(diagnostic)) => {
+        Err(Error::Construction(diagnostic)) => {
             println!("SKIP: system DNS configuration unavailable: {diagnostic}");
         }
         Err(other) => panic!("IANA's current anchors should be accepted, got {other}"),
