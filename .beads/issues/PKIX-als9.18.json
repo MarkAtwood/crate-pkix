@@ -1,0 +1,24 @@
+{
+  "id": "PKIX-als9.18",
+  "title": "als9: H12 — extract initial_working_state (§6.1.2) and check_anchor_path_len",
+  "description": "RFC 5280 §6.1.2 initialisation and the anchor's own pathLenConstraint\nwere still inline in chain_walk after every extraction the epic\nproposed, and without them chain_walk stopped at 126 lines by clippy's\ncount -- over the threshold the epic exists to get under.\n\nThe eight proposed children could not have reached it between them.\nTheir raw-line estimates (als9.10 \"~57 lines\", als9.15 \"~160 lines\")\nwere stale: chain_walk had grown in comments since filing, and raw lines\nare not what too_many_lines counts.\n\n  initial_working_state   51 code lines   §6.1.2\n  check_anchor_path_len   15 code lines   the anchor's own pathLen\n\nTwo functions rather than one because they are not the same kind of\nthing. §6.1.2 is a specification step. The anchor pathLen check is not\n-- §6.1 never examines the anchor, and RFC 6818 §4 is what permits it\n(PKIX-zr0n, Mark's ruling 2026-12-03). Folding the second into\n\"initialisation\" would have buried that distinction in a function whose\nname claims to be §6.1.2.\n\ninitial_working_state returns the struct rather than filling one in\nplace, which is what keeps the borrow legible: working_spki and\nworking_issuer_name start out borrowed from the anchor, so the state\ncannot outlive it and the signature says so.\n\nchain_walk: 126 -\u003e 78.",
+  "status": "closed",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-05T04:32:43.481463889Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-05T04:33:24.363847795Z",
+  "closed_at": "2026-12-05T04:33:24.363847795Z",
+  "close_reason": "initial_working_state (51 code lines, §6.1.2) and check_anchor_path_len (15, the anchor's own pathLenConstraint under RFC 6818 §4 rather than §6.1). Two functions because they are not the same kind of thing, and folding the second into 'initialisation' would bury that in a name claiming to be §6.1.2. chain_walk 126 -\u003e 78. 2fe2e673.",
+  "dependencies": [
+    {
+      "issue_id": "PKIX-als9.18",
+      "depends_on_id": "PKIX-als9",
+      "type": "parent-child",
+      "created_at": "2026-12-05T04:32:43.704502524Z",
+      "created_by": "Mark Atwood",
+      "metadata": "{}"
+    }
+  ]
+}
