@@ -23,7 +23,7 @@ publish     = false
 default = ["pkix-full", "webpki-full"]
 
 # pkix-path with every RustCrypto backend it has: RSA, P-256, P-384,
-# P-521, Ed25519. This is what a plain `pkix-path = "0.6"` gets, because
+# P-521, Ed25519. This is what a plain `pkix-path = "0.7"` gets, because
 # `rustcrypto` is its default feature.
 pkix-full = ["_pkix", "pkix-path/rustcrypto"]
 
@@ -69,7 +69,16 @@ _webpki = ["dep:webpki", "dep:pki-types"]
 # own entry does not set it, so going through the workspace table would
 # silently give both size builds the full `rustcrypto` backend set and
 # make them identical.
-pkix-path = { path = "../pkix-path", version = "0.6.0", default-features = false, optional = true }
+#
+# The cost of standing outside the workspace table is that a pkix-path
+# minor bump has to be repeated here, and nothing bumps it for us. It
+# was missed once, at 0.7.0: the requirement stayed `^0.6.0`, which no
+# local version satisfies, and all twelve gates still passed because
+# Cargo.lock was already resolved and nothing asked Cargo to redo it.
+# The next dependency change did ask, and that is when it surfaced. The
+# `path-deps` gate compares the two without resolving, so the lock
+# cannot hide it again.
+pkix-path = { path = "../pkix-path", version = "0.7.0", default-features = false, optional = true }
 
 # Certificate parsing, for the same reason pkix-difftest needs it:
 # `pkix_path::validate_path` takes `x509_cert::Certificate`, which the

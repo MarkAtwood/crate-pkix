@@ -107,7 +107,14 @@ run_gate "os-surface"       python3 -I scripts/os-surface.py --check
 run_gate "rfc-status"       python3 -I scripts/rfc-status.py --check
 run_gate "disagreements"    python3 -I pkix-difftest/scripts/check-disagreements.py --all
 
-# The twelfth, and it exists because the eleven above cannot see the
+# A path dependency stating a version the local crate no longer has.
+# Cargo.lock hides it for as long as nothing re-resolves, so every gate
+# above can pass on a workspace that will not build the moment anyone
+# adds a dependency. That happened: pkix-path went to 0.7.0 and
+# pkix-bench kept requiring ^0.6.0.
+run_gate "path-deps"        python3 -I scripts/path-dep-versions.py
+
+# The last, and it exists because none of the gates above can see the
 # defect it catches: a published crate's source edited without its
 # version moving. crates.io versions are immutable, so that lands as a
 # repo claiming to be a tarball it is not, and `cargo build` in the
@@ -115,8 +122,8 @@ run_gate "disagreements"    python3 -I pkix-difftest/scripts/check-disagreements
 #
 # It reached main FOUR waves running with every other gate green. The
 # worst was b6b42a7d, an #[allow]-to-#[expect] sweep that edited eight
-# published crates at once: eleven gates passed, the push went out, and
-# CI went red on `published versions still match`.
+# published crates at once: every gate then in the set passed, the push
+# went out, and CI went red on `published versions still match`.
 #
 # The full check lives behind --release-ready because it takes minutes
 # -- but the minutes are check 1's per-package builds, not this. Scoped
@@ -143,7 +150,7 @@ run_gate "divergence"      python3 -I scripts/release-ready.py --gate
 # runs only have anything to say when a manifest or a version changes,
 # and the per-package half rebuilds every crate separately -- minutes,
 # against a gate loop that runs dozens of times a day. PKIX-08yz and
-# PKIX-7xdt record what each catches and why the eight above cannot.
+# PKIX-7xdt record what each catches and why the gates above cannot.
 if [ "$RELEASE_READY" -eq 1 ]; then
     run_gate "release-ready"    python3 -I scripts/release-ready.py
 fi

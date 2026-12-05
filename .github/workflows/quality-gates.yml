@@ -147,6 +147,19 @@ jobs:
         # No toolchain needed — it reads the source.
         run: python3 -I scripts/os-surface.py --check
 
+      - name: Path dependency versions
+        # Fails when a `{ path = ..., version = ... }` dependency states
+        # a version the local crate no longer has. Cargo.lock satisfies
+        # the old requirement for as long as nothing re-resolves, so
+        # every other job here can be green on a workspace that stops
+        # building the moment anyone adds a dependency. That is not
+        # hypothetical: pkix-path went to 0.7.0 and pkix-bench kept
+        # requiring ^0.6.0 through twelve passing gates and a push.
+        #
+        # Reads `cargo metadata --no-deps`, which does no resolution, so
+        # it still answers in exactly the state where the answer matters.
+        run: python3 -I scripts/path-dep-versions.py
+
   test:
     name: test (stable)
     runs-on: ubuntu-latest
