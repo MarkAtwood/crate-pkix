@@ -501,6 +501,105 @@ fn an_empty_permitted_subtree_set_is_refused() {
             !verdict.is_pass(),
             "{what} violates SIZE (1..MAX) and must not be read as no constraint. Got {verdict}"
         );
+        // OpenSSL accepts all three. Asserted rather than merely noted,
+        // because this test used to ask pkix-path alone and so could
+        // not see that the fix above had turned an agreement into a
+        // divergence -- which is what the property test in
+        // tests/chaingen_properties.rs then found. x509-limbo expects
+        // FAILURE for the chain, so pkix-path is the one that has it
+        // right; if OpenSSL ever starts refusing the encoding, this
+        // assertion is where that shows up.
+        let os = openssl(&chain);
+        assert!(
+            os.is_pass(),
+            "{what}: OpenSSL has accepted a present-but-empty GeneralSubtrees at \
+             every chain position; if it now refuses one, drop this half of the \
+             test and let the differential property compare the dimension again. \
+             Got {os}"
+        );
+    }
+}
+
+/// What both implementations do with a departure in the trust anchor's
+/// own certificate, which RFC 5280 §6.1 does not say is examined at all.
+///
+/// §6.1.1(b) describes the trust anchor as a name, a key and an
+/// algorithm. The algorithm never says to check the anchor
+/// certificate's validity period, nor to process its extensions, and a
+/// trust anchor supplied as bare key material has neither. So there is
+/// no ground truth here to assert, and the strategies in
+/// `chaingen::strategy` deliberately state no expected verdict for
+/// these cases.
+///
+/// What there is instead is a measurement: `pkix-path` and OpenSSL
+/// treat the anchor's certificate as a certificate, and reject all five
+/// of these. That is a fact about two implementations and not about the
+/// specification, and it is recorded here so that a change in either is
+/// noticed deliberately. It is also the reason the differential
+/// property can generate anchor-position departures without a special
+/// case: both ends already agree.
+///
+/// The sixth case, a present-but-empty `permittedSubtrees` on the
+/// anchor, is the one that does not agree. See
+/// `an_empty_permitted_subtree_set_is_refused`.
+#[test]
+fn the_anchors_own_certificate_is_checked_the_same_way_by_both() {
+    let keys = KeyPool::new();
+    let now = DEFAULT_VALIDATION_TIME;
+
+    for depth in [1usize, 2] {
+        /// One departure, as a name and the edit that makes it.
+        ///
+        /// A boxed closure rather than a `fn` pointer because two of
+        /// these capture `now`, and a named type rather than the
+        /// inline tuple because clippy counts the inline one as too
+        /// complex -- rightly: it is three nested generics in a `let`.
+        type AnchorCase = (&'static str, Box<dyn Fn(&mut ChainSpec)>);
+
+        let cases: Vec<AnchorCase> = vec![
+            (
+                "anchor notAfter in the past",
+                Box::new(move |s: &mut ChainSpec| s.certs[0].not_after = now - 1),
+            ),
+            (
+                "anchor notBefore in the future",
+                Box::new(move |s: &mut ChainSpec| s.certs[0].not_before = now + 1),
+            ),
+            (
+                "anchor carries an unrecognised critical extension",
+                Box::new(|s: &mut ChainSpec| {
+                    s.certs[0].raw_extensions = vec![RawExtensionSpec {
+                        oid: ObjectIdentifier::new_unwrap("1.3.6.1.4.1.99999.77"),
+                        critical: true,
+                        value: vec![0x05, 0x00],
+                    }];
+                }),
+            ),
+            (
+                "anchor permits a dNSName subtree the leaf is not under",
+                Box::new(|s: &mut ChainSpec| {
+                    s.certs[0].name_constraints =
+                        Some(NameConstraintsSpec::permitting(vec![SubtreeSpec::Dns(
+                            "other.test".to_owned(),
+                        )]));
+                }),
+            ),
+            (
+                "anchor excludes a dNSName subtree covering the leaf",
+                Box::new(|s: &mut ChainSpec| {
+                    s.certs[0].name_constraints =
+                        Some(NameConstraintsSpec::excluding(vec![SubtreeSpec::Dns(
+                            "example.com".to_owned(),
+                        )]));
+                }),
+            ),
+        ];
+
+        for (what, mutate) in cases {
+            let mut spec = path_only(depth);
+            mutate(&mut spec);
+            both(&spec, &keys, false, &format!("depth {depth}: {what}"));
+        }
     }
 }
 

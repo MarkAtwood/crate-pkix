@@ -45,6 +45,14 @@
 //! `build`: naming both `build` made every doc link to either of them
 //! ambiguous, which the doc gate refuses.
 //!
+//! [`strategy`] is the unbounded-supply half: proptest strategies that
+//! produce a [`spec::ChainSpec`] as a conforming chain plus named
+//! departures from it, so a disagreement shrinks to the one departure
+//! that caused it. It also carries the only ground truth a generated
+//! chain can have -- what RFC 5280 says a *stated* departure does --
+//! which is the one check that survives every oracle being wrong
+//! together.
+//!
 //! ```no_run
 //! use pkix_difftest::chaingen::{build, keys::KeyPool, spec::ChainSpec};
 //!
@@ -59,5 +67,6 @@
 pub mod builder;
 pub mod keys;
 pub mod spec;
+pub mod strategy;
 
 pub use builder::{GenError, build};

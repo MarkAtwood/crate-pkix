@@ -214,6 +214,27 @@ signature = { workspace = true }
 # here because we use `decode_vec` directly in the chain loader.
 pem-rfc7468 = { version = "1", features = ["alloc"] }
 
+# Property-based strategies over ChainSpec (PKIX-mg8u). Greenfield in
+# this workspace -- nothing here used proptest before -- and 1.12.0
+# declares rust-version 1.88, which is exactly the workspace MSRV, so
+# resolver 3 will not quietly take a newer one that raises it.
+#
+# NOT optional, for the reason `ring` above is not: the generator's whole
+# claim is an unbounded supply of inputs, and a feature-gated strategy
+# would make the one configuration nobody enables the one that supplies
+# them. `cargo test -p pkix-difftest` has to run the property tests or
+# they are decoration. The crate is publish = false, so no published
+# manifest grows a dependency.
+#
+# `default-features = false` drops `fork` and `timeout`, which pull in
+# rusty-forkbomb and wait-timeout to run each case in a child process.
+# The properties here call an `openssl` subprocess already and none of
+# them can abort the harness -- a malformed spec comes back as a
+# `GenError`, not a panic -- so process isolation buys nothing and costs
+# a process per case. `std` and `bit-set` are what remains, which is
+# what the strategies and the shrinker need.
+proptest = { version = "1.12", default-features = false, features = ["std", "bit-set"] }
+
 # CLI. Greenfield in this workspace — no existing crate uses clap, but every
 # RustCrypto dev-tool binary uses clap 4 derive. The workspace MSRV (1.87) covers it.
 clap = { version = "4", features = ["derive"] }

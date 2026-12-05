@@ -462,7 +462,24 @@ impl ChainSpec {
                 ..CertSpec::ca(&format!("ca{level}"), level)
             });
         }
-        let leaf = CertSpec::leaf("leaf", depth);
+        // `CertSpec::leaf` hard-codes serial 3, which collides with the
+        // last intermediate's `level + 1` at depth 3 exactly. RFC 5280
+        // §4.1.2.2 requires a serial to be unique per issuer, and two
+        // certificates in one chain sharing one is normally harmless
+        // here only because their issuer DNs differ -- so a perturbation
+        // that makes a DN coincide turns the collision into a rejection
+        // that reads as a verifier defect. It did: `SelfIssued { index: 2 }`
+        // on `conforming(3)` made the last intermediate take its own
+        // issuer's DN, which gave it and the leaf the same issuer and
+        // the same serial, and pkix-path rightly refused the chain while
+        // the property expected a conforming key rollover to pass.
+        //
+        // Serial = position + 1 for every certificate, so the control
+        // chain has no collision to find at any depth.
+        let leaf = CertSpec {
+            serial: u64::try_from(depth).unwrap_or(u64::MAX - 1) + 1,
+            ..CertSpec::leaf("leaf", depth)
+        };
         let peer_names = leaf.first_dns_name().map(|n| vec![n.to_owned()]);
         certs.push(leaf);
         Self {
