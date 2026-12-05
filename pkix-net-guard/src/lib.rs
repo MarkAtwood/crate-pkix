@@ -42,6 +42,7 @@
 //! resolver.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs, rust_2018_idioms)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
