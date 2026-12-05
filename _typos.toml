@@ -36,6 +36,15 @@ extend-exclude = [
 extend-glob = ["*.tsv"]
 check-file = false
 
+# Bead identifiers whose random suffix happens to spell a word. Scoped
+# to [default.extend-identifiers] rather than extend-words so that the
+# whole token `als9` is accepted while a bare "als" in prose is still
+# reported as "also" -- the bead ID is the only thing being allowed.
+[default.extend-identifiers]
+# PKIX-als9 and its children, cited by every helper chain_walk was
+# decomposed into.
+als9 = "als9"
+
 [default.extend-words]
 # --- real words typos does not know -------------------------------------
 #

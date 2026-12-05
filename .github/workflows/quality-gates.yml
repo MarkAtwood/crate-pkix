@@ -37,8 +37,11 @@
 #   doc and compile checks. Platform coverage for pkix-path belongs in its
 #   own workflow if it is ever wanted, same reasoning as diff-harness.yml.
 #
-# - The lint job pins its toolchain instead of tracking stable. pkix-path
-#   and others opt into `clippy::pedantic`, and new pedantic lints land every
+# - The lint job pins its toolchain instead of tracking stable. pkix-difftest
+#   and pkix-capi-sys opt into `clippy::pedantic` (they are the only two that
+#   do — this comment said "pkix-path and others" until PKIX-als9 measured it,
+#   which matters because the epic's stated motivation was a pedantic lint that
+#   was never running), and new pedantic lints land every
 #   few Rust releases — with `-D warnings` and a floating `stable` the build
 #   would go red every six weeks for reasons unrelated to any change, which
 #   is how a gate gets switched off. Pinning makes lint results reproducible

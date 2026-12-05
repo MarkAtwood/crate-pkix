@@ -6555,6 +6555,878 @@ pub fn encode_tbs_certificate(
     Ok(out)
 }
 
+/// The leaf-only project profile: RFC 5280 §6.1 contains none of these,
+/// and [`ValidationPolicy`] is where each one is turned on.
+///
+/// Six checks, in the order their diagnostics are most useful rather
+/// than the order they were added. (e3) EKU runs before (e4) rfc822 so
+/// that a certificate wrong in both reports [`Error::MissingEku`],
+/// which names the thing a caller can act on; the comment on each block
+/// records the rest.
+///
+/// Two of them are about what the CAs above the leaf permit rather than
+/// about the leaf alone, which is why `permitted_ekus` is a parameter:
+/// (e2a) refuses a leaf whose stated purposes do not intersect the
+/// permitted set, and the second half of (e3) refuses a demanded
+/// purpose that no CA above permits -- a case (e2a) cannot see, because
+/// a leaf with no EKU extension has nothing to compare.
+///
+/// `san` and `cert_cp` arrive already decoded. The caller decodes both
+/// once per certificate for other steps, and re-finding either here
+/// would mean a second extension scan and a second chance to disagree
+/// with the caller about what a malformed one means.
+///
+/// Every error reports index 0. This runs on the leaf by construction:
+/// the caller's `i == 0` guard is the only thing that may call it, and
+/// keeping the guard there is what lets this function have no notion of
+/// a chain position at all.
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.10). Pure -- it reads the
+/// certificate and the policy and returns, touching no
+/// [`WorkingState`].
+fn enforce_leaf_profile(
+    cert: &Certificate,
+    policy: &ValidationPolicy,
+    san: Option<&x509_cert::ext::pkix::SubjectAltName>,
+    cert_cp: Option<&x509_cert::ext::pkix::certpolicy::CertificatePolicies>,
+    permitted_ekus: Option<&(Vec<der::asn1::ObjectIdentifier>, usize)>,
+) -> Result<()> {
+    // (e2) Require non-empty SubjectAltName on leaf cert.
+    //      Only when require_subject_alt_name is set; intermediate CA certs
+    //      are NOT checked: the caller runs this on the leaf only. `san` is
+    //      decoded by the caller — no second extension scan needed.
+    if policy.require_subject_alt_name {
+        // san is None if the extension is absent; Some(v) where v.0 may be empty.
+        let san_is_nonempty = san.is_some_and(|s| !s.0.is_empty());
+        if !san_is_nonempty {
+            return Err(Error::MissingSan);
+        }
+    }
+
+    // (e2a) The leaf against what the CAs above it permit. A leaf
+    //       with no EKU extension claims no purpose, so there is
+    //       nothing to contradict and this check passes it; a purpose
+    //       the caller demands is handled by (e3) below, which is
+    //       also checked against the permitted set.
+    //
+    //       Intersection rather than containment: a leaf listing
+    //       serverAuth and clientAuth under a serverAuth-only
+    //       intermediate is accepted. The extra claim is unusable,
+    //       not a reason to refuse a chain that works for the purpose
+    //       it is being used for, and that shape is common in the
+    //       real WebPKI.
+    if policy.enforce_ca_eku
+        && let Some((permitted, ca_index)) = permitted_ekus
+    {
+        use x509_cert::ext::pkix::ExtendedKeyUsage;
+        if let Some(eku) = try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+            .map_err(|_| Error::MalformedCertificate { index: 0 })?
+        {
+            let claims_any = eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE);
+            if !claims_any && !eku.0.iter().any(|o| permitted.iter().any(|p| p == o)) {
+                return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
+            }
+        }
+    }
+
+    // (e3) Required leaf EKU OID check.
+    //      Only when required_leaf_eku is Some.
+    //      Uses try_find_cert_ext (fail-closed): malformed EKU DER on the leaf
+    //      is mapped to MalformedCertificate rather than silently ignored.
+    //      anyExtendedKeyUsage (OID 2.5.29.37.0) does NOT satisfy a specific
+    //      OID requirement — only explicit listing in the cert's EKU counts.
+    if let Some(required_ekus) = &policy.required_leaf_eku {
+        use x509_cert::ext::pkix::ExtendedKeyUsage;
+        match try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+            .map_err(|_| Error::MalformedCertificate { index: 0 })?
+        {
+            None => {
+                // EKU extension absent; any non-empty requirement fails.
+                if !required_ekus.is_empty() {
+                    return Err(Error::MissingEku);
+                }
+            }
+            Some(eku) => {
+                for req_oid in required_ekus {
+                    if !eku.0.iter().any(|e| e == req_oid) {
+                        return Err(Error::MissingEku);
+                    }
+                }
+            }
+        }
+
+        // The leaf may list the demanded purpose while a CA above
+        // it forbids that purpose; the leaf's own EKU cannot show
+        // that. Catches a chain whose leaf has no EKU at all too,
+        // where (e2a) has nothing to compare.
+        if policy.enforce_ca_eku
+            && let Some((permitted, ca_index)) = permitted_ekus
+        {
+            for req_oid in required_ekus {
+                if !permitted.iter().any(|p| p == req_oid) {
+                    return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
+                }
+            }
+        }
+    }
+
+    // (e3a) Required leaf CertificatePolicies OID check.
+    //       Only when required_leaf_policy_oids is Some.
+    //       Reuses the caller's decoded `cert_cp`. `anyPolicy`
+    //       (2.5.29.32.0) does NOT satisfy a specific OID requirement —
+    //       only explicit listing in the cert's CertificatePolicies counts.
+    //       Mirrors the (e3) EKU pattern.
+    if let Some(required_policy_oids) = &policy.required_leaf_policy_oids {
+        match cert_cp {
+            None => {
+                // CertificatePolicies extension absent; any non-empty
+                // requirement fails.
+                if let Some(first) = required_policy_oids.first() {
+                    return Err(Error::MissingLeafPolicyOid { required: *first });
+                }
+            }
+            Some(cp_ext) => {
+                for req_oid in required_policy_oids {
+                    if !cp_ext.0.iter().any(|pi| pi.policy_identifier == *req_oid) {
+                        return Err(Error::MissingLeafPolicyOid { required: *req_oid });
+                    }
+                }
+            }
+        }
+    }
+
+    // (e3b) Required Subject DN attribute rule check.
+    //       Only when required_leaf_subject_dn_attrs is Some. See
+    //       [`DnAttrRule`] for the expression grammar
+    //       and vacuity rules.
+    if let Some(dn_rule) = &policy.required_leaf_subject_dn_attrs
+        && !evaluate_dn_attr_rule(cert.tbs_certificate().subject(), dn_rule)
+    {
+        return Err(Error::SubjectDnAttrRuleUnmet);
+    }
+
+    // (e4) If require_rfc822_san is set, at least one rfc822Name entry must
+    //      be present in the leaf's SAN extension.
+    //      Only meaningful (and checked) when require_subject_alt_name is also
+    //      true; the non-empty SAN check above (e2) already guards the absent
+    //      / empty SAN case. EKU is checked first (e3) so that a cert with both
+    //      wrong EKU and wrong SAN type reports MissingEku (more actionable).
+    if policy.require_subject_alt_name && policy.require_rfc822_san {
+        use x509_cert::ext::pkix::name::GeneralName;
+        let has_rfc822 = san.is_some_and(|s| {
+            s.0.iter()
+                .any(|name| matches!(name, GeneralName::Rfc822Name(_)))
+        });
+        if !has_rfc822 {
+            return Err(Error::MissingRfc822San);
+        }
+    }
+
+    Ok(())
+}
+
+/// The checks every certificate above the leaf has to pass: RFC 5280
+/// §6.1.4(k) `cA`, §6.1.4(n) `keyCertSign`, §6.1.4(m) and §4.2.1.9
+/// `pathLenConstraint`, plus three project additions.
+///
+/// The three that are not §6.1 steps, each with its own reason:
+///
+/// * **EKU nesting.** A CA restricted to some purposes cannot issue for
+///   others. See [`ValidationPolicy::enforce_ca_eku`]. This is the one
+///   part that carries state down the chain, which is why
+///   `permitted_ekus` is `&mut`: the walk descends from the anchor, so
+///   each certificate narrows what everything below it may claim.
+/// * **An unnamed CA.** §6.1.3(a)(4) chains on DN equality and an empty
+///   DN equals an empty DN, so an unnamed CA would chain to anything
+///   another unnamed CA issued. RFC 5280 §4.1.2.6.
+/// * **`cRLSign`.** Opt-in via
+///   [`ValidationPolicy::require_crl_sign_on_cas`], motivated by PKITS
+///   §4.7.4 and §4.7.5.
+///
+/// `intermediates_below` is the caller's `chain[1..index]` -- the
+/// certificates between the leaf and this one -- so the
+/// `pathLenConstraint` count needs no position arithmetic here. Passing
+/// the slice rather than the whole chain and an index also means this
+/// function cannot get the window wrong.
+///
+/// Every check is fail-closed on a malformed extension: a structurally
+/// present but DER-malformed `BasicConstraints`, `ExtendedKeyUsage` or
+/// `KeyUsage` returns [`Error::MalformedCertificate`] rather than being
+/// read as absent, which would fall through to a weaker error and hide
+/// the real problem.
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.11).
+fn check_intermediate_basic_constraints<C: PathCertificate>(
+    cert: &Certificate,
+    policy: &ValidationPolicy,
+    intermediates_below: &[C],
+    permitted_ekus: &mut Option<(Vec<der::asn1::ObjectIdentifier>, usize)>,
+    index: usize,
+) -> Result<()> {
+    // (f) BasicConstraints cA=TRUE required; (h) pathLenConstraint.
+    // Decode BasicConstraints once for both checks.
+    //
+    // Fail-closed: if the extension is structurally present but DER-malformed
+    // on an intermediate CA, propagate MalformedCertificate rather than
+    // treating it as absent (which would fall through to NotCA and hide the
+    // real structural problem).
+    let bc =
+        try_find_cert_ext::<x509_cert::ext::pkix::BasicConstraints>(cert, OID_BASIC_CONSTRAINTS)
+            .map_err(|_| Error::MalformedCertificate { index })?;
+    if !bc.as_ref().is_some_and(|b| b.ca) {
+        return Err(Error::NotCA { index });
+    }
+
+    // EKU nesting: a CA restricted to some purposes cannot issue
+    // for others. Not an RFC 5280 §6.1 step -- see
+    // `ValidationPolicy::enforce_ca_eku` for why it is here and
+    // on by default. Narrowing happens as the walk descends from
+    // the anchor, so each certificate sees what everything above
+    // it permitted.
+    if policy.enforce_ca_eku {
+        use x509_cert::ext::pkix::ExtendedKeyUsage;
+        if let Some(eku) = try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
+            .map_err(|_| Error::MalformedCertificate { index })?
+        {
+            // `anyExtendedKeyUsage` declines to constrain, so it
+            // narrows nothing.
+            if !eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE) {
+                let narrowed: Vec<_> = match &*permitted_ekus {
+                    // RFC 5280 gives EKU as SEQUENCE SIZE
+                    // (1..MAX), so an empty one is malformed; it
+                    // also permits nothing, and falls out of the
+                    // emptiness check below either way.
+                    None => eku.0.clone(),
+                    Some((prev, _)) => prev
+                        .iter()
+                        .copied()
+                        .filter(|o| eku.0.iter().any(|e| e == o))
+                        .collect(),
+                };
+                if narrowed.is_empty() {
+                    return Err(Error::EkuNotPermittedByIssuer { index });
+                }
+                *permitted_ekus = Some((narrowed, index));
+            }
+        }
+    }
+
+    // A CA has to have a name to be a CA under. Checked here and
+    // not only on the anchor because a chain may carry its root
+    // inline, and because an intermediate is reachable the same
+    // way: §6.1.3(a)(4) chains on DN equality and an empty DN
+    // matches an empty DN, so an unnamed CA would chain to
+    // anything another unnamed CA issued. RFC 5280 §4.1.2.6.
+    if dn_names_nothing(cert.tbs_certificate().subject()) {
+        return Err(Error::CaEmptySubject { index });
+    }
+
+    // (g) KeyUsage keyCertSign required (when policy demands it).
+    // RFC 5280 §6.1.4(n): "If a KeyUsage extension is present, verify that the
+    // keyCertSign bit is set."  Only reject when KeyUsage IS present (Some(_)) and
+    // keyCertSign is NOT set (== Some(false)).  Absent KeyUsage (None) is allowed.
+    // has_key_cert_sign is fail-closed: a malformed critical KeyUsage returns
+    // MalformedCertificate rather than being silently treated as absent (vjc.15).
+    if policy.enforce_key_usage
+        && has_key_cert_sign(cert).map_err(|_| Error::MalformedCertificate { index })?
+            == Some(false)
+    {
+        return Err(Error::KeyUsageMissing { index });
+    }
+
+    // (g') KeyUsage cRLSign required (opt-in via require_crl_sign_on_cas).
+    // RFC 5280 §6.1 does NOT require this check; it is a stricter policy
+    // motivated by PKITS §4.7.4 / §4.7.5, which treat a CA cert without
+    // cRLSign as unable to revoke certs it issued and therefore invalid.
+    // Same fail-closed and absent-KeyUsage semantics as keyCertSign above.
+    // Independent of `enforce_key_usage`: callers can opt into cRLSign
+    // enforcement without also enabling keyCertSign enforcement, and
+    // vice versa.
+    if policy.require_crl_sign_on_cas
+        && has_crl_sign(cert).map_err(|_| Error::MalformedCertificate { index })? == Some(false)
+    {
+        return Err(Error::CrlSignMissing { index });
+    }
+
+    // (h) pathLenConstraint: count only non-self-issued intermediates
+    // (RFC 5280 §4.2.1.9: "non-self-issued intermediate certificates").
+    // `intermediates_below` is the caller's `chain[1..index]`: the
+    // positions between the leaf (0) and this certificate.
+    if let Some(path_len) = bc.and_then(|b| b.path_len_constraint) {
+        let effective_depth = intermediates_below
+            .iter()
+            .map(PathCertificate::certificate)
+            .filter(|c| !is_self_issued_cert(c))
+            .count();
+        if effective_depth > path_len as usize {
+            return Err(Error::PathTooLong);
+        }
+    }
+
+    Ok(())
+}
+
+/// Every RFC 5280 §6.1.4 policy state transition for one certificate
+/// above the leaf, in the order §6.1.4 puts them.
+///
+/// The order is the whole reason these five steps are one function
+/// rather than five. §6.1.4 runs (a) and (b) -- reject `anyPolicy` in a
+/// mapping, then apply or delete the mappings -- while `policy_mapping`
+/// still holds the value it had on entry; then (h) decrements all three
+/// counters; then (i) and (j) clamp them from this certificate's
+/// `PolicyConstraints` and `InhibitAnyPolicy`. Mapping before
+/// decrementing is what makes `inhibitPolicyMapping: 0` on a
+/// certificate stop mappings *below* it rather than its own, and three
+/// separate functions would leave that ordering as a fact about
+/// `chain_walk`'s body instead of a fact about policy processing.
+///
+/// `cert_cp` is this certificate's already-decoded
+/// `certificatePolicies`, needed by (b)(1): a synthesised node takes
+/// the qualifiers of the certificate's `anyPolicy` entry. The caller
+/// has it decoded for §6.1.3(d)/(e) already.
+///
+/// Each of the three extensions is read fail-closed. A malformed
+/// `PolicyMappings` silently dropped would be a policy bypass -- a
+/// mapping that should have been applied, or an `inhibitPolicyMapping`
+/// that should have clamped, simply not happening -- so all three map a
+/// decode failure to [`Error::MalformedCertificate`].
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.12, which absorbed the
+/// counter steps: see the ordering argument above).
+fn apply_policy_state_transitions(
+    cert: &Certificate,
+    cert_cp: Option<&x509_cert::ext::pkix::certpolicy::CertificatePolicies>,
+    state: &mut WorkingState<'_>,
+    index: usize,
+) -> Result<()> {
+    use x509_cert::ext::pkix::{InhibitAnyPolicy, PolicyConstraints, PolicyMappings};
+
+    // (policy-a) PolicyMappings (RFC 5280 §6.1.4(a)): anyPolicy must
+    // not appear on either side of a mapping.
+    // (policy-b) Apply mappings to the tree or delete mapped nodes.
+    // NOTE: Policy mappings use the current policy_mapping counter value
+    // (before decrement); the decrement happens in §6.1.4(h) below.
+    // try_find_cert_ext (fail-closed): a malformed PolicyMappings extension
+    // must cause rejection rather than silent ignore; a silently-discarded
+    // mapping could allow a policy bypass (e.g., inhibit_policy_mapping bypass).
+    if let Some(pm) = try_find_cert_ext::<PolicyMappings>(cert, OID_POLICY_MAPPINGS)
+        .map_err(|_| Error::MalformedCertificate { index })?
+    {
+        // §6.1.4(a): reject anyPolicy as issuer or subject domain.
+        for mapping in &pm.0 {
+            if mapping.issuer_domain_policy == OID_ANY_POLICY
+                || mapping.subject_domain_policy == OID_ANY_POLICY
+            {
+                return Err(Error::PolicyViolation { index });
+            }
+        }
+
+        // §6.1.4(b)(1) if policy_mapping > 0, else §6.1.4(b)(2).
+        if let Some(graph) = &mut state.policy_tree {
+            // §6.1.4(b)(1) synthesized nodes take the qualifiers of
+            // this certificate's anyPolicy entry (none if it has no
+            // certificatePolicies, in which case the graph is
+            // already NULL and this branch is not reached).
+            let ap_q = cert_cp
+                .map(policy_graph::any_policy_qualifiers)
+                .unwrap_or_default();
+            if graph.apply_policy_mappings(&pm, state.policy_mapping > 0, &ap_q) {
+                state.policy_tree = None;
+            }
+        }
+    }
+
+    // (policy-h) RFC 5280 §6.1.4(h): decrement policy counters for
+    // non-self-issued intermediate certificates.
+    // This happens AFTER policy mappings processing (§6.1.4(b)) and
+    // BEFORE clamping from extensions (§6.1.4(i)/(j)).
+    if !is_self_issued_cert(cert) {
+        state.explicit_policy = state.explicit_policy.saturating_sub(1);
+        state.policy_mapping = state.policy_mapping.saturating_sub(1);
+        state.inhibit_any = state.inhibit_any.saturating_sub(1);
+    }
+
+    // (policy-i) PolicyConstraints (RFC 5280 §6.1.4(c)): clamp
+    // explicit_policy and policy_mapping from the extension.
+    // try_find_cert_ext (fail-closed): malformed PolicyConstraints must reject;
+    // silently ignoring it could allow explicit_policy bypass.
+    if let Some(pc) = try_find_cert_ext::<PolicyConstraints>(cert, OID_POLICY_CONSTRAINTS)
+        .map_err(|_| Error::MalformedCertificate { index })?
+    {
+        if let Some(req) = pc.require_explicit_policy {
+            state.explicit_policy = state.explicit_policy.min(req);
+        }
+        if let Some(ipm) = pc.inhibit_policy_mapping {
+            state.policy_mapping = state.policy_mapping.min(ipm);
+        }
+    }
+
+    // (policy-j) InhibitAnyPolicy (RFC 5280 §6.1.4(d)): clamp inhibit_any.
+    // try_find_cert_ext (fail-closed): malformed InhibitAnyPolicy must reject;
+    // silently ignoring it could allow anyPolicy through when it should be inhibited.
+    if let Some(iap) = try_find_cert_ext::<InhibitAnyPolicy>(cert, OID_INHIBIT_ANY_POLICY)
+        .map_err(|_| Error::MalformedCertificate { index })?
+    {
+        state.inhibit_any = state.inhibit_any.min(iap.0);
+    }
+
+    Ok(())
+}
+
+/// RFC 5280 §6.1.4(g): fold this certificate's `nameConstraints` into
+/// the running state -- intersection for `permittedSubtrees`, union for
+/// `excludedSubtrees`.
+///
+/// The asymmetry is the rule: a CA may only narrow what its issuer
+/// permitted, and may always forbid more. So permitted sets intersect
+/// (and an intersection can empty) while excluded sets accumulate.
+///
+/// `state.nc_constrained_types` is the part that is not in the RFC and
+/// cannot be derived from the other two. Once any CA has imposed a
+/// `permittedSubtrees` entry of some name type, that type stays
+/// constrained even if a later intersection leaves zero entries of it
+/// -- and zero entries is how "permit nothing of this type" is
+/// represented. Reading "is this type constrained?" off
+/// `nc_permitted`'s contents instead would turn two incompatible DN
+/// constraints, whose intersection is empty and therefore forbids every
+/// DN, into no DN constraint at all. The bits are only ever ORed in.
+/// `chain_walk`'s initialisation site carries the long form.
+///
+/// `cert_name_constraints` is fail-closed: a malformed or
+/// non-conformant extension -- a non-zero `minimum` or any `maximum`,
+/// or a present-but-empty `GeneralSubtrees` -- returns
+/// [`Error::MalformedCertificate`] rather than being read as no
+/// constraint. Reading it as no constraint is how "permit nothing"
+/// became "permit everything" on a critical extension once already;
+/// see `PKIX-mg8u`.
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.14).
+fn update_name_constraints_state(
+    cert: &Certificate,
+    state: &mut WorkingState<'_>,
+    index: usize,
+) -> Result<()> {
+    // (i) NC update: NameConstraints state update (RFC 5280 §6.1.4(b)).
+    //     INTERSECTION for permitted, UNION for excluded.
+    //     cert_name_constraints is fail-closed: a malformed or non-conformant
+    //     NC extension (e.g., non-zero minimum/maximum) returns MalformedCertificate
+    //     rather than silently ignoring the constraints (vjc.7, vjc.8).
+    if let Some(nc) = cert_name_constraints(cert, index)? {
+        // permittedSubtrees: intersect with current state.
+        if let Some(new_permitted) = nc.permitted_subtrees {
+            // Track which types this CA is constraining.
+            for entry in &new_permitted {
+                state.nc_constrained_types |= name_type_bit(&entry.base);
+            }
+            match state.nc_permitted.as_mut() {
+                None => {
+                    // First constraint seen; adopt it directly.
+                    state.nc_permitted = Some(new_permitted);
+                }
+                Some(current) => {
+                    // Type-aware intersection of two permitted-subtrees sets.
+                    //
+                    // RFC 5280 §6.1.4(b): intersect entry-by-entry, but only
+                    // compare entries of the SAME name type. Entries of types
+                    // not present in new_permitted are unchanged (new doesn't
+                    // constrain that type). Entries of types not in current
+                    // are added directly (new adds a fresh constraint).
+                    //
+                    // For entries of matching type, keep:
+                    //   1. new entries within (⊆) some same-type current entry.
+                    //   2. current entries within (⊆) some same-type new entry.
+                    // Containment is decided by `subtree_within`, which
+                    // compares two constraints (address+mask, bare host,
+                    // `.domain`) rather than treating one as a cert name.
+                    // (If neither is within the other the intersection for that
+                    // type is empty — tracked via nc_constrained_types.)
+                    let mut result = GeneralSubtrees::default();
+
+                    // For each new entry, pre-filter current entries of the
+                    // same type to avoid calling same_nc_variant twice per
+                    // pair (vjc.16: duplicated guard + containment check).
+                    for n in &new_permitted {
+                        let same_type_in_current: GeneralSubtrees = current
+                            .iter()
+                            .filter(|c| same_nc_variant(&c.base, &n.base))
+                            .cloned()
+                            .collect();
+                        if same_type_in_current.is_empty() {
+                            // Type not previously constrained → add directly.
+                            result.push(n.clone());
+                        } else if same_type_in_current
+                            .iter()
+                            .any(|c| subtree_within(&n.base, &c.base))
+                        {
+                            // n is within some same-type current entry → keep.
+                            result.push(n.clone());
+                        }
+                        // else: n is not within any current entry of same type → drop.
+                    }
+
+                    for c in current.iter() {
+                        let same_type_in_new: GeneralSubtrees = new_permitted
+                            .iter()
+                            .filter(|n| same_nc_variant(&n.base, &c.base))
+                            .cloned()
+                            .collect();
+                        if same_type_in_new.is_empty() {
+                            // Type not in new_permitted → keep unchanged.
+                            result.push(c.clone());
+                        } else if same_type_in_new
+                            .iter()
+                            .any(|n| subtree_within(&c.base, &n.base))
+                        {
+                            // c is more specific than some new entry; keep unless
+                            // an equivalent entry is already in result (dedup
+                            // within the result set for this type).
+                            let same_type_in_result: &[_] = result.as_slice();
+                            let already_in_result = same_type_in_result.iter().any(|e| {
+                                same_nc_variant(&e.base, &c.base)
+                                    && subtree_within(&e.base, &c.base)
+                                    && subtree_within(&c.base, &e.base)
+                            });
+                            if !already_in_result {
+                                result.push(c.clone());
+                            }
+                        }
+                        // else: c is not within any new entry of same type → drop.
+                    }
+
+                    *current = result;
+                }
+            }
+        }
+        // excludedSubtrees: union — append only entries not already present,
+        // avoiding monotonic growth that would make per-cert NC checks O(chain²)
+        // when the same excluded subtrees are repeated across multiple CAs (vjc.12).
+        if let Some(new_excluded) = nc.excluded_subtrees {
+            for new_entry in &new_excluded {
+                // Deduplication uses subtree_within as a two-way equality
+                // check: two entries are considered the same subtree when each
+                // contains the other (i.e., they are semantically equivalent, not
+                // just byte-equal).
+                let already_present = state.nc_excluded.iter().any(|existing| {
+                    same_nc_variant(&existing.base, &new_entry.base)
+                        && subtree_within(&existing.base, &new_entry.base)
+                        && subtree_within(&new_entry.base, &existing.base)
+                });
+                if !already_present {
+                    state.nc_excluded.push(new_entry.clone());
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// RFC 5280 §6.1.3(d), (e) and (f): fold this certificate's
+/// `certificatePolicies` into the policy graph, then fail the path if
+/// the graph has gone `NULL` while an explicit policy is required.
+///
+/// The three steps are one function because (f) is the consequence of
+/// (d) and (e) and nothing else may run between them. §6.1.3(d) grows
+/// or prunes the graph from the certificate's policies, §6.1.3(e) sets
+/// it to `NULL` when the extension is absent, and §6.1.3(f) then
+/// rejects the path if `explicit_policy` has reached 0 with no graph
+/// left. A certificate that empties the graph at depth 3 under
+/// `requireExplicitPolicy` has to fail at depth 3, not at §6.1.5.
+///
+/// `may_expand` is §6.1.3(d)(2)'s condition for letting an `anyPolicy`
+/// entry expand into new nodes: `inhibit_anyPolicy` still positive, or
+/// a self-issued certificate that is not the leaf. `is_leaf` carries
+/// the second half, which is why the caller passes it rather than this
+/// function deriving a position it does not have.
+///
+/// `None` for `cert_cp` is §6.1.3(e) and not an error: a certificate
+/// with no `certificatePolicies` asserts no policy, so the graph has
+/// nothing left to stand on. A *malformed* one is a different thing and
+/// the caller has already refused it -- the decode is fail-closed
+/// there, because a silently dropped extension would leave the graph in
+/// a state neither (d) nor (e) describes.
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.13).
+fn update_policy_tree_from_cert(
+    cert: &Certificate,
+    cert_cp: Option<&x509_cert::ext::pkix::certpolicy::CertificatePolicies>,
+    state: &mut WorkingState<'_>,
+    is_leaf: bool,
+    index: usize,
+) -> Result<()> {
+    // (policy-d) CertificatePolicies extension (RFC 5280 §6.1.3(d)/(e)).
+    // Only processed while the policy graph is still alive.
+    if let Some(graph) = &mut state.policy_tree {
+        let became_null = match cert_cp {
+            Some(cp_ext) => {
+                // §6.1.3(d)(2) condition: inhibit_anyPolicy > 0, or a
+                // self-issued certificate other than the leaf.
+                // `!is_leaf` is the caller's `i > 0`.
+                let may_expand = state.inhibit_any > 0 || (!is_leaf && is_self_issued_cert(cert));
+                graph.add_certificate_policies(cp_ext, may_expand)
+            }
+            // §6.1.3(e): CertificatePolicies absent → NULL.
+            None => true,
+        };
+        if became_null {
+            state.policy_tree = None;
+        }
+    }
+
+    // (policy-f) RFC 5280 §6.1.3(f): explicit_policy == 0 and tree NULL
+    // → policy violation.
+    if state.explicit_policy == 0 && state.policy_tree.is_none() {
+        return Err(Error::PolicyViolation { index });
+    }
+
+    Ok(())
+}
+
+/// RFC 5280 §6.1.5: the wrap-up, after every certificate has been
+/// through §6.1.3 and §6.1.4.
+///
+/// Four steps, and the order between them is the point:
+///
+/// * **(a)** decrement `explicit_policy` for a leaf that is not
+///   self-issued. The RFC decrements `inhibit_anyPolicy` and
+///   `policy_mapping` here too; nothing reads either again, and the
+///   comment at the site says so rather than carrying two dead
+///   subtractions.
+/// * **(b)** clamp `explicit_policy` from the leaf's own
+///   `PolicyConstraints`, so a leaf stating `requireExplicitPolicy: 0`
+///   demands a policy of itself.
+/// * **(g)** intersect the graph with the `user-initial-policy-set`.
+///   An empty set is this crate's spelling of the §6.1.1 default, and
+///   a set containing `anyPolicy` is the same thing said explicitly;
+///   both mean no restriction, so the intersection is skipped rather
+///   than computed against a set that permits everything.
+/// * **the final check**, which is the only place a surviving path can
+///   still fail on policy: valid if `explicit_policy` is positive or
+///   the graph is non-`NULL`.
+///
+/// Returns the graph for [`validate_path`] to surface on
+/// [`ValidatedPath`]. `None` is not a failure -- it means the graph
+/// went `NULL` and there is no policy information to report, which the
+/// final check above has already decided is acceptable. A caller that
+/// treats `None` as a validation failure is re-running a check that
+/// passed.
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.15).
+fn finalise_policy_tree_with_user_set(
+    leaf: &Certificate,
+    initial_policy_set: &[der::asn1::ObjectIdentifier],
+    mut state: WorkingState<'_>,
+) -> Result<Option<policy_graph::PolicyGraph>> {
+    use x509_cert::ext::pkix::PolicyConstraints;
+
+    // RFC 5280 §6.1.5(a-b): post-loop leaf policy finalisation.
+    //
+    // §6.1.5 is a post-loop step in the RFC.  These operations apply only to
+    // the leaf certificate (chain[0]), which was the last iteration (i == 0).
+    // Placing them here rather than inside the loop at i == 0 matches the RFC
+    // section numbering and makes clear that they happen after all per-cert
+    // §6.1.3/§6.1.4 steps have completed.
+    // §6.1.5(a): if the leaf is not self-issued, decrement counters.
+    // inhibit_any and policy_mapping are decremented per RFC 5280 §6.1.5(a)
+    // but are not used after this point in the algorithm — only explicit_policy
+    // is tested in §6.1.5(g) and the final check.
+    if !is_self_issued_cert(leaf) {
+        state.explicit_policy = state.explicit_policy.saturating_sub(1);
+        // Per §6.1.5(a): RFC also decrements inhibit_any and policy_mapping here,
+        // but neither is read after §6.1.5(a) in our implementation.
+    }
+    // §6.1.5(b): if PolicyConstraints requireExplicitPolicy == 0,
+    // force explicit_policy to 0.
+    // try_find_cert_ext (fail-closed): consistent with per-loop treatment of
+    // PolicyConstraints; a malformed extension on the leaf must also reject.
+    if let Some(pc) = try_find_cert_ext::<PolicyConstraints>(leaf, OID_POLICY_CONSTRAINTS)
+        .map_err(|_| Error::MalformedCertificate { index: 0 })?
+        && let Some(req) = pc.require_explicit_policy
+    {
+        state.explicit_policy = state.explicit_policy.min(req);
+    }
+
+    // RFC 5280 §6.1.5(g): intersect the valid_policy_graph with the
+    // user-initial-policy-set.
+    //
+    // (g)(i): a NULL graph stays NULL. (g)(ii): an empty set (this crate's
+    // spelling of the default) or any set containing anyPolicy is
+    // any-policy, and the intersection is the whole graph. (g)(iii)
+    // otherwise.
+    if !initial_policy_set.is_empty()
+        && !initial_policy_set.contains(&OID_ANY_POLICY)
+        && let Some(graph) = &mut state.policy_tree
+        && graph.intersect_user_policy_set(initial_policy_set)
+    {
+        state.policy_tree = None;
+    }
+
+    // §6.1.5 final check: path is valid iff explicit_policy > 0 OR tree
+    // is non-NULL.
+    if state.explicit_policy == 0 && state.policy_tree.is_none() {
+        return Err(Error::PolicyViolation { index: 0 });
+    }
+
+    // Return the final valid_policy_tree to `validate_path`.
+    Ok(state.policy_tree)
+}
+
+/// The trust anchor's own `pathLenConstraint`, which depends only on
+/// the shape of the chain and so is checked before any per-certificate
+/// state exists (PKIX-zr0n, Mark's ruling 2026-12-03).
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.18).
+fn check_anchor_path_len<C: PathCertificate>(chain: &[C], anchor: &TrustAnchor) -> Result<()> {
+    // The anchor's own pathLenConstraint, before any per-certificate
+    // state exists, because it depends only on the shape of the chain
+    // (PKIX-zr0n, Mark's ruling 2026-12-03).
+    //
+    // RFC 5280 §6.1 never examines the anchor, so this is not a §6.1
+    // step; RFC 6818 §4 leaves an implementation "free to make use of
+    // any additional information that is included in a trust anchor
+    // representation, or to ignore such information", and this is that
+    // choice exercised, as `TrustAnchor`'s four other retained fields
+    // already are. OpenSSL enforces it, so leaving it unenforced made
+    // this crate accept chains `openssl verify` rejects on a limit the
+    // issuer wrote down.
+    //
+    // `chain` is leaf-first and excludes the anchor, so `chain[1..]` is
+    // every intermediate between the leaf and the anchor -- exactly the
+    // span the in-path check at step (h) measures as `chain[1..i]` for a
+    // certificate at position `i`. The anchor sits at `chain.len()`.
+    //
+    // Self-issued certificates do not count, per §6.1.4(l) and
+    // §4.2.1.9's "non-self-issued intermediate certificates", so a
+    // key-rollover certificate under a `pathLen 0` root is still
+    // permitted. The same predicate the in-path check uses decides it.
+    if let Some(path_len) = anchor.path_len_constraint {
+        let intermediates = chain
+            .get(1..)
+            .unwrap_or(&[])
+            .iter()
+            .map(PathCertificate::certificate)
+            .filter(|c| !is_self_issued_cert(c))
+            .count();
+        if intermediates > path_len as usize {
+            return Err(Error::PathTooLong);
+        }
+    }
+
+    Ok(())
+}
+
+/// The RFC 5280 §6.1.2 initialisation: every working variable the walk
+/// mutates, set from the trust anchor and the caller's §6.1.1 inputs.
+///
+/// §6.1.2(b) and (c) seed the name-constraint state from the anchor.
+/// Those constraints apply to **every** certificate in the chain and
+/// not only to the leaf, which is why they go into the working state
+/// rather than being checked once at the end.
+///
+/// The three counters are §6.1.2's, and `n + 1` is how "never
+/// activates" is spelled: each counter means "skip this many more
+/// non-self-issued certificates before the constraint applies", so a
+/// value above the chain length can only be brought down by a
+/// certificate that asks for it. The corresponding §6.1.1 input --
+/// `initial-explicit-policy` and its two siblings -- sets the counter
+/// to 0 instead, which is the constraint applying from the start.
+///
+/// §6.1.2(a)'s initial `valid_policy_tree` is a single `anyPolicy`
+/// root.
+///
+/// Returning the struct rather than filling one in place is what keeps
+/// the borrow legible: `working_spki` and `working_issuer_name` start
+/// out borrowed from the anchor, so the state cannot outlive it, and
+/// the signature says so.
+///
+/// Extracted from [`chain_walk`] (PKIX-als9.18).
+fn initial_working_state<'a, C: PathCertificate>(
+    chain: &[C],
+    anchor: &'a TrustAnchor,
+    policy: &ValidationPolicy,
+) -> WorkingState<'a> {
+    // RFC 5280 §6.1.2 (b)+(c): seed the initial permitted/excluded subtrees
+    // from the trust anchor. These initial constraints apply to ALL certs in
+    // the chain (including intermediates), not just to leaves — the chain walk
+    // enforces them from the first certificate onward.
+    let (initial_nc_permitted, initial_nc_excluded) = match &anchor.name_constraints {
+        None => (None, GeneralSubtrees::default()),
+        Some(nc) => (
+            // Clone necessary: nc_permitted and nc_excluded are mutated during the walk.
+            nc.permitted_subtrees.clone(),
+            nc.excluded_subtrees.clone().unwrap_or_default(),
+        ),
+    };
+    // Bitmask of NcTypeMask bits for name types that have been explicitly
+    // constrained by at least one permittedSubtrees entry in any CA cert seen so far.
+    // Needed to detect violations when intersection empties the permitted set
+    // for a type (e.g., two incompatible DN constraints → empty, but DN still forbidden).
+    //
+    // INVARIANT: bits are ORed in and never cleared. Once a type bit is set,
+    // nc_permitted must contain zero entries of that type to represent "empty
+    // intersection" (all names of that type are forbidden). Do NOT derive
+    // "is type constrained?" from nc_permitted contents alone — that would
+    // silently allow names of a type whose permitted set was emptied by
+    // conflicting CA constraints.
+    let initial_nc_constrained_types: NcTypeMask =
+        initial_nc_permitted
+            .as_ref()
+            .map_or(NcTypeMask::EMPTY, |permitted| {
+                let mut bits = NcTypeMask::EMPTY;
+                for st in permitted {
+                    bits |= name_type_bit(&st.base);
+                }
+                bits
+            });
+
+    // RFC 5280 §6.1.2: initialise policy state variables (PKIX-mi3.3).
+    //
+    // The counters represent "skip N more non-self-issued certificates before
+    // the constraint activates".  Setting a counter to `n + 1` means the
+    // constraint never triggers unless a CA certificate forces it lower.
+    let n = chain.len();
+    // Convert n (usize) to u32 safely. Chains with >4 billion certs are not
+    // realistic, but a truncating cast would produce a wrong counter value.
+    // u32::MAX is safe: counters are only decremented (saturating), so u32::MAX
+    // behaves identically to any value > the chain length for these semantics.
+    let n_u32 = u32::try_from(n).unwrap_or(u32::MAX);
+    let initial_explicit_policy: u32 = if policy.initial_explicit_policy {
+        0
+    } else {
+        n_u32.saturating_add(1)
+    };
+    let initial_inhibit_any: u32 = if policy.initial_any_policy_inhibit {
+        0
+    } else {
+        n_u32.saturating_add(1)
+    };
+    let initial_policy_mapping: u32 = if policy.initial_policy_mapping_inhibit {
+        0
+    } else {
+        n_u32.saturating_add(1)
+    };
+
+    // Group all per-walk mutable state into a single `WorkingState` for clarity
+    // at the call boundaries of the per-substep helpers introduced in
+    // subsequent commits.
+    WorkingState {
+        working_spki: &anchor.subject_public_key_info,
+        working_issuer_name: &anchor.subject,
+        // RFC 5280 §4.2.1.6: when a CA cert has an empty Subject DN and a critical
+        // SubjectAltName, the SAN is the cert's identity — the Subject DN is not used
+        // for name matching. Track whether the current issuer was set from such a cert
+        // so we can skip the DN linkage check below.
+        nc_permitted: initial_nc_permitted,
+        nc_excluded: initial_nc_excluded,
+        nc_constrained_types: initial_nc_constrained_types,
+        explicit_policy: initial_explicit_policy,
+        inhibit_any: initial_inhibit_any,
+        policy_mapping: initial_policy_mapping,
+        // §6.1.2(a): initial valid_policy_tree — single anyPolicy root node.
+        policy_tree: Some(policy_graph::PolicyGraph::new()),
+    }
+}
+
 /// RFC 5280 §6.1.3(a)(1) — cryptographic signature verification.
 ///
 /// Asks the pluggable [`SignatureVerifier`] to verify the cert's
@@ -6608,129 +7480,77 @@ fn verify_cert_signature<V: SignatureVerifier>(
     Ok(())
 }
 
+/// The RFC 5280 §6.1 path validation algorithm: §6.1.2 initialise,
+/// then one pass over the chain from the anchor down to the leaf, then
+/// §6.1.5 wrap up.
+///
+/// `chain` is **leaf-first** and excludes the anchor, so the loop runs
+/// `(0..chain.len()).rev()` -- the certificate the anchor signed first
+/// and the leaf last, which is the direction §6.1.3 processes and the
+/// direction the working variables flow.
+///
+/// # The steps, in order
+///
+/// Per certificate, by §6.1.3 letter where there is one:
+///
+/// | step | what | where |
+/// |---|---|---|
+/// | — | signature-algorithm allowlist | [`enforce_signature_alg_allowlist`] |
+/// | (a)(1) | signature verifies under the working key | [`verify_cert_signature`] |
+/// | (a)(2) | issuer DN equals the working issuer name | [`check_issuer_linkage`] |
+/// | (a)(3) | within its validity period | [`check_validity`] |
+/// | — | maximum validity span, minimum RSA size | [`check_max_validity`], [`check_min_rsa_bits`] |
+/// | §4.2 | no extension appears twice; every critical one is processed | [`check_duplicate_extensions`], [`check_critical_extensions`] |
+/// | (d)(e)(f) | policy graph update, and failure if it emptied | [`update_policy_tree_from_cert`] |
+/// | (b)(c) | names against the constraints that preceded this certificate | [`check_name_constraints`] |
+/// | — | the leaf-only project profile | [`enforce_leaf_profile`] |
+/// | §6.1.4(k)(m)(n) | `cA`, `pathLenConstraint`, `keyCertSign` | [`check_intermediate_basic_constraints`] |
+/// | §6.1.4(a)(b)(h)(i)(j) | policy mappings and the three counters | [`apply_policy_state_transitions`] |
+/// | §6.1.4(g) | fold in this certificate's own name constraints | [`update_name_constraints_state`] |
+///
+/// Then §6.1.5(a), (b), (g) and the final policy check, in
+/// [`finalise_policy_tree_with_user_set`].
+///
+/// # What stays here
+///
+/// Three things, and each is here because it is about the walk rather
+/// than about one certificate.
+///
+/// * **`permitted_ekus`**, the EKU purposes still issuable and the
+///   index of the CA that last narrowed them. It is seeded from the
+///   anchor and narrowed by [`check_intermediate_basic_constraints`] as
+///   the walk descends.
+/// * **`nc_in_effect`**, which decides whether the `subjectAltName`
+///   extension is decoded at all. §6.1.3(b)/(c) check a certificate
+///   against the constraints that *preceded* it, and §6.1.4(g) then
+///   adds its own -- a CA does not constrain its own names -- so this
+///   has to be read before the update and not after.
+/// * **the working variables**, rebound at the end of each iteration to
+///   the certificate just validated.
+///
+/// # Why it is a sequence of calls
+///
+/// It was 315 lines of one function (`clippy::too_many_lines` counts
+/// code, not comments) and is now 78. The §6.1 steps are a fixed
+/// sequence with a state machine threaded through them, so the thing
+/// worth reading is the sequence -- which is what is left here, where
+/// the order between steps is visible, and the order is load-bearing in
+/// at least three places that each helper's own documentation names.
+/// PKIX-als9.
 fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
     chain: &[C],
     anchor: &TrustAnchor,
     policy: &ValidationPolicy,
     verifier: &V,
 ) -> Result<Option<policy_graph::PolicyGraph>> {
-    use x509_cert::ext::pkix::{InhibitAnyPolicy, PolicyConstraints, PolicyMappings};
+    // RFC 5280 §6.1.2 initialisation, extracted; see
+    // `initial_working_state`.
+    let mut state = initial_working_state(chain, anchor, policy);
 
-    // RFC 5280 §6.1.2 (b)+(c): seed the initial permitted/excluded subtrees
-    // from the trust anchor. These initial constraints apply to ALL certs in
-    // the chain (including intermediates), not just to leaves — the chain walk
-    // enforces them from the first certificate onward.
-    let (initial_nc_permitted, initial_nc_excluded) = match &anchor.name_constraints {
-        None => (None, GeneralSubtrees::default()),
-        Some(nc) => (
-            // Clone necessary: nc_permitted and nc_excluded are mutated during the walk.
-            nc.permitted_subtrees.clone(),
-            nc.excluded_subtrees.clone().unwrap_or_default(),
-        ),
-    };
-    // Bitmask of NcTypeMask bits for name types that have been explicitly
-    // constrained by at least one permittedSubtrees entry in any CA cert seen so far.
-    // Needed to detect violations when intersection empties the permitted set
-    // for a type (e.g., two incompatible DN constraints → empty, but DN still forbidden).
-    //
-    // INVARIANT: bits are ORed in and never cleared. Once a type bit is set,
-    // nc_permitted must contain zero entries of that type to represent "empty
-    // intersection" (all names of that type are forbidden). Do NOT derive
-    // "is type constrained?" from nc_permitted contents alone — that would
-    // silently allow names of a type whose permitted set was emptied by
-    // conflicting CA constraints.
-    let initial_nc_constrained_types: NcTypeMask =
-        initial_nc_permitted
-            .as_ref()
-            .map_or(NcTypeMask::EMPTY, |permitted| {
-                let mut bits = NcTypeMask::EMPTY;
-                for st in permitted {
-                    bits |= name_type_bit(&st.base);
-                }
-                bits
-            });
-
-    // The anchor's own pathLenConstraint, before any per-certificate
-    // state exists, because it depends only on the shape of the chain
-    // (PKIX-zr0n, Mark's ruling 2026-12-03).
-    //
-    // RFC 5280 §6.1 never examines the anchor, so this is not a §6.1
-    // step; RFC 6818 §4 leaves an implementation "free to make use of
-    // any additional information that is included in a trust anchor
-    // representation, or to ignore such information", and this is that
-    // choice exercised, as `TrustAnchor`'s four other retained fields
-    // already are. OpenSSL enforces it, so leaving it unenforced made
-    // this crate accept chains `openssl verify` rejects on a limit the
-    // issuer wrote down.
-    //
-    // `chain` is leaf-first and excludes the anchor, so `chain[1..]` is
-    // every intermediate between the leaf and the anchor -- exactly the
-    // span the in-path check at step (h) measures as `chain[1..i]` for a
-    // certificate at position `i`. The anchor sits at `chain.len()`.
-    //
-    // Self-issued certificates do not count, per §6.1.4(l) and
-    // §4.2.1.9's "non-self-issued intermediate certificates", so a
-    // key-rollover certificate under a `pathLen 0` root is still
-    // permitted. The same predicate the in-path check uses decides it.
-    if let Some(path_len) = anchor.path_len_constraint {
-        let intermediates = chain
-            .get(1..)
-            .unwrap_or(&[])
-            .iter()
-            .map(PathCertificate::certificate)
-            .filter(|c| !is_self_issued_cert(c))
-            .count();
-        if intermediates > path_len as usize {
-            return Err(Error::PathTooLong);
-        }
-    }
-
-    // RFC 5280 §6.1.2: initialise policy state variables (PKIX-mi3.3).
-    //
-    // The counters represent "skip N more non-self-issued certificates before
-    // the constraint activates".  Setting a counter to `n + 1` means the
-    // constraint never triggers unless a CA certificate forces it lower.
-    let n = chain.len();
-    // Convert n (usize) to u32 safely. Chains with >4 billion certs are not
-    // realistic, but a truncating cast would produce a wrong counter value.
-    // u32::MAX is safe: counters are only decremented (saturating), so u32::MAX
-    // behaves identically to any value > the chain length for these semantics.
-    let n_u32 = u32::try_from(n).unwrap_or(u32::MAX);
-    let initial_explicit_policy: u32 = if policy.initial_explicit_policy {
-        0
-    } else {
-        n_u32.saturating_add(1)
-    };
-    let initial_inhibit_any: u32 = if policy.initial_any_policy_inhibit {
-        0
-    } else {
-        n_u32.saturating_add(1)
-    };
-    let initial_policy_mapping: u32 = if policy.initial_policy_mapping_inhibit {
-        0
-    } else {
-        n_u32.saturating_add(1)
-    };
-
-    // Group all per-walk mutable state into a single `WorkingState` for clarity
-    // at the call boundaries of the per-substep helpers introduced in
-    // subsequent commits.
-    let mut state = WorkingState {
-        working_spki: &anchor.subject_public_key_info,
-        working_issuer_name: &anchor.subject,
-        // RFC 5280 §4.2.1.6: when a CA cert has an empty Subject DN and a critical
-        // SubjectAltName, the SAN is the cert's identity — the Subject DN is not used
-        // for name matching. Track whether the current issuer was set from such a cert
-        // so we can skip the DN linkage check below.
-        nc_permitted: initial_nc_permitted,
-        nc_excluded: initial_nc_excluded,
-        nc_constrained_types: initial_nc_constrained_types,
-        explicit_policy: initial_explicit_policy,
-        inhibit_any: initial_inhibit_any,
-        policy_mapping: initial_policy_mapping,
-        // §6.1.2(a): initial valid_policy_tree — single anyPolicy root node.
-        policy_tree: Some(policy_graph::PolicyGraph::new()),
-    };
+    // The anchor's own pathLenConstraint, extracted; see
+    // `check_anchor_path_len`. Before the walk, because it depends only
+    // on the shape of the chain.
+    check_anchor_path_len(chain, anchor)?;
 
     // The EKU purposes still issuable at this point in the walk, and the
     // index of the CA that last narrowed them. `None` means unconstrained:
@@ -6805,29 +7625,10 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
             try_find_cert_ext(cert, OID_CERTIFICATE_POLICIES)
                 .map_err(|_| Error::MalformedCertificate { index: i })?;
 
-        // (policy-d) CertificatePolicies extension (RFC 5280 §6.1.3(d)/(e)).
-        // Only processed while the policy graph is still alive.
-        if let Some(graph) = &mut state.policy_tree {
-            let became_null = match &cert_cp {
-                Some(cp_ext) => {
-                    // §6.1.3(d)(2) condition: inhibit_anyPolicy > 0, or a
-                    // self-issued certificate other than the leaf.
-                    let may_expand = state.inhibit_any > 0 || (i > 0 && is_self_issued_cert(cert));
-                    graph.add_certificate_policies(cp_ext, may_expand)
-                }
-                // §6.1.3(e): CertificatePolicies absent → NULL.
-                None => true,
-            };
-            if became_null {
-                state.policy_tree = None;
-            }
-        }
-
-        // (policy-f) RFC 5280 §6.1.3(f): explicit_policy == 0 and tree NULL
-        // → policy violation.
-        if state.explicit_policy == 0 && state.policy_tree.is_none() {
-            return Err(Error::PolicyViolation { index: i });
-        }
+        // (policy-d)/(e)/(f) The §6.1.3 policy graph update and its
+        // immediate consequence, extracted; see
+        // `update_policy_tree_from_cert`.
+        update_policy_tree_from_cert(cert, cert_cp.as_ref(), &mut state, i == 0, i)?;
 
         // Is any name constraint in effect at this certificate?
         //
@@ -6888,431 +7689,40 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
             )?;
         }
 
-        // (e2) Require non-empty SubjectAltName on leaf cert.
-        //      Only when require_subject_alt_name is set; intermediate CA certs
-        //      are NOT checked (i == 0 guard). The `san` variable is decoded above
-        //      and is already available — no second extension scan needed.
-        if i == 0 && policy.require_subject_alt_name {
-            // san is None if the extension is absent; Some(v) where v.0 may be empty.
-            let san_is_nonempty = san.as_ref().is_some_and(|s| !s.0.is_empty());
-            if !san_is_nonempty {
-                return Err(Error::MissingSan);
-            }
-        }
-
-        // (e2a) The leaf against what the CAs above it permit. A leaf
-        //       with no EKU extension claims no purpose, so there is
-        //       nothing to contradict and this check passes it; a purpose
-        //       the caller demands is handled by (e3) below, which is
-        //       also checked against the permitted set.
-        //
-        //       Intersection rather than containment: a leaf listing
-        //       serverAuth and clientAuth under a serverAuth-only
-        //       intermediate is accepted. The extra claim is unusable,
-        //       not a reason to refuse a chain that works for the purpose
-        //       it is being used for, and that shape is common in the
-        //       real WebPKI.
-        if i == 0
-            && policy.enforce_ca_eku
-            && let Some((permitted, ca_index)) = &permitted_ekus
-        {
-            use x509_cert::ext::pkix::ExtendedKeyUsage;
-            if let Some(eku) = try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
-                .map_err(|_| Error::MalformedCertificate { index: 0 })?
-            {
-                let claims_any = eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE);
-                if !claims_any && !eku.0.iter().any(|o| permitted.iter().any(|p| p == o)) {
-                    return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
-                }
-            }
-        }
-
-        // (e3) Required leaf EKU OID check.
-        //      Only when required_leaf_eku is Some; only on the leaf (i == 0).
-        //      Uses try_find_cert_ext (fail-closed): malformed EKU DER on the leaf
-        //      is mapped to MalformedCertificate rather than silently ignored.
-        //      anyExtendedKeyUsage (OID 2.5.29.37.0) does NOT satisfy a specific
-        //      OID requirement — only explicit listing in the cert's EKU counts.
-        if i == 0
-            && let Some(required_ekus) = &policy.required_leaf_eku
-        {
-            use x509_cert::ext::pkix::ExtendedKeyUsage;
-            match try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
-                .map_err(|_| Error::MalformedCertificate { index: 0 })?
-            {
-                None => {
-                    // EKU extension absent; any non-empty requirement fails.
-                    if !required_ekus.is_empty() {
-                        return Err(Error::MissingEku);
-                    }
-                }
-                Some(eku) => {
-                    for req_oid in required_ekus {
-                        if !eku.0.iter().any(|e| e == req_oid) {
-                            return Err(Error::MissingEku);
-                        }
-                    }
-                }
-            }
-
-            // The leaf may list the demanded purpose while a CA above
-            // it forbids that purpose; the leaf's own EKU cannot show
-            // that. Catches a chain whose leaf has no EKU at all too,
-            // where (e2a) has nothing to compare.
-            if policy.enforce_ca_eku
-                && let Some((permitted, ca_index)) = &permitted_ekus
-            {
-                for req_oid in required_ekus {
-                    if !permitted.iter().any(|p| p == req_oid) {
-                        return Err(Error::EkuNotPermittedByIssuer { index: *ca_index });
-                    }
-                }
-            }
-        }
-
-        // (e3a) Required leaf CertificatePolicies OID check.
-        //       Only when required_leaf_policy_oids is Some; only on the leaf
-        //       (i == 0). Reuses `cert_cp` decoded above. `anyPolicy`
-        //       (2.5.29.32.0) does NOT satisfy a specific OID requirement —
-        //       only explicit listing in the cert's CertificatePolicies counts.
-        //       Mirrors the (e3) EKU pattern.
-        if i == 0
-            && let Some(required_policy_oids) = &policy.required_leaf_policy_oids
-        {
-            match &cert_cp {
-                None => {
-                    // CertificatePolicies extension absent; any non-empty
-                    // requirement fails.
-                    if let Some(first) = required_policy_oids.first() {
-                        return Err(Error::MissingLeafPolicyOid { required: *first });
-                    }
-                }
-                Some(cp_ext) => {
-                    for req_oid in required_policy_oids {
-                        if !cp_ext.0.iter().any(|pi| pi.policy_identifier == *req_oid) {
-                            return Err(Error::MissingLeafPolicyOid { required: *req_oid });
-                        }
-                    }
-                }
-            }
-        }
-
-        // (e3b) Required Subject DN attribute rule check.
-        //       Only when required_leaf_subject_dn_attrs is Some; only on the
-        //       leaf (i == 0). See [`DnAttrRule`] for the expression grammar
-        //       and vacuity rules.
-        if i == 0
-            && let Some(dn_rule) = &policy.required_leaf_subject_dn_attrs
-            && !evaluate_dn_attr_rule(cert.tbs_certificate().subject(), dn_rule)
-        {
-            return Err(Error::SubjectDnAttrRuleUnmet);
-        }
-
-        // (e4) If require_rfc822_san is set, at least one rfc822Name entry must
-        //      be present in the leaf's SAN extension.
-        //      Only meaningful (and checked) when require_subject_alt_name is also
-        //      true; the non-empty SAN check above (e2) already guards the absent
-        //      / empty SAN case. EKU is checked first (e3) so that a cert with both
-        //      wrong EKU and wrong SAN type reports MissingEku (more actionable).
-        if i == 0 && policy.require_subject_alt_name && policy.require_rfc822_san {
-            use x509_cert::ext::pkix::name::GeneralName;
-            let has_rfc822 = san.as_ref().is_some_and(|s| {
-                s.0.iter()
-                    .any(|name| matches!(name, GeneralName::Rfc822Name(_)))
-            });
-            if !has_rfc822 {
-                return Err(Error::MissingRfc822San);
-            }
+        // (e2)-(e4) The leaf-only project profile, extracted; see
+        // `enforce_leaf_profile`. The position guard stays here so that
+        // the function needs no notion of a chain position.
+        if i == 0 {
+            enforce_leaf_profile(
+                cert,
+                policy,
+                san.as_ref(),
+                cert_cp.as_ref(),
+                permitted_ekus.as_ref(),
+            )?;
         }
 
         // (f–h) CA-only checks: apply to every cert except the leaf (chain[0]).
         //        This includes any intermediate CAs and the root CA cert if it
         //        is included in the chain rather than supplied only as an anchor.
         if i > 0 {
-            // (f) BasicConstraints cA=TRUE required; (h) pathLenConstraint.
-            // Decode BasicConstraints once for both checks.
-            //
-            // Fail-closed: if the extension is structurally present but DER-malformed
-            // on an intermediate CA, propagate MalformedCertificate rather than
-            // treating it as absent (which would fall through to NotCA and hide the
-            // real structural problem).
-            let bc = try_find_cert_ext::<x509_cert::ext::pkix::BasicConstraints>(
+            // (f)-(h) plus the project additions, extracted; see
+            // `check_intermediate_basic_constraints`.
+            check_intermediate_basic_constraints(
                 cert,
-                OID_BASIC_CONSTRAINTS,
-            )
-            .map_err(|_| Error::MalformedCertificate { index: i })?;
-            if !bc.as_ref().is_some_and(|b| b.ca) {
-                return Err(Error::NotCA { index: i });
-            }
+                policy,
+                &chain[1..i],
+                &mut permitted_ekus,
+                i,
+            )?;
 
-            // EKU nesting: a CA restricted to some purposes cannot issue
-            // for others. Not an RFC 5280 §6.1 step -- see
-            // `ValidationPolicy::enforce_ca_eku` for why it is here and
-            // on by default. Narrowing happens as the walk descends from
-            // the anchor, so each certificate sees what everything above
-            // it permitted.
-            if policy.enforce_ca_eku {
-                use x509_cert::ext::pkix::ExtendedKeyUsage;
-                if let Some(eku) =
-                    try_find_cert_ext::<ExtendedKeyUsage>(cert, OID_EXTENDED_KEY_USAGE)
-                        .map_err(|_| Error::MalformedCertificate { index: i })?
-                {
-                    // `anyExtendedKeyUsage` declines to constrain, so it
-                    // narrows nothing.
-                    if !eku.0.contains(&OID_ANY_EXTENDED_KEY_USAGE) {
-                        let narrowed: Vec<_> = match &permitted_ekus {
-                            // RFC 5280 gives EKU as SEQUENCE SIZE
-                            // (1..MAX), so an empty one is malformed; it
-                            // also permits nothing, and falls out of the
-                            // emptiness check below either way.
-                            None => eku.0.clone(),
-                            Some((prev, _)) => prev
-                                .iter()
-                                .copied()
-                                .filter(|o| eku.0.iter().any(|e| e == o))
-                                .collect(),
-                        };
-                        if narrowed.is_empty() {
-                            return Err(Error::EkuNotPermittedByIssuer { index: i });
-                        }
-                        permitted_ekus = Some((narrowed, i));
-                    }
-                }
-            }
-
-            // A CA has to have a name to be a CA under. Checked here and
-            // not only on the anchor because a chain may carry its root
-            // inline, and because an intermediate is reachable the same
-            // way: §6.1.3(a)(4) chains on DN equality and an empty DN
-            // matches an empty DN, so an unnamed CA would chain to
-            // anything another unnamed CA issued. RFC 5280 §4.1.2.6.
-            if dn_names_nothing(cert.tbs_certificate().subject()) {
-                return Err(Error::CaEmptySubject { index: i });
-            }
-
-            // (g) KeyUsage keyCertSign required (when policy demands it).
-            // RFC 5280 §6.1.4(n): "If a KeyUsage extension is present, verify that the
-            // keyCertSign bit is set."  Only reject when KeyUsage IS present (Some(_)) and
-            // keyCertSign is NOT set (== Some(false)).  Absent KeyUsage (None) is allowed.
-            // has_key_cert_sign is fail-closed: a malformed critical KeyUsage returns
-            // MalformedCertificate rather than being silently treated as absent (vjc.15).
-            if policy.enforce_key_usage
-                && has_key_cert_sign(cert).map_err(|_| Error::MalformedCertificate { index: i })?
-                    == Some(false)
-            {
-                return Err(Error::KeyUsageMissing { index: i });
-            }
-
-            // (g') KeyUsage cRLSign required (opt-in via require_crl_sign_on_cas).
-            // RFC 5280 §6.1 does NOT require this check; it is a stricter policy
-            // motivated by PKITS §4.7.4 / §4.7.5, which treat a CA cert without
-            // cRLSign as unable to revoke certs it issued and therefore invalid.
-            // Same fail-closed and absent-KeyUsage semantics as keyCertSign above.
-            // Independent of `enforce_key_usage`: callers can opt into cRLSign
-            // enforcement without also enabling keyCertSign enforcement, and
-            // vice versa.
-            if policy.require_crl_sign_on_cas
-                && has_crl_sign(cert).map_err(|_| Error::MalformedCertificate { index: i })?
-                    == Some(false)
-            {
-                return Err(Error::CrlSignMissing { index: i });
-            }
-
-            // (h) pathLenConstraint: count only non-self-issued intermediates below position i
-            // (RFC 5280 §4.2.1.9: "non-self-issued intermediate certificates").
-            // chain[1..i] = the intermediate positions between the leaf (0) and this cert (i).
-            if let Some(path_len) = bc.and_then(|b| b.path_len_constraint) {
-                let effective_depth = chain[1..i]
-                    .iter()
-                    .map(PathCertificate::certificate)
-                    .filter(|c| !is_self_issued_cert(c))
-                    .count();
-                if effective_depth > path_len as usize {
-                    return Err(Error::PathTooLong);
-                }
-            }
-
-            // (policy-a) PolicyMappings (RFC 5280 §6.1.4(a)): anyPolicy must
-            // not appear on either side of a mapping.
-            // (policy-b) Apply mappings to the tree or delete mapped nodes.
-            // NOTE: Policy mappings use the current policy_mapping counter value
-            // (before decrement); the decrement happens in §6.1.4(h) below.
-            // try_find_cert_ext (fail-closed): a malformed PolicyMappings extension
-            // must cause rejection rather than silent ignore; a silently-discarded
-            // mapping could allow a policy bypass (e.g., inhibit_policy_mapping bypass).
-            if let Some(pm) = try_find_cert_ext::<PolicyMappings>(cert, OID_POLICY_MAPPINGS)
-                .map_err(|_| Error::MalformedCertificate { index: i })?
-            {
-                // §6.1.4(a): reject anyPolicy as issuer or subject domain.
-                for mapping in &pm.0 {
-                    if mapping.issuer_domain_policy == OID_ANY_POLICY
-                        || mapping.subject_domain_policy == OID_ANY_POLICY
-                    {
-                        return Err(Error::PolicyViolation { index: i });
-                    }
-                }
-
-                // §6.1.4(b)(1) if policy_mapping > 0, else §6.1.4(b)(2).
-                if let Some(graph) = &mut state.policy_tree {
-                    // §6.1.4(b)(1) synthesized nodes take the qualifiers of
-                    // this certificate's anyPolicy entry (none if it has no
-                    // certificatePolicies, in which case the graph is
-                    // already NULL and this branch is not reached).
-                    let ap_q = cert_cp
-                        .as_ref()
-                        .map(policy_graph::any_policy_qualifiers)
-                        .unwrap_or_default();
-                    if graph.apply_policy_mappings(&pm, state.policy_mapping > 0, &ap_q) {
-                        state.policy_tree = None;
-                    }
-                }
-            }
-
-            // (policy-h) RFC 5280 §6.1.4(h): decrement policy counters for
-            // non-self-issued intermediate certificates.
-            // This happens AFTER policy mappings processing (§6.1.4(b)) and
-            // BEFORE clamping from extensions (§6.1.4(i)/(j)).
-            if !is_self_issued_cert(cert) {
-                state.explicit_policy = state.explicit_policy.saturating_sub(1);
-                state.policy_mapping = state.policy_mapping.saturating_sub(1);
-                state.inhibit_any = state.inhibit_any.saturating_sub(1);
-            }
-
-            // (policy-i) PolicyConstraints (RFC 5280 §6.1.4(c)): clamp
-            // explicit_policy and policy_mapping from the extension.
-            // try_find_cert_ext (fail-closed): malformed PolicyConstraints must reject;
-            // silently ignoring it could allow explicit_policy bypass.
-            if let Some(pc) = try_find_cert_ext::<PolicyConstraints>(cert, OID_POLICY_CONSTRAINTS)
-                .map_err(|_| Error::MalformedCertificate { index: i })?
-            {
-                if let Some(req) = pc.require_explicit_policy {
-                    state.explicit_policy = state.explicit_policy.min(req);
-                }
-                if let Some(ipm) = pc.inhibit_policy_mapping {
-                    state.policy_mapping = state.policy_mapping.min(ipm);
-                }
-            }
-
-            // (policy-j) InhibitAnyPolicy (RFC 5280 §6.1.4(d)): clamp inhibit_any.
-            // try_find_cert_ext (fail-closed): malformed InhibitAnyPolicy must reject;
-            // silently ignoring it could allow anyPolicy through when it should be inhibited.
-            if let Some(iap) = try_find_cert_ext::<InhibitAnyPolicy>(cert, OID_INHIBIT_ANY_POLICY)
-                .map_err(|_| Error::MalformedCertificate { index: i })?
-            {
-                state.inhibit_any = state.inhibit_any.min(iap.0);
-            }
-
-            // (i) NC update: NameConstraints state update (RFC 5280 §6.1.4(b)).
-            //     INTERSECTION for permitted, UNION for excluded.
-            //     cert_name_constraints is fail-closed: a malformed or non-conformant
-            //     NC extension (e.g., non-zero minimum/maximum) returns MalformedCertificate
-            //     rather than silently ignoring the constraints (vjc.7, vjc.8).
-            if let Some(nc) = cert_name_constraints(cert, i)? {
-                // permittedSubtrees: intersect with current state.
-                if let Some(new_permitted) = nc.permitted_subtrees {
-                    // Track which types this CA is constraining.
-                    for entry in &new_permitted {
-                        state.nc_constrained_types |= name_type_bit(&entry.base);
-                    }
-                    match state.nc_permitted.as_mut() {
-                        None => {
-                            // First constraint seen; adopt it directly.
-                            state.nc_permitted = Some(new_permitted);
-                        }
-                        Some(current) => {
-                            // Type-aware intersection of two permitted-subtrees sets.
-                            //
-                            // RFC 5280 §6.1.4(b): intersect entry-by-entry, but only
-                            // compare entries of the SAME name type. Entries of types
-                            // not present in new_permitted are unchanged (new doesn't
-                            // constrain that type). Entries of types not in current
-                            // are added directly (new adds a fresh constraint).
-                            //
-                            // For entries of matching type, keep:
-                            //   1. new entries within (⊆) some same-type current entry.
-                            //   2. current entries within (⊆) some same-type new entry.
-                            // Containment is decided by `subtree_within`, which
-                            // compares two constraints (address+mask, bare host,
-                            // `.domain`) rather than treating one as a cert name.
-                            // (If neither is within the other the intersection for that
-                            // type is empty — tracked via nc_constrained_types.)
-                            let mut result = GeneralSubtrees::default();
-
-                            // For each new entry, pre-filter current entries of the
-                            // same type to avoid calling same_nc_variant twice per
-                            // pair (vjc.16: duplicated guard + containment check).
-                            for n in &new_permitted {
-                                let same_type_in_current: GeneralSubtrees = current
-                                    .iter()
-                                    .filter(|c| same_nc_variant(&c.base, &n.base))
-                                    .cloned()
-                                    .collect();
-                                if same_type_in_current.is_empty() {
-                                    // Type not previously constrained → add directly.
-                                    result.push(n.clone());
-                                } else if same_type_in_current
-                                    .iter()
-                                    .any(|c| subtree_within(&n.base, &c.base))
-                                {
-                                    // n is within some same-type current entry → keep.
-                                    result.push(n.clone());
-                                }
-                                // else: n is not within any current entry of same type → drop.
-                            }
-
-                            for c in current.iter() {
-                                let same_type_in_new: GeneralSubtrees = new_permitted
-                                    .iter()
-                                    .filter(|n| same_nc_variant(&n.base, &c.base))
-                                    .cloned()
-                                    .collect();
-                                if same_type_in_new.is_empty() {
-                                    // Type not in new_permitted → keep unchanged.
-                                    result.push(c.clone());
-                                } else if same_type_in_new
-                                    .iter()
-                                    .any(|n| subtree_within(&c.base, &n.base))
-                                {
-                                    // c is more specific than some new entry; keep unless
-                                    // an equivalent entry is already in result (dedup
-                                    // within the result set for this type).
-                                    let same_type_in_result: &[_] = result.as_slice();
-                                    let already_in_result = same_type_in_result.iter().any(|e| {
-                                        same_nc_variant(&e.base, &c.base)
-                                            && subtree_within(&e.base, &c.base)
-                                            && subtree_within(&c.base, &e.base)
-                                    });
-                                    if !already_in_result {
-                                        result.push(c.clone());
-                                    }
-                                }
-                                // else: c is not within any new entry of same type → drop.
-                            }
-
-                            *current = result;
-                        }
-                    }
-                }
-                // excludedSubtrees: union — append only entries not already present,
-                // avoiding monotonic growth that would make per-cert NC checks O(chain²)
-                // when the same excluded subtrees are repeated across multiple CAs (vjc.12).
-                if let Some(new_excluded) = nc.excluded_subtrees {
-                    for new_entry in &new_excluded {
-                        // Deduplication uses subtree_within as a two-way equality
-                        // check: two entries are considered the same subtree when each
-                        // contains the other (i.e., they are semantically equivalent, not
-                        // just byte-equal).
-                        let already_present = state.nc_excluded.iter().any(|existing| {
-                            same_nc_variant(&existing.base, &new_entry.base)
-                                && subtree_within(&existing.base, &new_entry.base)
-                                && subtree_within(&new_entry.base, &existing.base)
-                        });
-                        if !already_present {
-                            state.nc_excluded.push(new_entry.clone());
-                        }
-                    }
-                }
-            }
+            // (policy-a)/(b)/(h)/(i)/(j) The §6.1.4 policy state
+            // transitions, extracted; see
+            // `apply_policy_state_transitions`.
+            apply_policy_state_transitions(cert, cert_cp.as_ref(), &mut state, i)?;
+            // (i) The §6.1.4(g) name-constraint state update, extracted;
+            // see `update_name_constraints_state`.
+            update_name_constraints_state(cert, &mut state, i)?;
         }
 
         // Update state for next iteration.
@@ -7323,64 +7733,11 @@ fn chain_walk<V: SignatureVerifier, C: PathCertificate>(
         // check for the certificate immediately below it in the next iteration.
     }
 
-    // RFC 5280 §6.1.5(a-b): post-loop leaf policy finalisation.
-    //
-    // §6.1.5 is a post-loop step in the RFC.  These operations apply only to
-    // the leaf certificate (chain[0]), which was the last iteration (i == 0).
-    // Placing them here rather than inside the loop at i == 0 matches the RFC
-    // section numbering and makes clear that they happen after all per-cert
-    // §6.1.3/§6.1.4 steps have completed.
-    {
-        let leaf = chain[0].certificate();
-        // §6.1.5(a): if the leaf is not self-issued, decrement counters.
-        // inhibit_any and policy_mapping are decremented per RFC 5280 §6.1.5(a)
-        // but are not used after this point in the algorithm — only explicit_policy
-        // is tested in §6.1.5(g) and the final check.
-        if !is_self_issued_cert(leaf) {
-            state.explicit_policy = state.explicit_policy.saturating_sub(1);
-            // Per §6.1.5(a): RFC also decrements inhibit_any and policy_mapping here,
-            // but neither is read after §6.1.5(a) in our implementation.
-        }
-        // §6.1.5(b): if PolicyConstraints requireExplicitPolicy == 0,
-        // force explicit_policy to 0.
-        // try_find_cert_ext (fail-closed): consistent with per-loop treatment of
-        // PolicyConstraints; a malformed extension on the leaf must also reject.
-        if let Some(pc) = try_find_cert_ext::<PolicyConstraints>(leaf, OID_POLICY_CONSTRAINTS)
-            .map_err(|_| Error::MalformedCertificate { index: 0 })?
-            && let Some(req) = pc.require_explicit_policy
-        {
-            state.explicit_policy = state.explicit_policy.min(req);
-        }
-    }
-
-    // RFC 5280 §6.1.5(g): intersect the valid_policy_graph with the
-    // user-initial-policy-set.
-    //
-    // (g)(i): a NULL graph stays NULL. (g)(ii): an empty set (this crate's
-    // spelling of the default) or any set containing anyPolicy is
-    // any-policy, and the intersection is the whole graph. (g)(iii)
-    // otherwise.
-    if !policy.initial_policy_set.is_empty()
-        && !policy.initial_policy_set.contains(&OID_ANY_POLICY)
-        && let Some(graph) = &mut state.policy_tree
-        && graph.intersect_user_policy_set(&policy.initial_policy_set)
-    {
-        state.policy_tree = None;
-    }
-
-    // §6.1.5 final check: path is valid iff explicit_policy > 0 OR tree
-    // is non-NULL.
-    if state.explicit_policy == 0 && state.policy_tree.is_none() {
-        return Err(Error::PolicyViolation { index: 0 });
-    }
-
-    // Return the final valid_policy_tree to `validate_path` so it can be
-    // surfaced on `ValidatedPath` for post-validation qualifier extraction.
-    // `None` propagates through unchanged when the tree was reduced to NULL
-    // during validation; callers that rely on §6.1.5 outputs MUST treat
-    // `None` as "no policy information available", not as a validation
-    // failure (the policy-success check above already happened).
-    Ok(state.policy_tree)
+    // §6.1.5 post-loop finalisation, extracted; see
+    // `finalise_policy_tree_with_user_set`. It consumes `state`,
+    // because nothing after §6.1.5 reads the working variables and the
+    // graph is moved out of it.
+    finalise_policy_tree_with_user_set(chain[0].certificate(), &policy.initial_policy_set, state)
 }
 
 // ---------------------------------------------------------------------------
