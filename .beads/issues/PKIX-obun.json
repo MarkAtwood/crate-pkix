@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-obun",
+  "title": "cert_aki_key_id and cert_ski_key_id allocate Option\u003cVec\u003cu8\u003e\u003e",
+  "description": "Surfaced by auditing PKIX-rm8 before closing it. rm8.38 (P2) was closed on 2026-06-15, the day it was filed, with no close reason and no description, and nothing changed.\n\npkix-path-builder/src/lib.rs:403 and :429 still read:\n\n    fn cert_aki_key_id(cert: \u0026Certificate) -\u003e Option\u003cVec\u003cu8\u003e\u003e\n    fn cert_ski_key_id(cert: \u0026Certificate) -\u003e Option\u003cVec\u003cu8\u003e\u003e\n\nBoth allocate a Vec per call to hand back bytes that live in the certificate's own DER. They are called during candidate matching, which is the inner loop of path building.\n\nFiled at P3 rather than rm8's P2 because the surrounding code already bounds the cost: PathBuilderConfig::dfs_budget caps how many candidates are examined, so this is a constant factor on a bounded loop and not an unbounded allocation. Both functions are private, so the fix is not an API change.\n\nThe reason to do it is that the signature could borrow -- Option\u003c\u0026[u8]\u003e tied to the certificate's lifetime -- and the reason it may not be worth doing is that AKI and SKI are extension values that have to be DECODED before the bytes are reachable, so a borrow may need the decoded extension to outlive the call and change the call sites more than the allocation costs. That is the thing to measure before touching it.\n\nNo decision was ever recorded either way, which is why this is reopened rather than closed as declined.",
+  "status": "open",
+  "priority": 3,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-05T04:51:45.926795418Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-05T04:51:45.926795418Z"
+}

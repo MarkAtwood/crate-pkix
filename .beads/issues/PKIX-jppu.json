@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-jppu",
+  "title": "warn(missing_docs) absent from 6 published crates",
+  "description": "Surfaced by auditing PKIX-rm8 before closing it. rm8.11 (\"Inconsistent lint attr trio across crates\", P2) was closed on 2026-06-15, the day it was filed, with no close reason and no description. It is still true, and wider than when filed.\n\nMeasured 2026-12-04 by grepping every workspace member's lib.rs for `#![forbid(unsafe_code)]` and `#![warn(... missing_docs ...)]` over the WHOLE file (a first pass that read only the first 40 lines reported 12 crates and was wrong -- several crates carry long module docs and put the attributes below them).\n\n## Published crates missing warn(missing_docs)\n\n  pkix-ct-google\n  pkix-mta-sts\n  pkix-mta-sts-http\n  pkix-mta-sts-resolver\n  pkix-net-guard\n  pkix-tlsrpt\n\nAll six do have `#![forbid(unsafe_code)]`.\n\n## Not a finding\n\n  pkix-capi-sys        lacks forbid(unsafe_code) because it IS the unsafe\n                       FFI crate; it warns clippy::pedantic instead.\n  pkix-bench           dev tooling, publish = false.\n  pkix-difftest        dev tooling, publish = false.\n\n## Why it is not just a sweep\n\nAdding `warn(missing_docs)` to a crate under the gates' RUSTFLAGS=-D warnings turns every undocumented public item into a build failure in the same change. The six crates above have never been held to it, so the size of that is unknown until it is tried. It is the same shape as PKIX-ulf9 (whether pkix-path should opt into clippy::pedantic): a lint posture decision with an unmeasured blast radius, not a one-line edit.\n\nRecommendation: one crate per change, smallest first, so the findings stay separable. Measure one before committing to all six.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-05T04:51:19.942990034Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-05T04:51:19.942990034Z"
+}

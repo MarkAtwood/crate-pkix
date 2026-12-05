@@ -1,0 +1,12 @@
+{
+  "id": "PKIX-s5dj",
+  "title": "pub type Result absent from 11 published crates that define an Error",
+  "description": "Surfaced by auditing PKIX-rm8 before closing it. rm8.50 (\"Result type alias absent from 7 substantive crates\", P2) was closed on 2026-06-15, the day it was filed, with no close reason and no description. It is still true, and the count has grown from 7 to 11.\n\nMeasured 2026-12-04: every workspace member whose src/ defines a `pub enum/struct *Error` but no `pub type Result\u003c`.\n\n  pkix-aia\n  pkix-dane\n  pkix-dane-resolver\n  pkix-identity\n  pkix-lint\n  pkix-mta-sts\n  pkix-mta-sts-http\n  pkix-mta-sts-resolver\n  pkix-revocation-http\n  pkix-tlsrpt\n  pkix-zlint-bridge\n\n(pkix-difftest also lacks one and is publish = false, so it is out of scope.)\n\nThe crates that DO have the alias include pkix-path, pkix-chain, pkix-ct, pkix-ac, pkix-revocation, pkix-truststore, pkix-chain-simple and pkix-path-builder -- so this is a real inconsistency across the published surface and not a style nobody adopted.\n\n## Why it needs a decision\n\n`pub type Result\u003cT\u003e = core::result::Result\u003cT, Error\u003e;` is additive, so it is a patch bump per crate and no cascade. But eleven crates is eleven version bumps, and the registry-divergence invariant means each has to move in the same commit as its source. That is a release wave, not an afternoon edit.\n\nAlso worth deciding deliberately: whether every crate should have one. A crate with two error types (pkix-revocation-http has ExtractError, FetchError and BuildError) has no single obvious `Result`, and forcing an alias there would mean picking one error as privileged. That may be why those were skipped, though nothing records it.\n\nRecommendation: decide the rule first (every crate with exactly one error type gets an alias; crates with several get none, and say so in their docs), then sweep the crates it applies to in one wave.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": "mark@reviewcommit.com",
+  "created_at": "2026-12-05T04:51:33.680176486Z",
+  "created_by": "Mark Atwood",
+  "updated_at": "2026-12-05T04:51:33.680176486Z"
+}
