@@ -603,6 +603,72 @@ fn the_anchors_own_certificate_is_checked_the_same_way_by_both() {
     }
 }
 
+/// An emptied `permittedSubtrees` set cannot be resurrected by a later CA.
+///
+/// Found by the property test in `chaingen_properties.rs` on 2026-12-05,
+/// in CI rather than locally, and it was a `pkix-path` fail-open: a
+/// dNSName the trust anchor forbade was certified anyway.
+///
+/// The chain is anchor(permit `other.test`) -> ca1(permit `example.com`)
+/// -> ca2(permit `example.com`) -> leaf(`leaf.example.com`). RFC 5280
+/// §6.1.4(b) intersects permitted subtrees down the path, and
+/// `{other.test}` intersected with `{example.com}` is empty, so by the
+/// time the leaf is reached no dNSName may be certified at all.
+///
+/// What went wrong is the thing `chain_walk`'s own invariant comment
+/// warns about: `current` holding no entry of a type means either "never
+/// constrained" or "constrained, and an earlier intersection emptied it",
+/// and the two have opposite consequences. `update_name_constraints_state`
+/// read the live `nc_constrained_types` mask to tell them apart -- but the
+/// loop that folds in the certificate's own types runs FIRST, so the bit
+/// was already set and the test could never fail. ca2's `example.com` took
+/// the "fresh constraint" branch and went back into a set the intersection
+/// had correctly emptied.
+///
+/// Three CAs are needed to reach it, which is why no corpus has it: two
+/// is enough to empty the set but not enough to re-fill it.
+///
+/// The fix captures the mask before folding the new types in. The
+/// assertion here is on `pkix-path` specifically, and OpenSSL is asserted
+/// alongside because it had this right all along -- it is what disagreed.
+#[test]
+fn an_emptied_permitted_set_cannot_be_refilled_by_a_later_ca() {
+    let keys = KeyPool::new();
+    let mut spec = path_only(3);
+    spec.certs[0].name_constraints = Some(NameConstraintsSpec::permitting(vec![SubtreeSpec::Dns(
+        "other.test".to_owned(),
+    )]));
+    for index in [1usize, 2] {
+        spec.certs[index].name_constraints =
+            Some(NameConstraintsSpec::permitting(vec![SubtreeSpec::Dns(
+                "example.com".to_owned(),
+            )]));
+    }
+    both(
+        &spec,
+        &keys,
+        false,
+        "anchor permits other.test; two CAs below permit example.com, so the \
+         intersection is empty and the leaf's dNSName is not certifiable",
+    );
+
+    // The two-CA case the intersection already handled, kept beside it so
+    // that a regression in either is distinguishable from the other.
+    let mut two = path_only(2);
+    two.certs[0].name_constraints = Some(NameConstraintsSpec::permitting(vec![SubtreeSpec::Dns(
+        "other.test".to_owned(),
+    )]));
+    two.certs[1].name_constraints = Some(NameConstraintsSpec::permitting(vec![SubtreeSpec::Dns(
+        "example.com".to_owned(),
+    )]));
+    both(
+        &two,
+        &keys,
+        false,
+        "one CA below an anchor permitting a disjoint subtree",
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Extensions
 // ---------------------------------------------------------------------------

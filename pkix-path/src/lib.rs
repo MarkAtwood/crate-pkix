@@ -7052,6 +7052,18 @@ fn update_name_constraints_state(
     if let Some(nc) = cert_name_constraints(cert, index)? {
         // permittedSubtrees: intersect with current state.
         if let Some(new_permitted) = nc.permitted_subtrees {
+            // The mask as it stood BEFORE this certificate's types are
+            // folded in, which is the only thing that can tell the two
+            // meanings of an empty same-type set apart further down.
+            //
+            // `current` holding no entry of some type means either that no
+            // CA has ever constrained that type -- so a new entry is a
+            // fresh constraint and is adopted -- or that the type WAS
+            // constrained and an earlier intersection emptied it, which
+            // per §6.1.4(b) forbids every name of that type. Reading the
+            // live mask cannot distinguish them, because the loop below
+            // has already set the bit.
+            let constrained_before = state.nc_constrained_types;
             // Track which types this CA is constraining.
             for entry in &new_permitted {
                 state.nc_constrained_types |= name_type_bit(&entry.base);
@@ -7090,8 +7102,14 @@ fn update_name_constraints_state(
                             .cloned()
                             .collect();
                         if same_type_in_current.is_empty() {
-                            // Type not previously constrained → add directly.
-                            result.push(n.clone());
+                            // Fresh constraint only if nothing above ever
+                            // constrained this type. If something did and
+                            // the intersection emptied it, every name of
+                            // the type is forbidden and a later CA must
+                            // not be able to re-permit one.
+                            if !constrained_before.intersects(name_type_bit(&n.base)) {
+                                result.push(n.clone());
+                            }
                         } else if same_type_in_current
                             .iter()
                             .any(|c| subtree_within(&n.base, &c.base))

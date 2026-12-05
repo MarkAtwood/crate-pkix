@@ -869,7 +869,7 @@ unicode-normalization = { version = "0.1", default-features = false }
 # No published crate gains a dependency here.
 ring = "0.17"
 # Internal crates
-pkix-path             = { path = "pkix-path",             version = "0.7.0" }
+pkix-path             = { path = "pkix-path",             version = "0.7.1" }
 pkix-revocation       = { path = "pkix-revocation",       version = "0.6.2" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.2" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.2" }

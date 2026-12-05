@@ -78,7 +78,7 @@ _webpki = ["dep:webpki", "dep:pki-types"]
 # The next dependency change did ask, and that is when it surfaced. The
 # `path-deps` gate compares the two without resolving, so the lock
 # cannot hide it again.
-pkix-path = { path = "../pkix-path", version = "0.7.0", default-features = false, optional = true }
+pkix-path = { path = "../pkix-path", version = "0.7.1", default-features = false, optional = true }
 
 # Certificate parsing, for the same reason pkix-difftest needs it:
 # `pkix_path::validate_path` takes `x509_cert::Certificate`, which the
