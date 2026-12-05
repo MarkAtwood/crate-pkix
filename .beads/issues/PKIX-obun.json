@@ -2,11 +2,13 @@
   "id": "PKIX-obun",
   "title": "cert_aki_key_id and cert_ski_key_id allocate Option\u003cVec\u003cu8\u003e\u003e",
   "description": "Surfaced by auditing PKIX-rm8 before closing it. rm8.38 (P2) was closed on 2026-06-15, the day it was filed, with no close reason and no description, and nothing changed.\n\npkix-path-builder/src/lib.rs:403 and :429 still read:\n\n    fn cert_aki_key_id(cert: \u0026Certificate) -\u003e Option\u003cVec\u003cu8\u003e\u003e\n    fn cert_ski_key_id(cert: \u0026Certificate) -\u003e Option\u003cVec\u003cu8\u003e\u003e\n\nBoth allocate a Vec per call to hand back bytes that live in the certificate's own DER. They are called during candidate matching, which is the inner loop of path building.\n\nFiled at P3 rather than rm8's P2 because the surrounding code already bounds the cost: PathBuilderConfig::dfs_budget caps how many candidates are examined, so this is a constant factor on a bounded loop and not an unbounded allocation. Both functions are private, so the fix is not an API change.\n\nThe reason to do it is that the signature could borrow -- Option\u003c\u0026[u8]\u003e tied to the certificate's lifetime -- and the reason it may not be worth doing is that AKI and SKI are extension values that have to be DECODED before the bytes are reachable, so a borrow may need the decoded extension to outlive the call and change the call sites more than the allocation costs. That is the thing to measure before touching it.\n\nNo decision was ever recorded either way, which is why this is reopened rather than closed as declined.",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "issue_type": "task",
   "owner": "mark@reviewcommit.com",
   "created_at": "2026-12-05T04:51:45.926795418Z",
   "created_by": "Mark Atwood",
-  "updated_at": "2026-12-05T04:51:45.926795418Z"
+  "updated_at": "2026-12-05T09:17:01.568044608Z",
+  "closed_at": "2026-12-05T09:17:01.568044608Z",
+  "close_reason": "Half the finding was real and the other half impossible, and the function's own doc had already recorded the impossible half. A borrow cannot work: x509-cert 0.3.1 declares AuthorityKeyIdentifier.key_identifier as Option\u003cOctetString\u003e and SubjectKeyIdentifier as a newtype over OctetString, both owned, with no OctetStringRef variant of either -- verified in x509-cert's source, not inferred from the comment. What nobody noticed is that there were TWO allocations: from_der allocates the OctetString, then .as_bytes().to_vec() allocated again. Both functions now return the OctetString the decode already made, removing one allocation per candidate in dn_matching_candidates' ranking loop. The doc note justified returning owned rather than borrowed, which is correct, and read as though it justified the copy too; rewritten to separate the two. Private fns, no API change, 18 tests unchanged. c5aeabdd."
 }
