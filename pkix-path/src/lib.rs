@@ -2,6 +2,33 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![forbid(unsafe_code)]
 #![warn(missing_docs, rust_2018_idioms)]
+#![warn(clippy::pedantic)]
+// Three pedantic lints this crate declines, with the reason for each.
+// Everything else pedantic reported is fixed rather than allowed.
+//
+// `items_after_statements`: a local helper type or fn declared next to
+// the statement that uses it reads better than one hoisted to the top
+// of a long function. Two sites, both DER/serde helpers.
+//
+// `needless_pass_by_value`: `SignatureVerifier::verify_signature` takes
+// `SubjectPublicKeyInfoRef<'_>` by value because it is already a borrow
+// wrapper -- `&SubjectPublicKeyInfoRef` would be a reference to a
+// reference -- and the signature belongs to the trait, so changing it
+// breaks every implementor. `TrustAnchor::from_cert` takes an owned
+// `Certificate` deliberately, as the counterpart to `from_cert_ref`.
+//
+// `match_same_arms`: arms stay one-per-case where the cases are what is
+// being audited. `Utf8Chars::next` has one arm per row of Unicode
+// Table 3-7, with the surrogate exclusion (`0xED`) sitting between two
+// arms that would otherwise merge -- collapsing them would destroy the
+// row-by-row correspondence that makes the decoder checkable against
+// the table. `anchor_profile_deviation` keeps an `Err(_)` arm its own
+// comment calls unreachable, and `AnchorCrlSign` keeps "parsed but not
+// asserted" separate from "malformed" because both failing closed is a
+// statement worth being able to see.
+#![allow(clippy::items_after_statements)]
+#![allow(clippy::needless_pass_by_value)]
+#![allow(clippy::match_same_arms)]
 // Documentation links to `DefaultVerifier`, which needs at least one
 // signature backend enabled. With none of them the item does not exist,
 // so the link cannot resolve and `cargo doc` on a consumer's own
@@ -178,7 +205,7 @@
 //!   where RFC 5280 §4.1.2.5.1 allows 1950-2049. A certificate whose
 //!   `notBefore` or `notAfter` falls in the missing twenty years is
 //!   refused, and refused at the DER layer — the error reads "malformed
-//!   ASN.1 DER value for UTCTime" and comes back before validation runs.
+//!   ASN.1 DER value for `UTCTime`" and comes back before validation runs.
 //!
 //!   This is a deliberate scope decision, not an accident. The floor is
 //!   the Unix epoch because `der` 0.8 puts it there ("due to common
@@ -1072,6 +1099,10 @@ pub enum Error {
 }
 
 impl core::fmt::Display for Error {
+    // One match arm per `Error` variant. Splitting it would scatter
+    // message text that belongs together; PKIX-als9 recorded the decision
+    // to leave it.
+    #[allow(clippy::too_many_lines)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::SignatureInvalid { index } => {
@@ -1797,7 +1828,7 @@ impl TrustAnchor {
 /// # Why the default changed
 ///
 /// It was imposed, and measurably so. Across the 28 bundles vendored in
-/// `third_party/trust-stores/` -- DoD, Microsoft, UEFI, eIDAS, 24
+/// `third_party/trust-stores/` -- `DoD`, Microsoft, UEFI, eIDAS, 24
 /// national and sectoral PKIs -- strict admission refuses **735**
 /// anchors, and **734** of those are over fields §6.1.1(d) does not
 /// read. 650 are `basicConstraints` presence or criticality alone.
@@ -1817,7 +1848,7 @@ pub enum AnchorAdmission {
     /// taken, and report profile deviations rather than refusing them.
     ///
     /// The default, and what a bundle from a publisher you already
-    /// trust wants: a root program, a national CSCA list, DoD's PKI.
+    /// trust wants: a root program, a national CSCA list, `DoD`'s PKI.
     ///
     /// Still refused: a certificate that cannot be parsed, and one
     /// whose subject names nothing. The second is structural rather
@@ -2229,7 +2260,7 @@ pub struct ValidationPolicy {
     /// RFC 5280 §6.1 has no EKU step, and §4.2.1.12 says only that the
     /// extension "will appear only in end entity certificates" "in
     /// general". EKU nesting is therefore not an RFC 5280 path validation
-    /// rule; it is the WebPKI profile's, and it is what every other
+    /// rule; it is the `WebPKI` profile's, and it is what every other
     /// verifier does — rustls-webpki enforces it, OpenSSL enforces it
     /// under `-purpose`, browsers enforce it.
     ///
@@ -2255,7 +2286,7 @@ pub struct ValidationPolicy {
     ///   `serverAuth` and `clientAuth` under a `serverAuth`-only
     ///   intermediate is accepted, because the unusable extra claim is
     ///   not a reason to refuse a chain that works for what it is being
-    ///   used for. That pattern is common in the real WebPKI.
+    ///   used for. That pattern is common in the real `WebPKI`.
     /// * A leaf with no EKU is not refused by this check — it claims no
     ///   purpose to contradict. `required_leaf_eku` is what rejects such
     ///   a leaf where a purpose is demanded, and it is additionally
@@ -2606,7 +2637,7 @@ pub trait Profile {
 ///
 /// `ValidatedPath` is no longer `Copy`. The struct now carries owned
 /// heap-backed fields exposing RFC 5280 §6.1.5 wrap-up outputs (the leaf's
-/// subject DN, issuer DN, serial number, and SubjectPublicKeyInfo) so
+/// subject DN, issuer DN, serial number, and `SubjectPublicKeyInfo`) so
 /// consumers can read the validated leaf identity without re-parsing
 /// `chain[0]`. These fields cannot satisfy the `Copy` bound; pre-0.3
 /// callers that relied on bit-copy semantics need to add `.clone()` or
@@ -3707,8 +3738,8 @@ fn subtrees_are_conformant(nc: &NameConstraints) -> bool {
     // A closure rather than `Vec::is_empty` as a function path: `Vec` here
     // is the cfg-gated alias above, and naming `alloc::vec::Vec` would not
     // resolve under `std`, where `extern crate alloc` is not declared.
-    let empty_set_present = nc.permitted_subtrees.as_ref().is_some_and(|s| s.is_empty())
-        || nc.excluded_subtrees.as_ref().is_some_and(|s| s.is_empty());
+    let empty_set_present = nc.permitted_subtrees.as_ref().is_some_and(Vec::is_empty)
+        || nc.excluded_subtrees.as_ref().is_some_and(Vec::is_empty);
     if empty_set_present {
         return false;
     }
@@ -3908,7 +3939,7 @@ pub const MAX_AVAS_PER_RDN: usize = 64;
 ///   upstream limitation; the same `BMPString` transcoding applied here
 ///   would generalize to `UniversalString` (UCS-4-BE → UTF-8) once the
 ///   parser accepts it.
-/// - **`TeletexString` (T61String) uses raw DER byte comparison.**
+/// - **`TeletexString` (`T61String`) uses raw DER byte comparison.**
 ///   `pkix-path` deliberately does not transcode T.61 to Unicode; no
 ///   canonical mapping exists (RFC 4518 §2.1 leaves it "a local matter"
 ///   and OpenSSL, NSS, and `GnuTLS` use mutually incompatible vendor
@@ -4020,7 +4051,8 @@ pub fn cert_is_ca(cert: &Certificate) -> core::result::Result<bool, DerError> {
 /// here, which is why this is a function and not a call to
 /// `Name::is_empty`.
 fn dn_names_nothing(name: &x509_cert::name::Name) -> bool {
-    name.iter_rdn().all(|rdn| rdn.is_empty())
+    name.iter_rdn()
+        .all(x509_cert::name::RelativeDistinguishedName::is_empty)
 }
 
 /// RFC 5280 §3.3: a certificate is self-issued if subject == issuer and neither is empty.
@@ -4272,7 +4304,7 @@ fn ava_values_match(a: &der::Any, b: &der::Any) -> bool {
 /// [`bmp_is_well_formed`] and returns `None` (fail-closed): a malformed
 /// value will not match anything via `ava_values_match`.
 ///
-/// **Rejected at parse time — UniversalString:**
+/// **Rejected at parse time — `UniversalString`:**
 /// `der` 0.7 omits tag 0x1C (`UniversalString`) from `Tag::try_from`,
 /// causing any cert with a `UniversalString` AVA to fail
 /// `Certificate::from_der` upstream. This dispatch therefore never sees
@@ -4421,6 +4453,12 @@ enum DirStringBytes<'a> {
 
 impl Iterator for DirStringBytes<'_> {
     type Item = u8;
+    // The `Bmp` arm's `as u8`: `encode_utf8` yields 1..=4 bytes for any
+    // `char` and 1..=3 for a BMP scalar value, so it cannot truncate.
+    // The allow sits on the function because an attribute cannot sit on
+    // an expression statement, and because a `try_from().expect()` would
+    // add a panic path to a loop DN comparison runs once per byte.
+    #[allow(clippy::cast_possible_truncation)]
     fn next(&mut self) -> Option<u8> {
         match self {
             Self::Plain(it) => it.next().copied(),
@@ -4974,7 +5012,7 @@ fn is_strict_subdomain(name: &str, parent: &str) -> bool {
 ///   extension) matches proper subdomains only.
 /// - The empty constraint has zero labels, so it matches every DNS name;
 ///   an empty excluded dNSName therefore forbids all DNS names, matching
-///   OpenSSL, Go and BoringSSL.
+///   OpenSSL, Go and `BoringSSL`.
 /// - One trailing dot is ignored on both sides (see [`strip_root_dot`]).
 ///
 /// Comparison is ASCII case-insensitive.
@@ -5283,7 +5321,7 @@ fn rfc822_domain_matches(domain: &str, constraint: &str) -> bool {
 /// §7.5.1 (ASCII local-part) and §7.5.2 (non-ASCII local-part) carry the
 /// same two-clause rule, word for word, and RFC 9549 §2.2 says the point of
 /// removing the per-mailbox constraint form was to let "name constraints
-/// apply to email addresses in rfc822Name and SmtpUTF8Mailbox within
+/// apply to email addresses in rfc822Name and `SmtpUTF8Mailbox` within
 /// otherName". One function serves both, which is what makes the
 /// "identically" structural rather than a claim.
 ///
@@ -5991,21 +6029,21 @@ struct WorkingState<'a> {
     /// §6.1.2(c) `excluded_subtrees`. Accumulates via union per §6.1.4(g).
     nc_excluded: GeneralSubtrees,
     /// Workspace-local invariant: bitmask of name types for which at least one
-    /// CA has imposed a `permittedSubtrees` constraint. Bits are only ORed in,
+    /// CA has imposed a `permittedSubtrees` constraint. Bits are only `ORed` in,
     /// never cleared. Required for correct rejection when intersection of
     /// incompatible same-type constraints empties `nc_permitted` for a type
     /// while that type is still semantically forbidden. See the initialisation
     /// site in `chain_walk` for the long-form rationale.
     nc_constrained_types: NcTypeMask,
     /// §6.1.2 `explicit_policy` counter. Decremented by §6.1.4(h) on each
-    /// non-self-issued intermediate; clamped by §6.1.4(i) PolicyConstraints
+    /// non-self-issued intermediate; clamped by §6.1.4(i) `PolicyConstraints`
     /// `requireExplicitPolicy`; finalised by §6.1.5(a)+(b).
     explicit_policy: u32,
     /// §6.1.2 `inhibit_anyPolicy` counter. Decremented by §6.1.4(h);
     /// clamped by §6.1.4(j) `InhibitAnyPolicy`.
     inhibit_any: u32,
     /// §6.1.2 `policy_mapping` counter. Decremented by §6.1.4(h);
-    /// clamped by §6.1.4(i) PolicyConstraints `inhibitPolicyMapping`.
+    /// clamped by §6.1.4(i) `PolicyConstraints` `inhibitPolicyMapping`.
     policy_mapping: u32,
     /// §6.1.2(a) `valid_policy_tree`. `None` represents the RFC's NULL tree
     /// (every transition that would empty the tree maps to `None`); a
@@ -6091,7 +6129,7 @@ fn check_min_rsa_bits(cert: &Certificate, policy: &ValidationPolicy, index: usiz
 /// Verifies that the cert's issuer DN matches the previously-validated
 /// cert's (or trust anchor's) subject DN.
 ///
-/// # There is no SubjectAltName exception here
+/// # There is no `SubjectAltName` exception here
 ///
 /// This check used to be skipped when the working issuer had an empty
 /// Subject and a critical SAN, on the reading that §4.2.1.6 makes the SAN
@@ -6989,7 +7027,7 @@ fn apply_policy_state_transitions(
 /// represented. Reading "is this type constrained?" off
 /// `nc_permitted`'s contents instead would turn two incompatible DN
 /// constraints, whose intersection is empty and therefore forbids every
-/// DN, into no DN constraint at all. The bits are only ever ORed in.
+/// DN, into no DN constraint at all. The bits are only ever `ORed` in.
 /// `chain_walk`'s initialisation site carries the long form.
 ///
 /// `cert_name_constraints` is fail-closed: a malformed or
@@ -7442,10 +7480,10 @@ fn initial_working_state<'a, C: PathCertificate>(
 /// [`tbs_der_slice`] for why that is an assumption rather than a fact.
 /// Rebuilding uses heap-backed encoding (`alloc::vec`) so a large
 /// certificate — government, enterprise and HSM attestation certificates
-/// run past 8 KiB of TBSCertificate — encodes without a fixed-buffer limit.
+/// run past 8 KiB of `TBSCertificate` — encodes without a fixed-buffer limit.
 ///
 /// Does NOT update `working_spki` — that next-iteration state transition is
-/// the caller's responsibility (chain_walk binds it at the end of each loop
+/// the caller's responsibility (`chain_walk` binds it at the end of each loop
 /// iteration).
 fn verify_cert_signature<V: SignatureVerifier>(
     cert: &Certificate,
@@ -7457,14 +7495,13 @@ fn verify_cert_signature<V: SignatureVerifier>(
     use spki::der::referenced::OwnedToRef as _;
     // Held outside the `match` so the rebuilt buffer outlives the borrow.
     let rebuilt;
-    let tbs_bytes: &[u8] = match signed_tbs {
-        Some(bytes) => bytes,
-        None => {
-            rebuilt =
-                encode_tbs_certificate(cert.tbs_certificate(), cert.tbs_certificate().extensions())
-                    .map_err(|e| Error::Der(DerError::new(e)))?;
-            &rebuilt
-        }
+    let tbs_bytes: &[u8] = if let Some(bytes) = signed_tbs {
+        bytes
+    } else {
+        rebuilt =
+            encode_tbs_certificate(cert.tbs_certificate(), cert.tbs_certificate().extensions())
+                .map_err(|e| Error::Der(DerError::new(e)))?;
+        &rebuilt
     };
     verifier
         .verify_signature(
@@ -7983,10 +8020,10 @@ const OID_SMTP_UTF8_MAILBOX: der::asn1::ObjectIdentifier =
 ///
 /// - `otherName(SmtpUTF8Mailbox)`: checked against rfc822Name constraints
 ///   when any are in effect (RFC 8398 §6 extends them to this form). The
-///   value must be a UTF8String and its domain part must be ASCII; a
+///   value must be a `UTF8String` and its domain part must be ASCII; a
 ///   U-label domain would need IDNA mapping, which this `no_std` crate
 ///   does not carry, so it fails closed.
-/// - `otherName` (any type-id, including SmtpUTF8Mailbox), `ediPartyName`,
+/// - `otherName` (any type-id, including `SmtpUTF8Mailbox`), `ediPartyName`,
 ///   `registeredID`: `pkix-path` does not process constraints of these
 ///   forms, so the name is rejected when a constraint of the same form is
 ///   in effect ("MUST either process the constraint or reject the
@@ -8097,6 +8134,11 @@ fn check_mailbox_against_rfc822(
 // `Sync` (e.g. someone adds an `Rc<T>` variant to `Error`) fails the
 // workspace build, not a runtime test. Tracked at PKIX-2l0v.2.
 
+// The underscore names are the compile-time-assertion idiom: the inner
+// function exists to be instantiated, never called by anything that
+// reads its name. On the whole item, because an attribute on the first
+// call statement covers only that statement.
+#[allow(clippy::used_underscore_items)]
 const _: fn() = || {
     fn _assert_send_sync<T: Send + Sync>() {}
     _assert_send_sync::<ValidatedPath>();
@@ -8875,7 +8917,7 @@ mod tests_bmp_string {
     /// big-endian UCS-2 encoding of U+00XX is `0x00, 0xXX`.
     ///
     /// Independent oracle: this construction matches the literal
-    /// description in X.680 Annex B and ITU-T X.690 §8.6 ("BMPString
+    /// description in X.680 Annex B and ITU-T X.690 §8.6 ("`BMPString`
     /// is encoded as a sequence of two-octet code units in big-endian
     /// order, with each unit representing one Unicode code point").
     fn ucs2_be_ascii(s: &str) -> Vec<u8> {
@@ -8945,12 +8987,12 @@ mod tests_bmp_string {
         assert_eq!(bmp_string_to_utf8(&[0xDF, 0xFF]), None);
     }
 
-    /// Empty BMPString content is well-formed (zero code points) and
+    /// Empty `BMPString` content is well-formed (zero code points) and
     /// transcodes to an empty UTF-8 byte vector.
     #[test]
     fn empty_input_round_trip() {
         let utf8 = bmp_string_to_utf8(&[]).expect("empty UCS-2 is well-formed (zero units)");
-        assert!(utf8.is_empty());
+        assert_eq!(utf8, [] as [u8; 0]);
     }
 
     /// `ava_values_match`: a BMPString-encoded "Foo Co" must compare
@@ -8967,7 +9009,7 @@ mod tests_bmp_string {
         assert!(ava_values_match(&utf8, &bmp));
     }
 
-    /// `ava_values_match`: BMPString and PrintableString comparisons
+    /// `ava_values_match`: `BMPString` and `PrintableString` comparisons
     /// must succeed for ASCII content with the same Unicode code points.
     #[test]
     fn bmp_matches_printable_same_text() {
@@ -9005,9 +9047,9 @@ mod tests_bmp_string {
         assert!(!ava_values_match(&bmp, &utf8));
     }
 
-    /// `ava_values_match`: malformed BMPString (odd length) is treated
+    /// `ava_values_match`: malformed `BMPString` (odd length) is treated
     /// as a non-string type by the dispatcher (`any_to_str_bytes` returns
-    /// None). It must therefore NOT match a well-formed UTF8String of
+    /// None). It must therefore NOT match a well-formed `UTF8String` of
     /// any content. Fail-closed.
     #[test]
     fn malformed_bmp_does_not_match_well_formed_utf8() {
@@ -9019,8 +9061,8 @@ mod tests_bmp_string {
     }
 
     /// `ava_values_match`: non-ASCII Unicode code points compare equal
-    /// when both AVAs encode the same code points (BMPString vs
-    /// UTF8String).
+    /// when both AVAs encode the same code points (`BMPString` vs
+    /// `UTF8String`).
     ///
     /// Independent oracle: the UCS-2-BE bytes for U+3042 are 0x30 0x42
     /// and the UTF-8 bytes are 0xE3 0x81 0x82, both per the Unicode
@@ -10520,7 +10562,7 @@ mod tests_dn_attr_rule {
     }
 
     /// Sponsor-validated-style rule (pseudonym OR (givenName AND surname))
-    /// also matches when both branches of the inner AllOf are present.
+    /// also matches when both branches of the inner `AllOf` are present.
     #[test]
     fn rule_anyof_matches_when_inner_allof_branch_satisfied() {
         let subject = dn("CN=test,givenName=Alice,surname=Smith");
@@ -10536,7 +10578,7 @@ mod tests_dn_attr_rule {
 
     // ---- evaluate_dn_attr_rule: vacuity -------------------------------------
 
-    /// RFC-conventional vacuity: AllOf with no branches is trivially true
+    /// RFC-conventional vacuity: `AllOf` with no branches is trivially true
     /// (the universal quantifier over an empty set is true).
     #[test]
     fn rule_allof_empty_accepts_everything() {
@@ -10547,7 +10589,7 @@ mod tests_dn_attr_rule {
         assert!(evaluate_dn_attr_rule(&cn_only, &rule));
     }
 
-    /// RFC-conventional vacuity: AnyOf with no branches is trivially false
+    /// RFC-conventional vacuity: `AnyOf` with no branches is trivially false
     /// (the existential quantifier over an empty set is false).
     #[test]
     fn rule_anyof_empty_rejects_everything() {
@@ -10597,7 +10639,7 @@ mod tests_required_leaf_policy_dn {
         (root, int_cert, leaf)
     }
 
-    /// Oracle: `leaf-p256-365d-san-eku.der` has no CertificatePolicies
+    /// Oracle: `leaf-p256-365d-san-eku.der` has no `CertificatePolicies`
     /// extension. Requiring any specific policy OID must fail.
     #[test]
     fn required_policy_oid_fails_when_extension_absent() {
@@ -10628,7 +10670,7 @@ mod tests_required_leaf_policy_dn {
     }
 
     /// Oracle: `Some(vec![])` requires zero OIDs → trivially passes regardless
-    /// of CertificatePolicies content (mirrors `required_leaf_eku = Some(vec![])`).
+    /// of `CertificatePolicies` content (mirrors `required_leaf_eku = Some(vec![])`).
     #[test]
     fn required_policy_oid_empty_vec_is_unconstrained() {
         let (root, int_cert, leaf) = make_chain();

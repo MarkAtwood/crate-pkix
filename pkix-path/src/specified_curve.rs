@@ -447,7 +447,12 @@ pub fn named_curve_from_specified(params: AnyRef<'_>) -> Option<ObjectIdentifier
         })
         .map(|c| c.oid)
 }
-
+// `p`, `a`, `b`, `g`, `n` are the names RFC 5639 and SEC 1 give the
+// elliptic-curve domain parameters -- the prime, the two curve
+// coefficients, the generator and the order. Renaming them to satisfy
+// the lint would break the correspondence with the specification these
+// vectors are copied from, which is the whole point of the test.
+#[allow(clippy::many_single_char_names)]
 #[cfg(test)]
 mod tests {
     use super::*;

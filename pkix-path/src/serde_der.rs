@@ -279,7 +279,7 @@ pub mod option_vec {
                     // wrapper so each element is emitted as a byte string
                     // rather than a generic sequence-of-u8.
                     struct Bytes<'a>(&'a [Vec<u8>]);
-                    impl<'a> Serialize for Bytes<'a> {
+                    impl Serialize for Bytes<'_> {
                         fn serialize<S2: Serializer>(&self, s: S2) -> Result<S2::Ok, S2::Error> {
                             let mut seq = s.serialize_seq(Some(self.0.len()))?;
                             for b in self.0 {
@@ -387,7 +387,7 @@ mod tests {
         let oid: ObjectIdentifier = ECDSA_WITH_SHA256_OID.parse().unwrap();
         let w = Wrapper { oid };
         let json = serde_json::to_string(&w).unwrap();
-        let expected = format!(r#"{{"oid":"{}"}}"#, ECDSA_WITH_SHA256_BASE64);
+        let expected = format!(r#"{{"oid":"{ECDSA_WITH_SHA256_BASE64}"}}"#);
         assert_eq!(json, expected);
     }
 
@@ -400,7 +400,7 @@ mod tests {
             #[serde(deserialize_with = "super::deserialize")]
             oid: ObjectIdentifier,
         }
-        let json = format!(r#"{{"oid":"{}"}}"#, ECDSA_WITH_SHA256_BASE64);
+        let json = format!(r#"{{"oid":"{ECDSA_WITH_SHA256_BASE64}"}}"#);
         let w: Wrapper = serde_json::from_str(&json).unwrap();
         let expected: ObjectIdentifier = ECDSA_WITH_SHA256_OID.parse().unwrap();
         assert_eq!(w.oid, expected);
@@ -428,10 +428,13 @@ mod tests {
     }
 
     /// Serialize via a binary format (postcard-equivalent custom serializer
-    /// that reports is_human_readable=false). The helper must emit raw
+    /// that reports `is_human_readable=false`). The helper must emit raw
     /// DER bytes, NOT base64. Verified by asserting the serialized
     /// `Vec<u8>` payload contains the canonical DER bytes verbatim.
     #[test]
+    // Long because it hand-builds a serde serializer; a long test is not
+    // the reviewability problem a long driver is.
+    #[allow(clippy::too_many_lines)]
     fn binary_serializer_emits_raw_der_bytes_not_base64() {
         use serde::ser::Impossible;
 

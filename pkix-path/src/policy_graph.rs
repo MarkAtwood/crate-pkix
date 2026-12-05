@@ -200,7 +200,7 @@ impl PolicyGraph {
     /// [`add_certificate_policies`][Self::add_certificate_policies].
     ///
     /// With `mapping_allowed` (`policy_mapping > 0`, §6.1.4(b)(1)) each
-    /// issuerDomainPolicy node's expected_policy_set becomes the set of all
+    /// issuerDomainPolicy node's `expected_policy_set` becomes the set of all
     /// subjectDomainPolicy values mapped from it, regardless of the order
     /// of the mappings in the extension; an issuerDomainPolicy without a
     /// node is synthesized under the anyPolicy node when the level has one.

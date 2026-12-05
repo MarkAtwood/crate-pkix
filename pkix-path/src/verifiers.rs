@@ -379,6 +379,10 @@ ecdsa_curve_verify!(verify_ecdsa_p521, "p521", p521);
 
 /// Which curves an ECDSA verifier accepts.
 #[derive(Clone, Copy)]
+// Independent feature flags rather than a state machine: each bool says
+// whether one curve's backend is compiled in, and no combination of
+// them is invalid.
+#[allow(clippy::struct_excessive_bools)]
 struct Curves {
     p256: bool,
     p384: bool,
@@ -437,7 +441,7 @@ fn verify_ecdsa(
     // Still refused: parameters present and NOT NULL. That is a
     // structure making a claim this code does not understand, which is
     // different from a two-byte encoding habit carried over from RSA.
-    if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+    if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
         return Err(VerificationError::unsupported_algorithm());
     }
     let curve = ec_named_curve(&issuer_spki).ok_or_else(VerificationError::unsupported_key)?;
@@ -628,7 +632,7 @@ pub fn rsa_public_key_lenient(
     use der::{Decode as _, Header, SliceReader, Tag};
 
     let oid_ok = spki.algorithm.oid == OID_RSA_ENCRYPTION
-        && spki.algorithm.parameters.is_none_or(|p| p.is_null());
+        && spki.algorithm.parameters.is_none_or(der::AnyRef::is_null);
     if !oid_ok {
         return Err(VerificationError::unsupported_key());
     }
@@ -723,7 +727,7 @@ fn rsa_public_key(
     use rsa::pkcs1::DecodeRsaPublicKey as _;
 
     let oid_ok = spki.algorithm.oid == OID_RSA_ENCRYPTION
-        && spki.algorithm.parameters.is_none_or(|p| p.is_null());
+        && spki.algorithm.parameters.is_none_or(der::AnyRef::is_null);
     let pss_ok = allow_pss_key && spki.algorithm.oid == OID_RSASSA_PSS;
     if !(oid_ok || pss_ok) {
         return Err(VerificationError::unsupported_key());
@@ -777,7 +781,7 @@ fn verify_rsa_pkcs1v15(
 
     // RFC 4055 §5: parameters MUST be NULL; absent is accepted for
     // interoperability, matching the issuer-key decoding above.
-    if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+    if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
         return Err(VerificationError::unsupported_algorithm());
     }
     let key = rsa_public_key(&issuer_spki, false)?;
@@ -935,7 +939,7 @@ rsa_pkcs1v15_verifier!(
 ///
 /// # Security
 ///
-/// SHA-1 collisions are practical. SHAttered (2017) produced a colliding
+/// SHA-1 collisions are practical. `SHAttered` (2017) produced a colliding
 /// pair for roughly 2^63 operations, and chosen-prefix collisions followed
 /// in 2020 at lower cost. An attacker able to mint a certificate that
 /// collides with one a CA signed can substitute it, and the signature will
@@ -974,7 +978,7 @@ impl SignatureVerifier for RsaPkcs1v15Sha1Verifier {
         if algorithm.oid != OID_SHA1_WITH_RSA && algorithm.oid != OID_SHA1_WITH_RSA_OIW {
             return Err(VerificationError::unsupported_algorithm());
         }
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         let key = rsa_public_key(&issuer_spki, false)?;
@@ -1045,7 +1049,7 @@ ecdsa_sha1_curve_verify!(
 #[cfg(feature = "ed448")]
 const OID_ED448: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.101.113");
 
-/// Verifies Ed448 signatures (RFC 8032 EdDSA, RFC 8410 encoding).
+/// Verifies Ed448 signatures (RFC 8032 `EdDSA`, RFC 8410 encoding).
 ///
 /// # Scope
 ///
@@ -1091,7 +1095,7 @@ impl SignatureVerifier for Ed448Verifier {
         // RFC 8410 §3: "the parameters field MUST be absent". NULL is
         // tolerated as elsewhere in this file, for producers carrying
         // the RSA habit across.
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         let key_bytes = issuer_spki
@@ -1121,7 +1125,7 @@ impl SignatureVerifier for Ed448Verifier {
 #[cfg(feature = "ed521")]
 const OID_ED521: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.4.1.44588.2.1");
 
-/// Verifies Ed521 signatures (EdDSA over E-521, per ICP-Brasil).
+/// Verifies Ed521 signatures (`EdDSA` over E-521, per ICP-Brasil).
 ///
 /// # ⚠ One certificate, and not for general use
 ///
@@ -1163,7 +1167,7 @@ impl SignatureVerifier for Ed521Verifier {
         // The AC Raiz v7 certificate carries no parameters at all, which
         // matches RFC 8410's treatment of the EdDSA algorithms. NULL is
         // tolerated as elsewhere in this file.
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         let key_bytes = issuer_spki
@@ -1247,7 +1251,7 @@ impl SignatureVerifier for MlDsa87Verifier {
         // AlgorithmIdentifier parameters at all. NULL is accepted as
         // elsewhere in this file, for producers that carry the RSA habit
         // across.
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         // The key is the raw FIPS 204 encoding in the BIT STRING, with no
@@ -1440,7 +1444,7 @@ const SM2_DEFAULT_DISTID: &str = "1234567812345678";
 ///
 /// Nine self-issued roots in `third_party/trust-stores/cn-sm2/` are
 /// signed this way: four from the China Financial Certification
-/// Authority, two from UniTrust, two from GDCA and NRCAC's `ROOTCA`.
+/// Authority, two from `UniTrust`, two from GDCA and NRCAC's `ROOTCA`.
 /// Before this verifier they reported
 /// [`UnsupportedAlgorithm`](VerificationErrorKind::UnsupportedAlgorithm),
 /// which was accurate and unhelpful.
@@ -1482,7 +1486,7 @@ impl SignatureVerifier for Sm2WithSm3Verifier {
             return Err(VerificationError::unsupported_algorithm());
         }
         // NULL-or-absent, as elsewhere in this file.
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         // The key must be an EC key on sm2p256v1. The curve is resolved
@@ -1566,7 +1570,7 @@ impl SignatureVerifier for RsaPkcs1v15Ripemd160Verifier {
             return Err(VerificationError::unsupported_algorithm());
         }
         // NULL-or-absent, as RFC 4055 §5 requires for RSA.
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         let key = rsa_public_key(&issuer_spki, false)?;
@@ -1629,7 +1633,7 @@ impl SignatureVerifier for EcdsaSha1Verifier {
             return Err(VerificationError::unsupported_algorithm());
         }
         // NULL-or-absent, for the reason given in `verify_ecdsa`.
-        if !algorithm.parameters.is_none_or(|p| p.is_null()) {
+        if !algorithm.parameters.is_none_or(der::AnyRef::is_null) {
             return Err(VerificationError::unsupported_algorithm());
         }
         // The curve from either parameter form, so an explicit-parameter

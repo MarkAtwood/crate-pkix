@@ -112,7 +112,7 @@ const PARAM_L: U576 = U576::from_be_hex(
 );
 
 /// `d = -376014`, reduced. DOC-ICP-01.01, `d`.
-const PARAM_D_NEG: U576 = U576::from_u64(376014);
+const PARAM_D_NEG: U576 = U576::from_u64(376_014);
 
 /// `B`'s affine coordinates. DOC-ICP-01.01, `B`.
 const PARAM_BX: U576 = U576::from_be_hex(
