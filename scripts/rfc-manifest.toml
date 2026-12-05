@@ -650,6 +650,22 @@ why = """
 Algorithm and key identifiers. The OIDs and encodings are pinned by const-oid and the RustCrypto crates; these are cited for which OID means what.
 """
 
+# The two specifications RFC 4518's preparation stands on, cited by the
+# implementation of it in pkix-path (PKIX-zyb).
+[rfc3454]
+disposition = "context"
+title = "Preparation of Internationalized Strings (\"stringprep\")"
+why = """
+Where RFC 4518's section 2.2 mapping tables come from: Table B.1 for the characters that map to nothing, Table B.2 for case folding. This workspace implements RFC 4518's reading of them rather than stringprep itself -- the B.1 set is spelled out character by character in `rfc4518_map`, and B.2 is deliberately NOT implemented, since case folding here is ASCII-only. Context rather than normative for that reason: obsoletion of stringprep says nothing about whether RFC 4518's own text still governs, and PRECIS (RFC 8264) replacing it would not change what RFC 4518 requires.
+"""
+
+[rfc3629]
+disposition = "context"
+title = "UTF-8, a transformation format of ISO 10646"
+why = """
+Cited for section 4's Table 3-7, the lead-byte and second-byte ranges `Utf8Chars` validates against. The rules are Unicode's rather than this document's -- RFC 3629 is where they are written down in IETF form -- and the decoder exists only to feed RFC 4518 normalisation, so this is background to that rule rather than a rule of its own.
+"""
+
 # LDAP string and syntax specifications beyond RFC 4518's name preparation
 # , cited for DN attribute encodings.
 [rfc4514]

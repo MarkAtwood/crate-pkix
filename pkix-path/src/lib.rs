@@ -272,6 +272,14 @@ extern crate alloc;
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::vec::Vec;
+// Same shape for `String`, used only by the RFC 4518 preparation tests,
+// which collect a `char` stream to compare it. Gated the same way and for
+// the same reason: `extern crate alloc` is no_std-only here, so naming
+// `alloc` directly fails whenever `std` is on.
+#[cfg(all(test, not(feature = "std")))]
+use alloc::string::String;
+#[cfg(all(test, feature = "std"))]
+use std::string::String;
 
 // Unified Cow import: same cfg-gate pattern as Vec. `Cow` is owned by
 // `alloc` but `std` re-exports it; we can't write `alloc::borrow::Cow`
@@ -4449,68 +4457,298 @@ fn bmp_string_to_utf8(bytes: &[u8]) -> Option<Vec<u8>> {
     any_to_str_bytes(&any).map(Iterator::collect)
 }
 
-/// Compare two byte slices after RFC 4518 whitespace normalization and case-folding.
+/// Compare two byte slices after RFC 4518 preparation.
 ///
-/// Rules applied (per RFC 4518 §2):
-/// 1. ASCII letters (0x41–0x5A): case-fold to lowercase. Non-ASCII bytes are
-///    passed through unchanged; full Unicode case-folding (NFKC + case-fold)
-///    is future work.
-/// 2. Leading/trailing spaces: ignored
-/// 3. Internal multiple spaces: collapsed to single space
+/// See [`NormalizedIter`] for the pipeline and for what is and is not
+/// implemented: §2.2 Map and §2.3 NFKC are, §2.4 Prohibit and §2.5 Bidi
+/// are not, and case folding is ASCII-only and applied after NFKC rather
+/// than before it.
 #[cfg(test)]
 fn normalized_eq(a: &[u8], b: &[u8]) -> bool {
     NormalizedIter::new(a.iter().copied()).eq(NormalizedIter::new(b.iter().copied()))
 }
 
-/// Streaming adapter that yields bytes after ASCII case-fold and whitespace
-/// normalization (RFC 4518 §2 subset, see `normalized_eq`).
+/// Lazy UTF-8 decoder over a byte iterator.
 ///
-/// Works over any byte iterator, so `BMPString` values can be normalized
-/// while they are being transcoded, without an intermediate buffer.
+/// [`DirStringBytes`] yields UTF-8 -- `BMPString` is transcoded to it on
+/// the fly -- and RFC 4518 §2.3 normalization works on characters, so the
+/// pipeline needs chars without buffering the value. This is that step.
 ///
-/// # Known limitation
+/// # Malformed input
 ///
-/// Only U+0020 SPACE (byte `0x20`) is treated as insignificant whitespace.
-/// Tabs (`\t`, `0x09`), non-breaking spaces (`0xA0` in Latin-1), and other
-/// Unicode whitespace variants pass through unchanged. Full RFC 4518
-/// insignificant-space handling requires Unicode-aware processing deferred
-/// to a future release.
-struct NormalizedIter<I: Iterator<Item = u8>> {
+/// A byte that cannot begin or continue a well-formed sequence yields
+/// [`char::REPLACEMENT_CHARACTER`], and the byte that broke the sequence
+/// is **not** consumed -- it begins the next one, as
+/// `String::from_utf8_lossy` reads it. The decoder does not stop and does
+/// not panic.
+///
+/// Not consuming it is what keeps valid text intact. A decoder that
+/// swallowed the following byte would make `a E2 82 'b'` and
+/// `a E2 82 'c'` both prepare to `a U+FFFD`, so two different names
+/// would compare equal. See [`Self::cont`].
+///
+/// # The guarantee, stated exactly
+///
+/// Valid text is preserved, so two values differing in any valid
+/// character compare unequal. Two values whose *invalid bytes occupy the
+/// same positions* can still conflate: `ED A0 80` and `ED A0 81` both
+/// prepare to three `U+FFFD`, because `80` and `81` are each a lone
+/// continuation and nothing distinguishes one replacement character from
+/// another. That is inherent to lossy decoding and is what
+/// `String::from_utf8_lossy` does too; it is asserted in the tests rather
+/// than left for someone to find.
+///
+/// The path is reachable, not merely defensive. `any_to_str_bytes` hands
+/// `PrintableString`, `IA5String`, `VisibleString` and `NumericString`
+/// content through as raw bytes without checking it is ASCII, so a
+/// certificate carrying a `PrintableString` with a high byte reaches
+/// here. Callers who need such a value *rejected* rather than normalised
+/// have that for the two types where it is load-bearing:
+/// `bmp_is_well_formed` and `teletex_is_iso646_invariant` gate those
+/// upstream.
+///
+/// Callers that need malformed input *rejected* rather than normalised
+/// have that already, upstream: `bmp_is_well_formed` and
+/// `teletex_is_iso646_invariant` gate the two types where the distinction
+/// is load-bearing.
+struct Utf8Chars<I: Iterator<Item = u8>> {
     inner: core::iter::Peekable<I>,
-    /// Set once the first non-space byte has been yielded; spaces seen
-    /// before that are leading spaces and are dropped.
+}
+
+impl<I: Iterator<Item = u8>> Utf8Chars<I> {
+    fn new(inner: I) -> Self {
+        Self {
+            inner: inner.peekable(),
+        }
+    }
+
+    /// Fold one continuation byte in, or `None` if the next byte is not
+    /// one -- **without consuming it**.
+    ///
+    /// Peeking rather than taking is load-bearing and not a refinement. A
+    /// truncated sequence followed by a valid byte, `E2 82 'x'`, must
+    /// prepare as `U+FFFD` then `x`, the way `String::from_utf8_lossy`
+    /// reads it. An earlier draft of this consumed the offending byte, so
+    /// the `x` vanished -- and then `a E2 82 'b'` and `a E2 82 'c'` both
+    /// prepared to `a U+FFFD` and compared EQUAL as two different names.
+    /// A decoder that drops input can manufacture a name match, which is
+    /// the one outcome a DN comparison must never produce.
+    fn cont(&mut self, acc: u32) -> Option<u32> {
+        let b = *self
+            .inner
+            .peek()
+            .filter(|b| *b & 0b1100_0000 == 0b1000_0000)?;
+        self.inner.next();
+        Some((acc << 6) | u32::from(b & 0b0011_1111))
+    }
+}
+
+impl<I: Iterator<Item = u8>> Iterator for Utf8Chars<I> {
+    type Item = char;
+
+    /// Decode one scalar, or one `U+FFFD` per maximal invalid subpart.
+    ///
+    /// The second-byte ranges are Unicode Table 3-7 (RFC 3629 §4) rather
+    /// than a blanket `0x80..=0xBF`, and that is the whole correctness
+    /// argument. Table 3-7 narrows the second byte for four leads --
+    /// `E0` to `A0..=BF`, `ED` to `80..=9F`, `F0` to `90..=BF`, `F4` to
+    /// `80..=8F` -- which is exactly what excludes overlong forms and the
+    /// surrogate range. With it, no sequence this accepts can decode to a
+    /// value `char::from_u32` rejects.
+    ///
+    /// The alternative, accepting `0x80..=0xBF` everywhere and filtering
+    /// the result, was written first and was wrong in a way that matters
+    /// here: `ED A0 80` consumed three bytes and yielded one `U+FFFD`, so
+    /// `ED A0 80` and `ED A0 81` prepared identically and two different
+    /// names compared EQUAL. Checked against `str::from_utf8`'s own
+    /// reading via Python's `decode('utf-8', 'replace')`, which gives
+    /// three replacement characters there: `ED` alone is the maximal
+    /// subpart, then `A0` and `80` are each a lone continuation.
+    fn next(&mut self) -> Option<char> {
+        const BAD: char = char::REPLACEMENT_CHARACTER;
+        let b0 = self.inner.next()?;
+        // ASCII, which is almost every byte of almost every DN.
+        if b0 < 0x80 {
+            return Some(char::from(b0));
+        }
+        // (bits from the lead, second-byte range, further continuations)
+        let (acc, lo, hi, more) = match b0 {
+            0xC2..=0xDF => (u32::from(b0 & 0b0001_1111), 0x80, 0xBF, 0u8),
+            0xE0 => (0, 0xA0, 0xBF, 1),
+            0xE1..=0xEC => (u32::from(b0 & 0b0000_1111), 0x80, 0xBF, 1),
+            0xED => (0x0D, 0x80, 0x9F, 1),
+            0xEE..=0xEF => (u32::from(b0 & 0b0000_1111), 0x80, 0xBF, 1),
+            0xF0 => (0, 0x90, 0xBF, 2),
+            0xF1..=0xF3 => (u32::from(b0 & 0b0000_0111), 0x80, 0xBF, 2),
+            0xF4 => (0x04, 0x80, 0x8F, 2),
+            // A lone continuation byte, an overlong two-byte lead (C0,
+            // C1), or a lead claiming five bytes or more (F5..FF).
+            _ => return Some(BAD),
+        };
+        // The second byte, on its lead-specific range.
+        let Some(b1) = self.inner.next_if(|b| (lo..=hi).contains(b)) else {
+            return Some(BAD);
+        };
+        let mut acc = (acc << 6) | u32::from(b1 & 0b0011_1111);
+        for _ in 0..more {
+            match self.cont(acc) {
+                Some(next) => acc = next,
+                // Truncated. The byte that broke the sequence is still
+                // there and begins the next one, so nothing is lost.
+                None => return Some(BAD),
+            }
+        }
+        // Table 3-7 admits no surrogate and no overlong form, so this
+        // cannot fail; BAD rather than a panic if it somehow does.
+        Some(char::from_u32(acc).unwrap_or(BAD))
+    }
+}
+
+/// RFC 4518 §2.2 Map, the subset this crate implements.
+///
+/// `None` for a character that maps to nothing, `Some(c)` for one that
+/// maps to `c`. Case folding is **not** here; see [`NormalizedIter`] for
+/// why it comes after normalization instead.
+///
+/// The sets are listed character by character rather than by table
+/// reference, because a reader checking a certificate in front of them
+/// needs to see the membership without opening RFC 3454.
+///
+/// # Mapped to nothing
+///
+/// `U+00AD` SOFT HYPHEN, `U+034F` COMBINING GRAPHEME JOINER, `U+1806`
+/// MONGOLIAN TODO SOFT HYPHEN, `U+180B..=U+180D` MONGOLIAN FREE VARIATION
+/// SELECTORs, `U+200B` ZERO WIDTH SPACE, `U+200C` ZWNJ, `U+200D` ZWJ,
+/// `U+2060` WORD JOINER, `U+FE00..=U+FE0F` VARIATION SELECTORs, `U+FEFF`
+/// ZERO WIDTH NO-BREAK SPACE, and the C0/C1 controls `U+0000..=U+0008`,
+/// `U+000E..=U+001F`, `U+007F..=U+009F` except `U+0085`.
+///
+/// # Mapped to SPACE
+///
+/// `U+0009..=U+000D`, `U+0085` NEXT LINE, `U+00A0` NO-BREAK SPACE,
+/// `U+1680` OGHAM SPACE MARK, `U+2000..=U+200A`, `U+2028` LINE SEPARATOR,
+/// `U+2029` PARAGRAPH SEPARATOR, `U+202F` NARROW NO-BREAK SPACE, `U+205F`
+/// MEDIUM MATHEMATICAL SPACE, `U+3000` IDEOGRAPHIC SPACE.
+///
+/// That second list is what retires the old "only `U+0020` is
+/// insignificant whitespace" limitation: a tab or a no-break space now
+/// becomes a space and is then collapsed like any other.
+fn rfc4518_map(c: char) -> Option<char> {
+    match c {
+        // Mapped to SPACE. First, because U+0085 is also inside the C1
+        // range dropped below and the mapping wins.
+        '\u{0009}'..='\u{000D}'
+        | '\u{0085}'
+        | '\u{00A0}'
+        | '\u{1680}'
+        | '\u{2000}'..='\u{200A}'
+        | '\u{2028}'
+        | '\u{2029}'
+        | '\u{202F}'
+        | '\u{205F}'
+        | '\u{3000}' => Some(' '),
+        // Mapped to nothing.
+        '\u{00AD}'
+        | '\u{034F}'
+        | '\u{1806}'
+        | '\u{180B}'..='\u{180D}'
+        | '\u{200B}'..='\u{200D}'
+        | '\u{2060}'
+        | '\u{FE00}'..='\u{FE0F}'
+        | '\u{FEFF}'
+        | '\u{0000}'..='\u{0008}'
+        | '\u{000E}'..='\u{001F}'
+        | '\u{007F}'..='\u{009F}' => None,
+        other => Some(other),
+    }
+}
+
+/// Streaming adapter yielding the RFC 4518-prepared characters of a value.
+///
+/// The pipeline, in order, and the order is the interesting part:
+///
+/// 1. [`Utf8Chars`] decodes the UTF-8 byte stream to `char`.
+/// 2. [`rfc4518_map`] applies §2.2 Map: characters that map to nothing are
+///    dropped, and the Unicode space characters are mapped to `U+0020`.
+/// 3. `unicode_normalization`'s `nfkc()` applies §2.3 Normalize.
+/// 4. This adapter applies ASCII case folding and §2.6.1 insignificant
+///    space handling: leading and trailing spaces dropped, internal runs
+///    collapsed to one.
+///
+/// # Why case folding comes after NFKC and not, as RFC 4518 has it, before
+///
+/// §2.2 puts case folding in the Map step, using RFC 3454 Table B.2 --
+/// **full Unicode** case folding, which folds `U+FF21` FULLWIDTH LATIN
+/// CAPITAL LETTER A to `U+FF41` FULLWIDTH SMALL A, after which §2.3 maps
+/// that to `a`. This crate folds ASCII only, and under ASCII-only folding
+/// the RFC's order silently fails: `U+FF21` is untouched by the fold, NFKC
+/// then turns it into capital `A`, and `ＡＢＣ` would compare unequal to
+/// `abc`. Folding after NFKC gets the answer the RFC intends for every
+/// character whose compatibility mapping is ASCII, which is the set that
+/// matters for a DN.
+///
+/// The remaining gap is honest and narrow: a non-ASCII letter with no
+/// ASCII compatibility mapping is still compared case-sensitively.
+/// `Σ` and `σ` are two names here, where RFC 4518 makes them one. Full
+/// Unicode case folding is §2.2's Table B.2 and a separate decision,
+/// because it is a further widening of name equality and wants its own
+/// argument.
+///
+/// # Not implemented
+///
+/// §2.4 Prohibit and §2.5 Bidi. Neither changes whether two values are
+/// equal -- they decide whether a value is *admissible at all* -- so they
+/// belong to a validity check rather than to a comparison, and this
+/// function is only ever asked whether two names match.
+/// [`Utf8Chars`] with RFC 4518 §2.2 Map applied: the stage NFKC consumes.
+///
+/// A named type because the composed iterator type is otherwise long
+/// enough that clippy's `type_complexity` objects, and because naming it
+/// says which pipeline stage it is.
+type MappedChars<I> = core::iter::FilterMap<Utf8Chars<I>, fn(char) -> Option<char>>;
+
+/// The §2.3 Normalize stage over [`MappedChars`], peekable for the space
+/// collapsing that follows it.
+type PreparedChars<I> = core::iter::Peekable<unicode_normalization::Recompositions<MappedChars<I>>>;
+
+struct NormalizedIter<I: Iterator<Item = u8>> {
+    inner: PreparedChars<I>,
+    /// Set once the first non-space character has been yielded; spaces
+    /// seen before that are leading spaces and are dropped.
     started: bool,
 }
 
 impl<I: Iterator<Item = u8>> NormalizedIter<I> {
     fn new(bytes: I) -> Self {
+        use unicode_normalization::UnicodeNormalization as _;
+        let mapped: MappedChars<I> = Utf8Chars::new(bytes).filter_map(rfc4518_map);
         Self {
-            inner: bytes.peekable(),
+            inner: mapped.nfkc().peekable(),
             started: false,
         }
     }
 }
 
 impl<I: Iterator<Item = u8>> Iterator for NormalizedIter<I> {
-    type Item = u8;
-    fn next(&mut self) -> Option<u8> {
+    type Item = char;
+    fn next(&mut self) -> Option<char> {
         loop {
-            let b = self.inner.next()?;
-            if b != b' ' {
+            let c = self.inner.next()?;
+            if c != ' ' {
                 self.started = true;
-                return Some(b.to_ascii_lowercase());
+                return Some(c.to_ascii_lowercase());
             }
             // Consume the rest of this space run. `next_if_eq` rather than
             // a peek-and-next pair: the pair's condition can be mutated
             // into one that consumes nothing and never ends, because
             // `next()` on an exhausted `Peekable` leaves `peek()` at
             // `None` forever. There is no such reading of this.
-            while self.inner.next_if_eq(&b' ').is_some() {}
-            // Leading run: drop it and continue with the first non-space byte.
+            while self.inner.next_if_eq(&' ').is_some() {}
+            // Leading run: drop it and continue with the first non-space.
             // Trailing run (nothing follows): drop it and end.
             // Internal run: collapse to exactly one space.
             if self.started && self.inner.peek().is_some() {
-                return Some(b' ');
+                return Some(' ');
             }
         }
     }
@@ -7981,7 +8219,7 @@ mod tests_normalized_iter {
     // `extern crate alloc` is gated to no_std mode in this crate, so
     // naming `alloc` fails whenever `std` is on.
     use super::{NormalizedIter, any_to_str_bytes, normalized_eq};
-    use crate::Vec;
+    use crate::{String, Vec};
 
     /// At most `n` bytes of what `iter` yields.
     ///
@@ -7995,9 +8233,14 @@ mod tests_normalized_iter {
         iter.take(n).collect()
     }
 
-    /// The first `n` bytes `NormalizedIter` yields for `input`.
-    fn normalized(input: &[u8], n: usize) -> Vec<u8> {
-        prefix(NormalizedIter::new(input.iter().copied()), n)
+    /// The first `n` characters `NormalizedIter` yields for `input`.
+    ///
+    /// A `String` rather than bytes since PKIX-zyb: the iterator yields
+    /// `char` now, because RFC 4518 §2.3 normalization is defined over
+    /// characters. Bounded for the same reason `prefix` is -- an iterator
+    /// that never returns `None` must fail the test rather than hang it.
+    fn normalized(input: &[u8], n: usize) -> String {
+        NormalizedIter::new(input.iter().copied()).take(n).collect()
     }
 
     /// RFC 4518 §2 prep, read off the iterator directly and bounded.
@@ -8007,27 +8250,154 @@ mod tests_normalized_iter {
     /// on length before anything else.
     #[test]
     fn the_normalizing_iterator_yields_exactly_the_prepared_bytes() {
+        assert_eq!(normalized(b"  Hello   World  ", 32), "hello world");
+        assert_eq!(normalized(b"a b", 16), "a b");
+        assert_eq!(normalized(b"", 8), "");
+        assert_eq!(normalized(b"   ", 8), "", "spaces alone prepare to nothing");
+        assert_eq!(normalized(b" a", 8), "a", "a leading run is dropped");
+        assert_eq!(normalized(b"a ", 8), "a", "a trailing run is dropped");
+    }
+
+    // --- RFC 4518 §2.2 Map and §2.3 NFKC (PKIX-zyb) ----------------------
+
+    /// §2.3 NFKC: a compatibility-equivalent spelling is the same name.
+    ///
+    /// Fullwidth forms are the case that matters in practice -- they are
+    /// what a CJK input method produces -- and they are also the case that
+    /// shows why the fold runs after normalization rather than before it.
+    /// `U+FF21` NFKC-maps to ASCII capital `A`, so an ASCII-only fold
+    /// applied first would have left it uppercase and unequal.
+    #[test]
+    fn nfkc_makes_fullwidth_equal_its_ascii_spelling() {
+        assert_eq!(normalized("ＡＢＣ".as_bytes(), 16), "abc");
+        assert!(normalized_eq("ＥＸＡＭＰＬＥ".as_bytes(), b"example"));
+        assert!(normalized_eq("Ｅｘａｍｐｌｅ".as_bytes(), b"EXAMPLE"));
+    }
+
+    /// §2.3 NFKC: a compatibility ligature decomposes.
+    #[test]
+    fn nfkc_decomposes_a_ligature() {
+        // U+FB01 LATIN SMALL LIGATURE FI.
+        assert_eq!(normalized("oﬃce".as_bytes(), 16), "office");
+        assert!(normalized_eq("ﬁle".as_bytes(), b"file"));
+    }
+
+    /// §2.3 NFKC recomposes a decomposed sequence, so the two spellings of
+    /// an accented letter are one name.
+    #[test]
+    fn nfkc_recomposes_a_combining_sequence() {
+        // "é" as U+00E9, and as U+0065 U+0301.
+        assert!(normalized_eq("é".as_bytes(), "é".as_bytes()));
         assert_eq!(
-            normalized(b"  Hello   World  ", 32),
-            b"hello world".to_vec()
+            normalized("é".as_bytes(), 8).chars().count(),
+            1,
+            "the decomposed form composes to one scalar"
         );
-        assert_eq!(normalized(b"a b", 16), b"a b".to_vec());
-        assert_eq!(normalized(b"", 8), b"".to_vec());
+    }
+
+    /// §2.2 Map: characters that map to nothing are dropped, so a soft
+    /// hyphen or a zero-width joiner cannot make two names differ.
+    #[test]
+    fn map_drops_the_characters_that_map_to_nothing() {
+        assert!(normalized_eq("Exam\u{00AD}ple".as_bytes(), b"Example"));
+        assert!(normalized_eq("Exam\u{200B}ple".as_bytes(), b"Example"));
+        assert!(normalized_eq("Exam\u{FEFF}ple".as_bytes(), b"Example"));
+        assert!(normalized_eq("Exam\u{FE0F}ple".as_bytes(), b"Example"));
+        assert_eq!(normalized("a\u{0001}b".as_bytes(), 8), "ab", "a C0 control");
+    }
+
+    /// §2.2 Map: the Unicode space characters become `U+0020` and are then
+    /// collapsed like any other space. This is what retires the old
+    /// "only `U+0020` is insignificant whitespace" limitation, which the
+    /// previous implementation documented as a known gap.
+    #[test]
+    fn map_turns_unicode_spaces_into_collapsible_spaces() {
+        assert!(normalized_eq("a\u{00A0}b".as_bytes(), b"a b"));
+        assert!(normalized_eq("a\tb".as_bytes(), b"a b"));
+        assert!(normalized_eq("a\u{3000}b".as_bytes(), b"a b"));
         assert_eq!(
-            normalized(b"   ", 8),
-            b"".to_vec(),
-            "spaces alone prepare to nothing"
+            normalized("a\u{2000}\u{2001} \tb".as_bytes(), 16),
+            "a b",
+            "a mixed run of Unicode spaces collapses to one"
         );
         assert_eq!(
-            normalized(b" a", 8),
-            b"a".to_vec(),
-            "a leading run is dropped"
+            normalized("\u{00A0}a\u{00A0}".as_bytes(), 8),
+            "a",
+            "leading and trailing runs are dropped whatever spells them"
         );
+    }
+
+    /// The limit this does NOT reach, pinned so the gap is a statement
+    /// rather than a surprise. Full Unicode case folding is RFC 4518
+    /// §2.2's Table B.2 and a separate decision; ASCII-only folding leaves
+    /// a non-ASCII letter with no ASCII compatibility mapping compared
+    /// case-sensitively.
+    #[test]
+    fn non_ascii_case_is_still_not_folded() {
+        assert!(
+            !normalized_eq("Σ".as_bytes(), "σ".as_bytes()),
+            "RFC 4518 would make these one name; ASCII-only folding does not"
+        );
+    }
+
+    /// Malformed UTF-8 resynchronises rather than ending the stream or
+    /// panicking, and the replacement character takes part in no mapping.
+    #[test]
+    fn malformed_utf8_becomes_the_replacement_character() {
+        // Every expectation here is Python's `decode("utf-8", "replace")`,
+        // used as an independent oracle rather than derived from this
+        // implementation. Two of the four disagreed with the first draft.
+        //
+        // A lone continuation byte, then valid text.
+        assert_eq!(normalized(&[0x80, b'a', b'b'], 8), "\u{FFFD}ab");
+        // A truncated three-byte sequence: the `x` survives.
+        assert_eq!(normalized(&[0xE2, 0x82, b'x'], 8), "\u{FFFD}x");
+        // An overlong two-byte encoding of U+0041: `C1` is invalid and
+        // `81` is then a lone continuation, so two.
+        assert_eq!(normalized(&[0xC1, 0x81], 8), "\u{FFFD}\u{FFFD}");
+        // A surrogate half. Three, not one: Table 3-7 stops `ED` at
+        // `80..=9F`, so `ED` is the maximal subpart and `A0` and `80` are
+        // each a lone continuation. Collapsing these to one `U+FFFD`
+        // would have made `ED A0 80` and `ED A0 81` compare equal.
         assert_eq!(
-            normalized(b"a ", 8),
-            b"a".to_vec(),
-            "a trailing run is dropped"
+            normalized(&[0xED, 0xA0, 0x80], 8),
+            "\u{FFFD}\u{FFFD}\u{FFFD}"
         );
+        // A lead claiming five bytes.
+        assert_eq!(
+            normalized(&[0xF5, 0x80, 0x80, 0x80], 8),
+            "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}"
+        );
+        // The property the maximal-subpart rule actually protects: VALID
+        // text after a malformed prefix survives, so two values differing
+        // there compare unequal. The first draft of the decoder consumed
+        // the byte that broke a sequence and failed this.
+        assert!(!normalized_eq(&[0xE2, 0x82, b'b'], &[0xE2, 0x82, b'c']));
+
+        // And the limit of that, asserted rather than left to be
+        // discovered: two values whose invalid bytes sit in the same
+        // positions DO conflate, because each becomes U+FFFD and nothing
+        // distinguishes them. 0x80 and 0x81 are both lone continuations.
+        // This is inherent to lossy decoding -- Python's
+        // decode("utf-8", "replace") gives three replacement characters
+        // for both -- and is the reason the comment on `Utf8Chars` claims
+        // only that valid text is preserved.
+        assert!(normalized_eq(&[0xED, 0xA0, 0x80], &[0xED, 0xA0, 0x81]));
+        // Two values malformed the same way still compare equal.
+        assert!(normalized_eq(&[0x80, b'a'], &[0x80, b'a']));
+    }
+
+    /// A `BMPString` and a `UTF8String` spelling the same name compare
+    /// equal through the whole pipeline, which is the path that made the
+    /// allocation-free property worth keeping: the transcode is lazy and
+    /// now feeds a lazy decoder and a lazy normalizer.
+    #[test]
+    fn a_bmpstring_and_a_utf8string_of_one_name_match() {
+        // "Ac" with a fullwidth A: U+FF21 U+0063.
+        let ucs2 = [0xFF, 0x21, 0x00, 0x63];
+        let bmp = der::Any::new(der::Tag::BmpString, &ucs2[..]).expect("bmp value");
+        let utf8 = der::Any::new(der::Tag::Utf8String, &b"ac"[..]).expect("utf8 value");
+        assert!(super::ava_values_match(&bmp, &utf8));
     }
 
     /// `DirectoryString` content reaches the comparison as UTF-8 bytes.
@@ -8235,7 +8605,7 @@ mod tests_bmp_string {
     fn bmp_matches_utf8_same_text() {
         let bmp = Any::new(Tag::BmpString, ucs2_be_ascii("Foo Co")).unwrap();
         let utf8 = Any::new(Tag::Utf8String, b"Foo Co".to_vec()).unwrap();
-        assert!(ava_values_match(&bmp, &utf8));
+        assert!(super::ava_values_match(&bmp, &utf8));
         // Symmetry: order of arguments must not matter.
         assert!(ava_values_match(&utf8, &bmp));
     }
@@ -8266,7 +8636,7 @@ mod tests_bmp_string {
     fn bmp_matches_utf8_whitespace_collapsed() {
         let bmp = Any::new(Tag::BmpString, ucs2_be_ascii("  Foo   Co  ")).unwrap();
         let utf8 = Any::new(Tag::Utf8String, b"foo co".to_vec()).unwrap();
-        assert!(ava_values_match(&bmp, &utf8));
+        assert!(super::ava_values_match(&bmp, &utf8));
     }
 
     /// `ava_values_match`: different Unicode content must NOT match
@@ -8303,7 +8673,7 @@ mod tests_bmp_string {
         // U+3042 HIRAGANA LETTER A.
         let bmp = Any::new(Tag::BmpString, vec![0x30, 0x42]).unwrap();
         let utf8 = Any::new(Tag::Utf8String, vec![0xE3, 0x81, 0x82]).unwrap();
-        assert!(ava_values_match(&bmp, &utf8));
+        assert!(super::ava_values_match(&bmp, &utf8));
     }
 
     /// Sanity: two BMPString-encoded values with the same Unicode code

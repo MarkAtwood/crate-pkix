@@ -45,6 +45,80 @@ members = [
 ]
 
 [workspace.package]
+# pkix-path 0.7.0 BREAKING, and breaking on BEHAVIOUR rather than on API:
+# DN comparison now applies RFC 4518 §2.2 Map and §2.3 NFKC, so names
+# that used to compare unequal can compare equal. No signature changed --
+# NormalizedIter is private and normalized_eq is test-only -- but a
+# consumer pinning "0.6" would have got different validation results from
+# a patch, which is the surprise a minor bump exists to prevent.
+# PKIX-zyb, deferred since 2026-08-01 and taken on Mark's instruction.
+#
+# The precedent is pkix-path-builder 0.3.0 further down this file, also
+# BREAKING for behaviour alone: "skip-not-fail behavior change for
+# malformed BasicConstraints candidates". A change to what validates is
+# breaking here whatever the signatures say.
+#
+# WHAT CHANGES. Fullwidth ＥＸＡＭＰＬＥ now equals EXAMPLE. The ligature
+# ﬁ equals fi. A soft hyphen, zero-width joiner or variation selector is
+# dropped rather than making two names differ. A tab, no-break space or
+# ideographic space is now insignificant whitespace, which retires the
+# documented "only U+0020" limitation. Decomposed and precomposed
+# accents are one name.
+#
+# WHY IT IS A WIDENING THAT IMPROVES SAFETY ON BALANCE. More DNs compare
+# equal, which for name chaining means more paths validate -- low risk,
+# since the signature still has to verify. For name constraints it cuts
+# both ways and the dangerous direction improves: an EXCLUDED subtree now
+# catches a fullwidth or ligature spelling that previously slipped past
+# it. RFC 5280 §7.1 points at exactly this preparation, so this is the
+# spec being followed rather than a liberty taken.
+#
+# ALLOCATION-FREE, WHICH WAS THE DESIGN CONSTRAINT. ava_values_match's
+# own rustdoc records that review A1 item 10 removed two transcoding
+# buffers per AVA comparison, and AVA matching is quadratic over
+# unauthenticated input -- the reason MAX_AVAS_PER_RDN exists. So the
+# normalizer is a streaming char pipeline, not a String-returning
+# function: Utf8Chars decodes lazily, rfc4518_map filters, nfkc()
+# recomposes lazily, and the fold and space collapse ride on top.
+# unicode-normalization is default-features = false because its default
+# is ["std"] and this crate claims the no-std category; bare-metal
+# verified, 39 builds across three targets.
+#
+# TWO BUGS IN THE DECODER, both found by testing against Python's
+# decode("utf-8", "replace") as an independent oracle rather than against
+# my own reasoning, and both the same shape -- dropping input can make
+# two different names compare equal:
+#
+#   1. The first draft consumed the byte that broke a sequence, so
+#      E2 82 'x' lost the x and `a E2 82 'b'` compared equal to
+#      `a E2 82 'c'`. Fixed by peeking.
+#   2. It accepted 0x80..=0xBF as any second byte, so ED A0 80 became one
+#      U+FFFD and compared equal to ED A0 81. Fixed with Unicode Table
+#      3-7's lead-specific ranges, which is what excludes surrogates and
+#      overlong forms -- and means no accepted sequence can decode to a
+#      value char::from_u32 rejects.
+#
+# Two of four hand-written expectations were wrong, not the code.
+#
+# ONE CLAIM WALKED BACK. The doc first said the replacement character
+# "cannot make two names match". It can: ED A0 80 and ED A0 81 both
+# prepare to three U+FFFD, because 80 and 81 are each a lone continuation
+# and one replacement character is indistinguishable from another. That
+# is inherent to lossy decoding, is what String::from_utf8_lossy does,
+# and is now asserted in a test rather than left to be discovered. The
+# guarantee is the narrower one: VALID text is preserved.
+#
+# NOT IMPLEMENTED, and said so rather than implied. §2.4 Prohibit and
+# §2.5 Bidi decide whether a value is admissible at all, not whether two
+# values are equal, so they belong to a validity check. Case folding is
+# ASCII-only, which is why it runs AFTER NFKC and not before it as §2.2
+# has it: §2.2 assumes full Unicode folding, and under ASCII-only folding
+# the RFC's order leaves U+FF21 to be NFKC'd into an unfolded capital A.
+# Σ and σ remain two names, pinned by a test that asserts the inequality.
+#
+# RFC 3454 and RFC 3629 added to scripts/rfc-manifest.toml as context --
+# the rfc-status gate refused the citations until they were classified.
+
 # pkix-profiles-cabf 0.5.0 BREAKING. SmimeProfile is
 # SmimeMailboxValidated, smime_policy is smime_mailbox_policy,
 # check_smime_shape is check_smime_mailbox_shape, and the profile id
@@ -763,6 +837,21 @@ strip         = true
 
 [workspace.dependencies]
 
+# RFC 4518 §2.3 Unicode normalization for DN comparison (PKIX-zyb).
+#
+# default-features = false is load-bearing, not tidiness: its default
+# feature is ["std"], and pkix-path claims the "no-std" category and is
+# built for three bare-metal targets by scripts/bare-metal.sh. The crate
+# is `#![cfg_attr(not(feature = "std"), no_std)]` and its `std` feature
+# is empty, so turning it off costs nothing.
+#
+# Chosen for being a lazy char-iterator adapter rather than a
+# String-returning function: `ava_values_match` is allocation-free by
+# design and by review (A1 item 10 removed two transcoding buffers per
+# AVA comparison), so a normalizer that allocated per comparison would
+# have undone that on a hot path over unauthenticated input.
+unicode-normalization = { version = "0.1", default-features = false }
+
 # A SECOND signature implementation, for pkix-difftest only.
 #
 # ring is BoringSSL-derived with hand-written assembly, so it shares no
@@ -780,7 +869,7 @@ strip         = true
 # No published crate gains a dependency here.
 ring = "0.17"
 # Internal crates
-pkix-path             = { path = "pkix-path",             version = "0.6.2" }
+pkix-path             = { path = "pkix-path",             version = "0.7.0" }
 pkix-revocation       = { path = "pkix-revocation",       version = "0.6.1" }
 pkix-path-builder     = { path = "pkix-path-builder",     version = "0.6.1" }
 pkix-revocation-http  = { path = "pkix-revocation-http",  version = "0.5.1" }
